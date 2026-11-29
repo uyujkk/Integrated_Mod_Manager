@@ -175,16 +175,18 @@
 ## 下载与运行
 
 1. 打开 [Releases 最新版本](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest)。
-2. 下载 `Integrated_Mod_Manager-vX.X.X.zip` 和对应的 `.sha256` 校验文件。
-3. 将 ZIP **完整解压**到一个可写文件夹，不要直接在压缩包内运行。
-4. 双击根目录中的 `IntegratedModManager.exe`。
-5. 创建或选择仓库，设置 Mod 存储文件夹、目标文件夹和可选启动器。
+2. 两种下载任选一种（各带一个 `.sha256` 校验文件）：
+   - **安装版** `Integrated_Mod_Manager-Setup-vX.X.X.exe`：运行即可。只为当前 Windows 账户安装，不需要管理员权限，默认装在 `%LOCALAPPDATA%\Programs\Integrated Mod Manager`，并添加开始菜单入口。缺少 .NET 8 运行时时会提示打开下载页面。在 Windows“设置 > 应用”里卸载，文件夹里的设置、缓存和备份会保留。
+   - **ZIP 版** `Integrated_Mod_Manager-vX.X.X.zip`：**完整解压**到一个可写文件夹（不要直接在压缩包内运行），再双击根目录中的 `IntegratedModManager.exe`。
+3. 创建或选择仓库，设置 Mod 存储文件夹、目标文件夹和可选启动器。
+
+两种方式都能在软件内照常更新。软件把数据写在自己的文件夹里，所以不能装到 Program Files 下。下载包里不再附带手册，包内的“开始使用”会链接到这里的手册。
 
 `IntegratedModManager.exe` 是正式启动入口。发布包暂时保留 `ModFolderCopier.exe` 作为从 v3.8.5 自动更新时的兼容入口；WinUI 运行文件位于 `WinUI3/ModFolderCopier.WinUI.exe`。请保留发布包原有目录结构。
 
 ### SmartScreen 提示
 
-当前可执行文件没有商业代码签名证书，Windows SmartScreen 可能显示“发布者未知”。请只从本仓库的 Releases 下载，不要为了运行本工具关闭 Microsoft Defender。源码、构建脚本、自动化测试和发布包校验流程均公开在本仓库中。
+当前可执行文件和安装版都没有商业代码签名证书，Windows SmartScreen 可能显示“发布者未知”。请只从本仓库的 Releases 下载，不要为了运行本工具关闭 Microsoft Defender。源码、构建脚本、自动化测试和发布包校验流程均公开在本仓库中。
 
 ## 快速开始
 

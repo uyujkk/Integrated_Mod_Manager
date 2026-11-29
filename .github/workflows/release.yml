@@ -2,7 +2,8 @@ name: Release
 
 # Pushing a version tag (v4.8.0) builds, tests and packages that commit and prepares a DRAFT release:
 # the package, its SHA-256, a build provenance attestation and the notes from docs/releases/v<version>.md, plus the
-# Developer Tools as a separate asset (never part of the app's package or what the updater installs).
+# per-user Setup exe built from that same package and the Developer Tools as separate assets (neither is what the
+# updater installs: it only takes Integrated_Mod_Manager-v<version>.zip).
 # Nothing is public until the draft is reviewed and published on GitHub.
 #
 # A pull request that changes the release machinery runs a rehearsal instead: the same build, package
@@ -16,6 +17,10 @@ on:
       - .github/workflows/release.yml
       - scripts/package-stable-release.ps1
       - scripts/package-release.ps1
+      - scripts/package-docs.ps1
+      - scripts/package-installer.ps1
+      - scripts/test-installer.ps1
+      - installer/**
       - scripts/release-file-policy.ps1
       - scripts/test-preview-upgrade.ps1
       - scripts/new-release-notes.ps1
@@ -104,6 +109,26 @@ jobs:
           "app=$($info.Application)" >> $env:GITHUB_OUTPUT
           "tests=$($info.TestsPassed)" >> $env:GITHUB_OUTPUT
 
+      # The per-user installer: built from the package above with a pinned Inno Setup, then installed, reinstalled
+      # and uninstalled silently in a scratch folder (scripts\test-installer.ps1).
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($hash -ne '8A5A6711C3766A6E5FB74F280BA0E3551E719CE94538D901FDBD1F8F9920B3F0') { throw "Unexpected Inno Setup download: $hash" }
+          $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installing Inno Setup exited with $($process.ExitCode)." }
+      - name: Build and check the installer
+        id: installer
+        shell: pwsh
+        run: |
+          $exe = .\scripts\package-installer.ps1 -Package '${{ steps.package.outputs.zip }}' -OutputDirectory artifacts\installer | Select-Object -Last 1
+          if ((Split-Path $exe -Leaf) -ne "Integrated_Mod_Manager-Setup-v${{ steps.version.outputs.version }}.exe") { throw "Unexpected installer: $exe" }
+          .\scripts\test-installer.ps1 -Installer $exe
+          "exe=$exe" >> $env:GITHUB_OUTPUT
+
       # The Developer Tools: built and checked (version, DeveloperTools folder, no app files) by the script.
       - name: Package the Developer Tools
         id: devtools
@@ -143,6 +168,7 @@ jobs:
         with:
           subject-path: |
             ${{ steps.package.outputs.zip }}
+            ${{ steps.installer.outputs.exe }}
             ${{ steps.devtools.outputs.zip }}
 
       - name: Create the draft release
@@ -150,8 +176,9 @@ jobs:
         shell: pwsh
         run: |
           $zip = '${{ steps.package.outputs.zip }}'
+          $exe = '${{ steps.installer.outputs.exe }}'
           $tools = '${{ steps.devtools.outputs.zip }}'
-          gh release create $env:TAG $zip "$zip.sha256" $tools "$tools.sha256" --draft --verify-tag --title "Integrated Mod Manager $env:TAG" --notes-file artifacts\release-notes.md
+          gh release create $env:TAG $zip "$zip.sha256" $exe "$exe.sha256" $tools "$tools.sha256" --draft --verify-tag --title "Integrated Mod Manager $env:TAG" --notes-file artifacts\release-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
 
       - name: Download the draft assets and check SHA-256
@@ -160,13 +187,14 @@ jobs:
         run: |
           gh release download $env:TAG --dir artifacts\draft-check
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the draft assets.' }
-          $checked = foreach ($zip in Get-ChildItem artifacts\draft-check -Filter *.zip) {
-            $expected = ((Get-Content "$($zip.FullName).sha256" -Raw).Trim() -split '\s+')[0]
-            $actual = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
-            if ($actual -ne $expected) { throw "Downloaded $($zip.Name) has SHA-256 $actual, expected $expected." }
-            "- $($zip.Name) SHA-256: ``$actual`` (re-downloaded and checked)"
+          $assets = Get-ChildItem artifacts\draft-check -File | Where-Object Extension -in '.zip', '.exe'
+          $checked = foreach ($asset in $assets) {
+            $expected = ((Get-Content "$($asset.FullName).sha256" -Raw).Trim() -split '\s+')[0]
+            $actual = (Get-FileHash $asset.FullName -Algorithm SHA256).Hash
+            if ($actual -ne $expected) { throw "Downloaded $($asset.Name) has SHA-256 $actual, expected $expected." }
+            "- $($asset.Name) SHA-256: ``$actual`` (re-downloaded and checked)"
           }
-          if (@($checked).Count -ne 2) { throw "Expected the app's and the Developer Tools' ZIP on the draft, found $(@($checked).Count)." }
+          if (@($checked).Count -ne 3) { throw "Expected the app's ZIP, its installer and the Developer Tools' ZIP on the draft, found $(@($checked).Count)." }
           $url = gh release view $env:TAG --json url --jq .url
           @(
             "## Draft release $env:TAG is ready"
@@ -174,7 +202,8 @@ jobs:
             "- Previous release: ${{ steps.version.outputs.base }} (upgrade and rollback tested)"
             "- Tests passed: ${{ steps.package.outputs.tests }}"
             $checked
-            '- Build provenance attested; check it with `gh attestation verify <zip> --repo uyujkk/Integrated_Mod_Manager`'
+            '- Installer installed, reinstalled and uninstalled in a scratch folder'
+            '- Build provenance attested; check it with `gh attestation verify <file> --repo uyujkk/Integrated_Mod_Manager`'
             ''
             "Review and publish the draft: $url"
           ) | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

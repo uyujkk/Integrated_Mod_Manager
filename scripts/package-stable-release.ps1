@@ -116,34 +116,13 @@ foreach ($tool in @('7z.exe','7z.dll','License.txt')) {
 }
 # The package as a whole is AGPL-3.0-only; the root keeps the MIT notice for MIT files
 # and explains the split. Full texts are also under WinUI3\licenses.
-foreach ($file in @('LICENSE','docs\LICENSING.md')) {
-    Copy-Item -LiteralPath (Join-Path $taskRoot $file) -Destination $taskApp
-}
+Copy-Item -LiteralPath (Join-Path $taskRoot 'LICENSE') -Destination $taskApp
 Copy-Item -LiteralPath (Join-Path $taskRoot 'src\IntegratedModManager.EndfieldLaunch\LICENSE') -Destination (Join-Path $taskApp 'LICENSE-AGPL-3.0.txt')
 
-# Ship user documentation and public release history, without following source-code links.
-foreach ($folder in @('docs\guides','docs\releases','docs\assets','docs\verification')) {
-    $sourceRoot = Join-Path $taskRoot $folder
-    foreach ($file in Get-ChildItem -LiteralPath $sourceRoot -Recurse -File) {
-        if ($file.Extension -notin @('.md','.png','.jpg','.jpeg','.svg','.gif','.webp')) { continue }
-        $relative = $file.FullName.Substring($taskBoundary.Length)
-        $target = Join-Path $taskApp $relative
-        New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($target)) -Force | Out-Null
-        Copy-Item -LiteralPath $file.FullName -Destination $target
-    }
-}
-$taskBundleContract = Join-Path $taskApp 'docs\development\Combination-Bundles.md'
-New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($taskBundleContract)) -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $taskRoot 'docs\development\Combination-Bundles.md') -Destination $taskBundleContract
-$taskStartGuide = [IO.File]::ReadAllText((Join-Path $taskRoot 'docs\guides\开始使用.md'), [Text.Encoding]::UTF8)
-$taskStartGuide = [regex]::Replace($taskStartGuide, '\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#|/)', '](docs/guides/')
-foreach ($taskStartName in @('开始使用.md', 'README.md')) {
-    [IO.File]::WriteAllText((Join-Path $taskApp $taskStartName), $taskStartGuide, [Text.UTF8Encoding]::new($false))
-}
-$taskMinor = ($taskCoreVersion -split '\.')[0..1] -join '.'
-[IO.File]::WriteAllText((Join-Path $taskApp 'docs\README.md'),
-    "# $taskMinor 正式版文档`n`n当前版本以 [$Version 说明](releases/v$Version.md) 为准；基础手册和历史发布说明保留用于查阅。`n`n[快速上手](guides/zh-CN/快速上手.md) · [用户手册](guides/zh-CN/用户手册.md) · [快捷键与浮窗](guides/zh-CN/快捷键与浮窗.md) · [状态槽位](guides/zh-CN/状态槽位.md) · [组合预设](guides/zh-CN/组合预设.md) · [浏览与下载](guides/zh-CN/浏览与下载.md) · [内置终末地启动](guides/zh-CN/终末地启动.md)`n`nEnglish: [Quick Start](guides/en/Quick-Start.md) · [User Guide](guides/en/User-Guide.md)`n",
-    [Text.UTF8Encoding]::new($false))
+# Only the start guide, LICENSING.md and the current release notes ship; the guides, screenshots and older
+# records stay on GitHub, and links in the shipped files point there (scripts\package-docs.ps1).
+. (Join-Path $PSScriptRoot 'package-docs.ps1')
+Add-PackageDocumentation -Root $taskRoot -App $taskApp -Version $Version -RequireReleaseNotes
 
 $taskSourceHashes = foreach ($relative in $taskSourceFiles) {
     $file = Resolve-TaskPath $relative
@@ -174,7 +153,7 @@ $taskStatus = @"
 - 本地完整测试：$taskTotal 项通过，0 失败，0 跳过；Core、数据存储、更新器和终末地启动组件的覆盖率均达到项目门槛。
 - Release/x64 主程序、启动器和更新器已构建，文件版本统一为 $taskFileVersion，产品版本为 $Version。
 - 打包时检查必需运行文件、许可证文件、用户状态排除、文件清单及 ZIP SHA-256。
-- 尚未在真实游戏和 XXMI / EFMI 上走完整启动链；本版本其余验证边界见发布说明和验证记录（docs/releases、docs/verification）。该包是正式发布，真实环境验证范围以这些记录为准。
+- 尚未在真实游戏和 XXMI / EFMI 上走完整启动链；本版本其余验证边界见发布说明（docs/releases）和 GitHub 上的验证记录（https://github.com/uyujkk/Integrated_Mod_Manager/blob/main/docs/verification/v$Version.md）。该包是正式发布，真实环境验证范围以这些记录为准。
 - 本正式版启用软件更新检查，遵循已保存的自动检查与手动检查偏好。
 - 许可证：包含终末地启动组件（AGPL-3.0-only），整个发布包按 AGPL-3.0-only 分发；见 LICENSING.md。
 $taskValidationScope
