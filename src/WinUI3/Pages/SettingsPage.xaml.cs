@@ -22,6 +22,7 @@ public sealed partial class SettingsPage : UserControl
         _services = services;
         ViewModel = services.Settings;
         InitializeComponent();
+        EdgeFade.Attach(SettingsScrollViewer);
 
         services.Language.LanguageChanged += (_, _) => ApplyLanguage();
         ViewModel.PropertyChanged += OnViewModelChanged;

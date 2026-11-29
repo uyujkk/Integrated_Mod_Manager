@@ -320,23 +320,8 @@ public sealed partial class OnlinePage
         }
 
         _animateOnlineCardsOnNextRefresh = false;
-        FrameworkElement resultsElement = GetOnlineResultsElement();
-        var visual = ElementCompositionPreview.GetElementVisual(resultsElement);
-        visual.StopAnimation("Opacity");
-        if (_services.Appearance.ReduceAnimations())
-        {
-            visual.Opacity = 1f;
-            return;
-        }
-
-        var compositor = visual.Compositor;
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
-        visual.Opacity = 0f;
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration = TimeSpan.FromMilliseconds(180);
-        fade.InsertKeyFrame(1f, 1f, easing);
-        visual.StartAnimation("Opacity", fade);
+        // A new page of results, another category or character: the cards come in instead of being swapped in.
+        Motion.Enter(GetOnlineResultsElement(), _services.Appearance.ReduceAnimations(), rise: 14);
     }
 
     private void OnOnlineSortSelectionChanged(object sender, SelectionChangedEventArgs e)

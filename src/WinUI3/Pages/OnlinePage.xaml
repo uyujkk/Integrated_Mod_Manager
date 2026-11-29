@@ -588,7 +588,7 @@
                             </StackPanel>
                         </Border>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer x:Name="OnlineDetailBodyScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,14,0" Spacing="12">
                                 <Border x:Name="OnlineDetailHeroBorder" Background="{ThemeResource AppPreviewBackgroundBrush}" CornerRadius="12" Height="360">
                                     <Grid>

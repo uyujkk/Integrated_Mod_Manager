@@ -22,6 +22,8 @@ public sealed partial class OnlinePage : UserControl
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         InitializeComponent();
+        EdgeFade.Attach(OnlineCategoryScrollViewer, OnlineSubcategoryScrollViewer, OnlineCharacterRailScrollViewer, OnlineVirtualizedListView,
+            OnlineVirtualizedGridView, OnlineDetailBodyScrollViewer, OnlineDetailThumbnailScrollViewer);
         InitializeOnlineDetailShadow();
         InitializeOnlineCategoryBars();
         // A catalog loaded for the page's repository replaced the character list (stage J finish, steps 3 and 5b).

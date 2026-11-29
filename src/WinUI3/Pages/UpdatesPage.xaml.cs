@@ -20,6 +20,7 @@ namespace ModFolderCopier.WinUI;
 public sealed partial class UpdatesPage : UserControl
 {
     private readonly AppServices _services;
+    private UpdatesPageView? _shownView;
     // The finished tasks the page last listed; a task that finishes later rebuilds the list.
     private readonly HashSet<string> _downloadHistoryIds = [];
     private readonly Dictionary<string, DownloadTaskCardView> _downloadTaskCards = [];
@@ -34,6 +35,7 @@ public sealed partial class UpdatesPage : UserControl
         _services = services;
         ViewModel = services.Updates;
         InitializeComponent();
+        EdgeFade.Attach(ModsViewScroll, DownloadsViewScroll, RecoveryViewScroll);
 
         foreach (TrackedModFilter filter in Enum.GetValues<TrackedModFilter>())
             TrackedModsFilterSegmented.Items.Add(new SegmentedItem { Tag = filter });
@@ -171,9 +173,14 @@ public sealed partial class UpdatesPage : UserControl
             _ => UpdatesViewMods
         };
         _isApplyingView = false;
+        bool changed = _shownView is { } shown && shown != view;
+        _shownView = view;
         ModsViewScroll.Visibility = view == UpdatesPageView.Mods ? Visibility.Visible : Visibility.Collapsed;
         DownloadsViewScroll.Visibility = view == UpdatesPageView.Downloads ? Visibility.Visible : Visibility.Collapsed;
         RecoveryViewScroll.Visibility = view == UpdatesPageView.Recovery ? Visibility.Visible : Visibility.Collapsed;
+        if (changed)
+            Motion.Enter(view switch { UpdatesPageView.Downloads => DownloadsViewScroll, UpdatesPageView.Recovery => RecoveryViewScroll, _ => ModsViewScroll },
+                _services.Appearance.ReduceAnimations(), rise: 12);
     }
 
     private void OnUpdatesViewSelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)

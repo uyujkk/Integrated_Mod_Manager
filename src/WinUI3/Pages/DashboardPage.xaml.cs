@@ -29,6 +29,7 @@ public sealed partial class DashboardPage : UserControl
         ViewModel = services.Dashboard;
         Paths = services.Paths;
         InitializeComponent();
+        EdgeFade.Attach(DashboardScrollViewer);
 
         _pathStatusIcons =
         [

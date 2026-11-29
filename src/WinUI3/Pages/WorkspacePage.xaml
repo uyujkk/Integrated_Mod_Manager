@@ -499,7 +499,7 @@
                                                     </StackPanel>
                                                     <Button x:Name="AddShortcutRowButton" x:FieldModifier="internal" Grid.Column="1" Click="OnAddShortcutRowClicked" Style="{StaticResource SecondaryButtonStyle}" />
                                                 </Grid>
-                                                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                                <ScrollViewer x:Name="ShortcutRowsScrollViewer" Grid.Row="2" VerticalScrollBarVisibility="Auto">
                                                     <StackPanel x:Name="ShortcutRowsPanel" x:FieldModifier="internal" Spacing="10" />
                                                 </ScrollViewer>
                                                 <TextBlock
@@ -512,7 +512,7 @@
                                         </Border>
                                     </TabViewItem>
                                     <TabViewItem x:Name="PersistentSlotsTab" IsClosable="False">
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                                        <ScrollViewer x:Name="PersistentSlotsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                                             <Border x:Name="PersistentSlotsCard" Style="{StaticResource CardBorderStyle}" VerticalAlignment="Top">
                                                 <StackPanel Spacing="10">
                                                     <TextBlock x:Name="PersistentSlotTitleTextBlock" x:FieldModifier="internal" Style="{StaticResource SectionTitleTextStyle}" />
