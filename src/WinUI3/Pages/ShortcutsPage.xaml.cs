@@ -30,6 +30,7 @@ public sealed partial class ShortcutsPage : UserControl
         _services = services;
         ViewModel = services.Shortcuts;
         InitializeComponent();
+        EdgeFade.Attach(ShortcutsScrollViewer);
         foreach (var item in new[] { ("Ctrl+Alt", 3u), ("Ctrl+Shift", 6u), ("Alt+Shift", 5u) })
             ShortcutHotkeyModifiersPicker.Items.Add(new ComboBoxItem { Content = item.Item1, Tag = item.Item2 });
         foreach (uint key in Enumerable.Range('A', 26).Concat(Enumerable.Range(0x70, 12)).Select(k => (uint)k))

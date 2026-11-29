@@ -86,6 +86,13 @@
             <SolidColorBrush x:Key="AppTileBackgroundBrush" Color="#B3FFFFFF" />
             <SolidColorBrush x:Key="AppTilePointerOverBrush" Color="#F2FFFFFF" />
             <SolidColorBrush x:Key="AppTileBorderBrush" Color="#14000000" />
+            <!-- A scroll bar widened by the pointer: a light, see-through rail instead of the default near-solid acrylic block. -->
+            <SolidColorBrush x:Key="ScrollBarTrackFill" Color="#12000000" />
+            <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#12000000" />
+            <SolidColorBrush x:Key="ScrollBarTrackFillDisabled" Color="#12000000" />
+            <SolidColorBrush x:Key="ScrollBarTrackStroke" Color="#0A000000" />
+            <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="#0A000000" />
+            <SolidColorBrush x:Key="ScrollBarTrackStrokeDisabled" Color="#0A000000" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="AppPrimaryButtonBrush" Color="{ThemeResource SystemAccentColorLight2}" />
@@ -126,6 +133,13 @@
             <SolidColorBrush x:Key="AppTileBackgroundBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="AppTilePointerOverBrush" Color="#24FFFFFF" />
             <SolidColorBrush x:Key="AppTileBorderBrush" Color="#1AFFFFFF" />
+            <!-- A scroll bar widened by the pointer: a light, see-through rail instead of the default near-solid acrylic block. -->
+            <SolidColorBrush x:Key="ScrollBarTrackFill" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="ScrollBarTrackFillDisabled" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="ScrollBarTrackStroke" Color="#0FFFFFFF" />
+            <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="#0FFFFFFF" />
+            <SolidColorBrush x:Key="ScrollBarTrackStrokeDisabled" Color="#0FFFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="AppPrimaryButtonBrush" Color="{ThemeResource SystemColorHighlightColor}" />

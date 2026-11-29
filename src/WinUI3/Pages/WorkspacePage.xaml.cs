@@ -18,6 +18,13 @@ public sealed partial class WorkspacePage : UserControl
         _services = services;
         _host = host;
         InitializeComponent();
+        EdgeFade.Attach(WorkspaceScrollViewer, FirstLevelListView, SecondLevelListView, ShortcutRowsScrollViewer, PersistentSlotsScrollViewer);
+        // A detail tab's content comes in instead of being swapped in.
+        WorkspaceDetailTabs.SelectionChanged += (_, _) =>
+        {
+            if (WorkspaceDetailTabs.SelectedItem is TabViewItem { Content: Microsoft.UI.Xaml.UIElement content })
+                Motion.Enter(content, _services.Appearance.ReduceAnimations(), rise: 10);
+        };
         AttachStateSlotEvents();
         AttachCombinationEvents();
         _services.Workspace.StatusChanged += (_, _) => StatusTextBlock.Text = _services.Workspace.Status;

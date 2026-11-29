@@ -1,4 +1,3 @@
-using System.Numerics;
 using IntegratedModManager.Core.Online;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -7,7 +6,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
@@ -226,25 +224,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var visual = ElementCompositionPreview.GetElementVisual(element);
-        var compositor = visual.Compositor;
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
-
-        // A light entrance that starts mostly visible, so the page is there at once (was 25 % opacity, 12 px and
-        // 170/210 ms, which read as lag; J8 follow-up). Reduce motion turns it off.
-        visual.Opacity = 0.7f;
-        visual.Offset = new Vector3(6f, 0f, 0f);
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration = TimeSpan.FromMilliseconds(110);
-        fade.InsertKeyFrame(1f, 1f, easing);
-
-        var slide = compositor.CreateVector3KeyFrameAnimation();
-        slide.Duration = TimeSpan.FromMilliseconds(130);
-        slide.InsertKeyFrame(1f, Vector3.Zero, easing);
-
-        visual.StartAnimation("Opacity", fade);
-        visual.StartAnimation("Offset", slide);
+        // Windows 11's page transition: the page comes up and fades in. The fade is quick, so the page is there at once
+        // (a slower, fainter start read as lag in J8); the rise carries the change. Reduce motion turns it off.
+        Motion.Enter(element, reduced: false, rise: 20, fadeMs: 140, moveMs: 300);
     }
 
     private void RefreshRepositoryActionButtons()

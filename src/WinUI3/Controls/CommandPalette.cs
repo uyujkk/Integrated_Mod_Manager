@@ -200,6 +200,7 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
             args.Handled = true;
         };
         AutomationProperties.SetAutomationId(_tileScroller, "FeatureTiles");
+        EdgeFade.Attach(_tileScroller, _commandPaletteList);
         _tileWhere = new TextBlock { FontSize = 13, Margin = new Thickness(4, 8, 4, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(_tileWhere, "FeatureTileWhere");
         // The start screen's big title, beside the search box like Windows 8's "Start".

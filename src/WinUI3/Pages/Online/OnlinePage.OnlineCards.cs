@@ -61,6 +61,7 @@ public sealed partial class OnlinePage
             Grid.SetColumn(OnlineResultsHost, 0);
             Grid.SetRow(OnlineResultsHost, 1);
             OnlineCharacterRailHost.MaxHeight = 148;
+            OnlineCharacterRailHost.Padding = new Thickness(10);
             OnlineCharacterAvatarPanel.Orientation = Orientation.Horizontal;
             OnlineCharacterAvatarPanel.HorizontalAlignment = HorizontalAlignment.Left;
             OnlineCharacterAvatarPanel.Margin = new Thickness(0, 0, 0, 12);
@@ -82,9 +83,10 @@ public sealed partial class OnlinePage
             Grid.SetColumn(OnlineResultsHost, 1);
             Grid.SetRow(OnlineResultsHost, 0);
             OnlineCharacterRailHost.ClearValue(FrameworkElement.MaxHeightProperty);
+            // The scroll bar runs along the rail's edge; the cards keep just the room it widens into.
+            OnlineCharacterRailHost.Padding = new Thickness(10, 10, 4, 10);
             OnlineCharacterAvatarPanel.Orientation = Orientation.Vertical;
             OnlineCharacterAvatarPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-            OnlineCharacterAvatarPanel.Margin = new Thickness(0, 0, 4, 0);
             OnlineCharacterRailScrollViewer.HorizontalScrollMode = ScrollMode.Disabled;
             OnlineCharacterRailScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             OnlineCharacterRailScrollViewer.VerticalScrollMode = ScrollMode.Enabled;
@@ -92,6 +94,7 @@ public sealed partial class OnlinePage
             OnlineCharacterRailHintTextBlock.Visibility = Visibility.Collapsed;
         }
 
+        UpdateOnlineCharacterRailGutter();
         UpdateOnlineToolbarLayout();
         if (characterRailModeChanged)
         {
@@ -320,23 +323,8 @@ public sealed partial class OnlinePage
         }
 
         _animateOnlineCardsOnNextRefresh = false;
-        FrameworkElement resultsElement = GetOnlineResultsElement();
-        var visual = ElementCompositionPreview.GetElementVisual(resultsElement);
-        visual.StopAnimation("Opacity");
-        if (_services.Appearance.ReduceAnimations())
-        {
-            visual.Opacity = 1f;
-            return;
-        }
-
-        var compositor = visual.Compositor;
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
-        visual.Opacity = 0f;
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration = TimeSpan.FromMilliseconds(180);
-        fade.InsertKeyFrame(1f, 1f, easing);
-        visual.StartAnimation("Opacity", fade);
+        // A new page of results, another category or character: the cards come in instead of being swapped in.
+        Motion.Enter(GetOnlineResultsElement(), _services.Appearance.ReduceAnimations(), rise: 14);
     }
 
     private void OnOnlineSortSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -507,6 +495,15 @@ public sealed partial class OnlinePage
 
     // List rows and grid tiles are XAML controls bound to one view model; the window supplies
     // the actions, the cached preview, the author link and the live download state.
+    // A rail that scrolls keeps room for its scroll bar, which widens over the cards when pointed at, so the favorite
+    // stars stay clear of it; a rail that fits keeps the same space on both sides.
+    internal void UpdateOnlineCharacterRailGutter()
+    {
+        if (_useHorizontalOnlineCharacterRail) return;
+        double right = OnlineCharacterRailScrollViewer.ScrollableHeight > 0 ? 14 : 4;
+        if (OnlineCharacterAvatarPanel.Margin.Right != right) OnlineCharacterAvatarPanel.Margin = new Thickness(0, 0, right, 0);
+    }
+
     private UIElement CreateOnlineModRow(OnlineModCard mod) => AttachOnlineModView(new OnlineModRow(CreateOnlineTileModel(mod)));
 
     private UIElement CreateOnlineModTile(OnlineModCard mod) => AttachOnlineModView(new OnlineModTile(CreateOnlineTileModel(mod)));

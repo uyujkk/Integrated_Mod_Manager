@@ -136,6 +136,7 @@ public sealed partial class WorkspacePage
             VerticalAlignment = VerticalAlignment.Stretch,
             Visibility = Visibility.Collapsed
         };
+        EdgeFade.Attach(_repositoryCoverGrid);
         _repositoryCoverGrid.Loaded += (_, _) =>
         {
             QueueRepositoryCoverLayoutV4();
@@ -379,6 +380,7 @@ public sealed partial class WorkspacePage
                 Content = previewContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
+            EdgeFade.Attach((ScrollViewer)PreviewTab.Content);
         }
 
         RepositoryDecorateButton(ToggleCopyButton, "\uE71B");
@@ -508,6 +510,7 @@ public sealed partial class WorkspacePage
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Grid.SetRow(members, 2); member.Children.Add(members);
+        EdgeFade.Attach(members);
         var memberCard = RepositoryCard(member); Grid.SetColumn(memberCard, 1); Grid.SetRow(memberCard, 1); _combinationWorkspace.Children.Add(memberCard);
 
         var recovery = RepositoryRows(GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto);
@@ -531,6 +534,7 @@ public sealed partial class WorkspacePage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Grid.SetRow(recoveryScroll, 1); recovery.Children.Add(recoveryScroll);
+        EdgeFade.Attach(recoveryScroll);
         RepositoryMove(ApplyConfigurationProfileButton, recovery, 2);
         ApplyConfigurationProfileButton.MinHeight = 40; ApplyConfigurationProfileButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         RepositoryDecorateButton(ApplyConfigurationProfileButton, "\uE777");
@@ -548,6 +552,7 @@ public sealed partial class WorkspacePage
     {
         if (!_repositoryV4Ready || _repositoryWorkspaceBusy) return;
         CloseModDetailsDrawer();
+        bool changed = _modList.View != view;
         _modList.View = view;
         WorkspaceWorkbench.Visibility = view == RepositoryWorkspaceView.Presets ? Visibility.Collapsed : Visibility.Visible;
         _combinationWorkspace!.Visibility = view == RepositoryWorkspaceView.Presets ? Visibility.Visible : Visibility.Collapsed;
@@ -557,6 +562,10 @@ public sealed partial class WorkspacePage
         UpdateRepositoryWorkspaceLanguageV4();
         SyncRepositorySelectionV4(GetSelectedSecondLevelItem());
         UpdateRepositoryWorkspaceLayoutV4();
+        // The chosen view comes in instead of being swapped in.
+        if (changed)
+            Motion.Enter(view switch { RepositoryWorkspaceView.Presets => _combinationWorkspace!, RepositoryWorkspaceView.Covers => _repositoryCoverGrid!, _ => SecondLevelListView },
+                _services.Appearance.ReduceAnimations(), rise: 12);
         if (save) _host.SaveShellConfig();
     }
 
@@ -1412,6 +1421,7 @@ public sealed partial class WorkspacePage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         PreviewCard.Child = _detailDrawerPreviewScroll;
+        EdgeFade.Attach(_detailDrawerPreviewScroll);
         _detailDrawerBody!.Children.Add(WorkspaceDetailHost);
         _detailDrawerTitle!.Text = T("RepositoryWorkspace.ModDetails");
         ToolTipService.SetToolTip(_detailDrawerClose!, T("Common.Close"));
