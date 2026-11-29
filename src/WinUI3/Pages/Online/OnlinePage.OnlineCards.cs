@@ -84,7 +84,8 @@ public sealed partial class OnlinePage
             OnlineCharacterRailHost.ClearValue(FrameworkElement.MaxHeightProperty);
             OnlineCharacterAvatarPanel.Orientation = Orientation.Vertical;
             OnlineCharacterAvatarPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-            OnlineCharacterAvatarPanel.Margin = new Thickness(0, 0, 4, 0);
+            // Room for the scroll bar, which widens over the content when pointed at; the favorite stars stay clear of it.
+            OnlineCharacterAvatarPanel.Margin = new Thickness(0, 0, 14, 0);
             OnlineCharacterRailScrollViewer.HorizontalScrollMode = ScrollMode.Disabled;
             OnlineCharacterRailScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             OnlineCharacterRailScrollViewer.VerticalScrollMode = ScrollMode.Enabled;

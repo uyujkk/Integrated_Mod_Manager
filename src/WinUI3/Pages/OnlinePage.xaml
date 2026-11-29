@@ -264,7 +264,7 @@
                                         <StackPanel
                                             x:Name="OnlineCharacterAvatarPanel"
                                             HorizontalAlignment="Stretch"
-                                            Margin="0,0,10,0"
+                                            Margin="0,0,14,0"
                                             Orientation="Vertical"
                                             Spacing="6" />
                                     </ScrollViewer>

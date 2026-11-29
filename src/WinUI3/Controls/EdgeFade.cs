@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
@@ -11,9 +13,10 @@ namespace ModFolderCopier.WinUI;
 
 /// <summary>
 /// Soft edges for a scrolling area: where more content goes on past an edge, the last few pixels fade out instead of
-/// being cut off; an edge the content has reached stays sharp. The area is drawn through a composition mask: its own
-/// template root is rendered into a visual surface, masked with a gradient and shown in its place, so input, focus,
-/// scrolling and automation stay with the real controls. Works for a ScrollViewer and for list controls with one.
+/// being cut off; an edge the content has reached stays sharp. The content is drawn through a composition mask: the
+/// scroller's content presenter is rendered into a visual surface, masked with a gradient and shown on a layer between
+/// the content and the scroll bars, so input, focus, scrolling and automation stay with the real controls and the scroll
+/// bars are drawn as usual, never faded or flattened. Works for a ScrollViewer and for list controls with one.
 /// </summary>
 internal static class EdgeFade
 {
@@ -44,11 +47,24 @@ internal static class EdgeFade
     private static bool TryAttach(FrameworkElement element)
     {
         ScrollViewer? scroller = element as ScrollViewer ?? FindScrollViewer(element);
-        if (scroller is null || VisualTreeHelper.GetChildrenCount(scroller) == 0 || VisualTreeHelper.GetChild(scroller, 0) is not UIElement root)
+        if (scroller is null || FindPresenter(scroller) is not { } presenter || VisualTreeHelper.GetParent(presenter) is not Panel panel)
             return false;
         if (Attached.TryGetValue(scroller, out _)) return true;
-        Attached.Add(scroller, new Mask(scroller, root));
+        Attached.Add(scroller, new Mask(scroller, presenter, panel));
         return true;
+    }
+
+    // The template's own presenter, not one inside the content.
+    private static ScrollContentPresenter? FindPresenter(DependencyObject parent)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            if (child is ScrollContentPresenter presenter) return presenter;
+            if (child is not ScrollViewer && FindPresenter(child) is { } found) return found;
+        }
+        return null;
     }
 
     private static ScrollViewer? FindScrollViewer(DependencyObject parent)
@@ -66,22 +82,33 @@ internal static class EdgeFade
     private sealed class Mask
     {
         private readonly ScrollViewer _scroller;
+        private readonly ScrollContentPresenter _presenter;
+        private readonly Grid _layer;
         private readonly CompositionColorGradientStop _startClear, _startSolid, _endSolid, _endClear;
         private readonly CompositionLinearGradientBrush _gradient;
         private bool _horizontal;
 
-        public Mask(ScrollViewer scroller, UIElement root)
+        public Mask(ScrollViewer scroller, ScrollContentPresenter presenter, Panel panel)
         {
             _scroller = scroller;
-            Visual source = ElementCompositionPreview.GetElementVisual(root);
-            Compositor compositor = source.Compositor;
-            Visual host = ElementCompositionPreview.GetElementVisual(scroller);
+            _presenter = presenter;
+            // A layer in the presenter's cell, drawn after it and before the scroll bars.
+            _layer = new Grid { IsHitTestVisible = false, Margin = presenter.Margin };
+            Grid.SetRow(_layer, Grid.GetRow(presenter));
+            Grid.SetColumn(_layer, Grid.GetColumn(presenter));
+            Grid.SetRowSpan(_layer, Grid.GetRowSpan(presenter));
+            Grid.SetColumnSpan(_layer, Grid.GetColumnSpan(presenter));
+            AutomationProperties.SetAccessibilityView(_layer, AccessibilityView.Raw);
+            panel.Children.Insert(panel.Children.IndexOf(presenter) + 1, _layer);
 
-            // The template root is drawn into a surface of the scroller's size...
+            Visual source = ElementCompositionPreview.GetElementVisual(presenter);
+            Compositor compositor = source.Compositor;
+
+            // The content is drawn into a surface of the presenter's size...
             CompositionVisualSurface surface = compositor.CreateVisualSurface();
             surface.SourceVisual = source;
             ExpressionAnimation size = compositor.CreateExpressionAnimation("host.Size");
-            size.SetReferenceParameter("host", host);
+            size.SetReferenceParameter("host", source);
             surface.StartAnimation(nameof(CompositionVisualSurface.SourceSize), size);
 
             // ...multiplied by a gradient that is clear at an edge the content goes on past...
@@ -96,12 +123,12 @@ internal static class EdgeFade
             mask.Source = compositor.CreateSurfaceBrush(surface);
             mask.Mask = _gradient;
 
-            // ...and shown on top of the scroller, whose own drawing is turned off. Hit testing, focus and automation go
-            // by the XAML tree, so the real controls keep working underneath.
+            // ...and shown on the layer, while the presenter's own drawing is turned off. Hit testing, focus and automation
+            // go by the XAML tree, so the real controls keep working underneath.
             SpriteVisual shown = compositor.CreateSpriteVisual();
             shown.Brush = mask;
             shown.StartAnimation(nameof(Visual.Size), size);
-            ElementCompositionPreview.SetElementChildVisual(scroller, shown);
+            ElementCompositionPreview.SetElementChildVisual(_layer, shown);
             source.Opacity = 0;
 
             scroller.ViewChanged += (_, _) => Update();
@@ -112,8 +139,10 @@ internal static class EdgeFade
 
         private void Update()
         {
+            // The presenter's margin is the scroller's padding; the layer follows it if that changes.
+            if (_layer.Margin != _presenter.Margin) _layer.Margin = _presenter.Margin;
             _horizontal = _scroller.ScrollableHeight <= 0 && _scroller.ScrollableWidth > 0;
-            float length = (float)(_horizontal ? _scroller.ActualWidth : _scroller.ActualHeight);
+            float length = (float)(_horizontal ? _presenter.ActualWidth : _presenter.ActualHeight);
             if (length <= 0) return;
             double offset = _horizontal ? _scroller.HorizontalOffset : _scroller.VerticalOffset;
             double scrollable = _horizontal ? _scroller.ScrollableWidth : _scroller.ScrollableHeight;
