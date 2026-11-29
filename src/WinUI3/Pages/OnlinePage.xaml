@@ -237,7 +237,7 @@
                                 <RowDefinition x:Name="OnlineResultsRow" Height="0" />
                             </Grid.RowDefinitions>
 
-                            <Border x:Name="OnlineCharacterRailHost" Grid.Column="0" Style="{StaticResource InsetBorderStyle}" Padding="10">
+                            <Border x:Name="OnlineCharacterRailHost" Grid.Column="0" Style="{StaticResource InsetBorderStyle}" Padding="10,10,4,10">
                                 <Grid RowSpacing="8">
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />

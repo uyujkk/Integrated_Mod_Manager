@@ -259,18 +259,19 @@ public sealed partial class OnlinePage
         var button = new Button
         {
             Content = content,
-            Padding = new Thickness(5),
+            Padding = new Thickness(6),
             MinWidth = _useHorizontalOnlineCharacterRail ? 92 : 0,
             MinHeight = _useHorizontalOnlineCharacterRail ? 80 : 54,
             CornerRadius = new CornerRadius(12),
-            BorderThickness = new Thickness(1),
+            // The outline is a plain Border over the button (below): a button's own rounded border lost its smoothing
+            // at the corners when drawn through the rail's soft edges.
+            BorderThickness = new Thickness(0),
             IsEnabled = !_isLoadingOnlineMods,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = _useHorizontalOnlineCharacterRail
                 ? HorizontalAlignment.Center
                 : HorizontalAlignment.Stretch,
             Background = GetAppThemeBrush(isSelected ? "AppSecondarySelectedBrush" : "AppSecondaryDefaultBrush"),
-            BorderBrush = GetAppThemeBrush(isSelected ? "AppNavSelectedBorderBrush" : "AppCardBorderBrush"),
             Foreground = GetAppThemeBrush(isSelected ? "AppSecondarySelectedForegroundBrush" : "AppSecondaryDefaultForegroundBrush")
         };
         OnlineCharacterOption? characterOption = _services.Online.Page.CharacterOptions.FirstOrDefault(item =>
@@ -282,7 +283,24 @@ public sealed partial class OnlinePage
             : character == AllCharacterTopKey ? T("OnlineCategories.AllOfTopHint", _services.OnlineDownloads.CurrentOnlineCategories()?.CharacterTop?.Name ?? label) : tooltip);
         AutomationProperties.SetName(button, string.IsNullOrWhiteSpace(character) ? T("OnlineCharacters.AllCharacters") : label);
         button.Click += async (_, _) => await _host.RunUiActionAsync("SelectOnlineCharacterAsync", () => SelectOnlineCharacterAsync(character));
-        return character == AllCharacterTopKey ? button : WrapCharacterButtonWithFavorite(button, character);
+        FrameworkElement card = character == AllCharacterTopKey ? button : WrapCharacterButtonWithFavorite(button, character);
+        var outline = new Border
+        {
+            CornerRadius = button.CornerRadius,
+            BorderThickness = new Thickness(1),
+            BorderBrush = GetAppThemeBrush(isSelected ? "AppNavSelectedBorderBrush" : "AppCardBorderBrush"),
+            IsHitTestVisible = false
+        };
+        if (card is Grid host)
+        {
+            // Over the button, under the favorite star.
+            host.Children.Insert(host.Children.IndexOf(button) + 1, outline);
+            return host;
+        }
+        var frame = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+        frame.Children.Add(button);
+        frame.Children.Add(outline);
+        return frame;
     }
 
     private bool DoesOnlineModMatchCharacter(string characterKey, string modCharacterName)

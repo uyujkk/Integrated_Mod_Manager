@@ -84,6 +84,8 @@ internal static class EdgeFade
         private readonly ScrollViewer _scroller;
         private readonly ScrollContentPresenter _presenter;
         private readonly Grid _layer;
+        private readonly CompositionVisualSurface _surface;
+        private readonly SpriteVisual _shown;
         private readonly CompositionColorGradientStop _startClear, _startSolid, _endSolid, _endClear;
         private readonly CompositionLinearGradientBrush _gradient;
         private bool _horizontal;
@@ -104,12 +106,9 @@ internal static class EdgeFade
             Visual source = ElementCompositionPreview.GetElementVisual(presenter);
             Compositor compositor = source.Compositor;
 
-            // The content is drawn into a surface of the presenter's size...
-            CompositionVisualSurface surface = compositor.CreateVisualSurface();
-            surface.SourceVisual = source;
-            ExpressionAnimation size = compositor.CreateExpressionAnimation("host.Size");
-            size.SetReferenceParameter("host", source);
-            surface.StartAnimation(nameof(CompositionVisualSurface.SourceSize), size);
+            // The content is drawn into a surface of the presenter's size (set in Update)...
+            _surface = compositor.CreateVisualSurface();
+            _surface.SourceVisual = source;
 
             // ...multiplied by a gradient that is clear at an edge the content goes on past...
             _gradient = compositor.CreateLinearGradientBrush();
@@ -120,15 +119,20 @@ internal static class EdgeFade
             _endClear = compositor.CreateColorGradientStop(1, Colors.White);
             foreach (CompositionColorGradientStop stop in new[] { _startClear, _startSolid, _endSolid, _endClear }) _gradient.ColorStops.Add(stop);
             CompositionMaskBrush mask = compositor.CreateMaskBrush();
-            mask.Source = compositor.CreateSurfaceBrush(surface);
+            // Drawn one to one, never stretched or resampled: resampling broke up the thin rounded outlines of controls.
+            CompositionSurfaceBrush content = compositor.CreateSurfaceBrush(_surface);
+            content.Stretch = CompositionStretch.None;
+            content.HorizontalAlignmentRatio = 0;
+            content.VerticalAlignmentRatio = 0;
+            content.SnapToPixels = true;
+            mask.Source = content;
             mask.Mask = _gradient;
 
             // ...and shown on the layer, while the presenter's own drawing is turned off. Hit testing, focus and automation
             // go by the XAML tree, so the real controls keep working underneath.
-            SpriteVisual shown = compositor.CreateSpriteVisual();
-            shown.Brush = mask;
-            shown.StartAnimation(nameof(Visual.Size), size);
-            ElementCompositionPreview.SetElementChildVisual(_layer, shown);
+            _shown = compositor.CreateSpriteVisual();
+            _shown.Brush = mask;
+            ElementCompositionPreview.SetElementChildVisual(_layer, _shown);
             source.Opacity = 0;
 
             scroller.ViewChanged += (_, _) => Update();
@@ -141,6 +145,16 @@ internal static class EdgeFade
         {
             // The presenter's margin is the scroller's padding; the layer follows it if that changes.
             if (_layer.Margin != _presenter.Margin) _layer.Margin = _presenter.Margin;
+            // A whole number of screen pixels: a surface a fraction of a pixel off is resampled when shown, which drew
+            // seams into rounded corners.
+            double scale = _presenter.XamlRoot?.RasterizationScale ?? 1;
+            var size = new Vector2((float)(Math.Ceiling(_presenter.ActualWidth * scale - 0.01) / scale),
+                (float)(Math.Ceiling(_presenter.ActualHeight * scale - 0.01) / scale));
+            if (_surface.SourceSize != size)
+            {
+                _surface.SourceSize = size;
+                _shown.Size = size;
+            }
             _horizontal = _scroller.ScrollableHeight <= 0 && _scroller.ScrollableWidth > 0;
             float length = (float)(_horizontal ? _presenter.ActualWidth : _presenter.ActualHeight);
             if (length <= 0) return;
