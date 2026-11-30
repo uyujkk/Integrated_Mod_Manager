@@ -6,7 +6,13 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
-## v4.8.7（正式版 / Stable）
+## v4.8.8（正式版 / Stable）
+
+新增 exe 安装版（#163）：只为当前账户安装，不需要管理员权限，默认装在 `%LOCALAPPDATA%\Programs`，不能装在 Program Files 或 Windows 目录下；装在旧版本上会删掉新版本不再带的程序文件；缺少 .NET 8 时提示下载；卸载时删除程序文件（包括软件内更新带来的），保留用户数据。ZIP 从 46.5 MB 减到约 37 MB，只带“开始使用”指南、许可说明和本版更新说明。滚动区域有内容的一边柔和渐隐，页面和视图切换有 Windows 11 式的淡入上移，变宽的滚动条有浅色轨道，在线列表较宽的行把统计数字排成对齐的列（#162）。见 [v4.8.8](v4.8.8.md)。
+
+An exe installer (#163): per-user, no administrator rights, `%LOCALAPPDATA%\Programs` by default, refuses Program Files and Windows; installing over an older version removes program files the new one no longer has; asks for .NET 8 when it is missing; uninstalling removes program files (including ones in-app updates added) and keeps the user's data. The ZIP shrinks from 46.5 MB to about 37 MB and carries only the start guide, the licensing notes and the current release notes. Scrolling areas fade at an edge with more content, pages and views get a Windows 11 fade-and-rise entrance, widened scroll bars get a light track, and wide Online rows line up their stats in columns (#162). See [v4.8.8](v4.8.8.md).
+
+## v4.8.7 — 2026-11-27（正式版 / Stable）
 
 功能搜索的磁贴改成 Windows 11 风格（#160）：保留开始屏幕式布局，磁贴是半透明的卡片，背景是一层亚克力，后面的页面模糊地透出来；按 Ctrl+K 后背景从左下角展开，磁贴一列一列地滑入（合成线程动画，启动后空闲时提前建好磁贴）。一个功能第一次选中时带你看位置，之后再选就直接使用（按下按钮、展开分组或下拉列表、切换视图），会改动数据或开关的功能只移焦点。Tab / Shift+Tab 在分组之间切换。指引框等折叠分组展开完再画，并跟着页面滚动和布局变化移动。见 [v4.8.7](v4.8.7.md)。
 

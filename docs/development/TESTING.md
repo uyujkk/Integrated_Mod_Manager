@@ -1,8 +1,8 @@
 # Testing / 测试说明
 
-[English README](../../README.md) · [中文首页](../README.zh-CN.md) · [软件结构 / Software structure](./Software-Structure.md) · [v4.8.7 verification / 验证记录](../verification/v4.8.7.md)
+[English README](../../README.md) · [中文首页](../README.zh-CN.md) · [软件结构 / Software structure](./Software-Structure.md) · [v4.8.8 verification / 验证记录](../verification/v4.8.8.md)
 
-Updated for 4.8.7 (2026-11-27). 按 4.8.7 更新。
+Updated for 4.8.8 (2026-11-30). 按 4.8.8 更新。
 
 ## One entry point / 统一入口
 
