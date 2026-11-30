@@ -4,7 +4,7 @@
 
 ## Install and set up
 
-1. Install the .NET 8 x64 runtime, then fully extract the release into a short, writable folder. Do not run it from inside the ZIP.
+1. Install the .NET 8 x64 runtime. Then run the installer `Integrated_Mod_Manager-Setup-vX.X.X.exe`, or fully extract the ZIP into a short, writable folder. Do not run it from inside the ZIP.
 2. Run `IntegratedModManager.exe` and keep `WinUI3`, `LocalUpdateAgent.exe` and the other files beside it. On a first install it picks the language from Windows and asks which game you manage; **Set up later** skips the question.
 3. Create or select a repository on the Dashboard: set **Mod Storage Folder** to the root of your two-level library and **Target Folder** to the Mods directory read by the game or XXMI.
 4. Optional: turn on directory-link deployment and choose an external launcher; Endfield repositories can use the integrated launch.

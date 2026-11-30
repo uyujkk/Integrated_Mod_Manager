@@ -41,14 +41,19 @@ Repositories, Online, Updates and Shortcuts each show one tip at the top the fir
 
 ### 2.2 Install and run
 
-1. Download `Integrated_Mod_Manager-vX.X.X.zip` and its `.sha256` from [GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest).
-2. Fully extract it to a short, writable folder. Do not run it from inside the archive.
-3. Keep `IntegratedModManager.exe`, `LocalUpdateAgent.exe`, the compatibility entry `ModFolderCopier.exe` and the `WinUI3` folder together.
-4. Run `IntegratedModManager.exe`.
+[GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) has two downloads of the same program, each with a `.sha256`:
+
+- **Installer** `Integrated_Mod_Manager-Setup-vX.X.X.exe`: run it and follow the steps. It installs for your Windows account only, without administrator rights, by default into `%LOCALAPPDATA%\Programs\Integrated Mod Manager`, and adds a Start menu entry (and, if you tick it, a desktop shortcut). Folders under Program Files or Windows are refused, because the app writes its settings, caches and backups into its own folder. If the .NET 8 runtime is missing, it offers to open the download page. Uninstall it from Windows Settings > Apps: the program files go, including ones added by in-app updates, and your settings, repositories, caches and backups stay in the folder.
+- **Portable ZIP** `Integrated_Mod_Manager-vX.X.X.zip`:
+  1. Fully extract it to a short, writable folder. Do not run it from inside the archive.
+  2. Keep `IntegratedModManager.exe`, `LocalUpdateAgent.exe`, the compatibility entry `ModFolderCopier.exe` and the `WinUI3` folder together.
+  3. Run `IntegratedModManager.exe`.
+
+Both update in the app the same way. Neither carries the manuals: the start guide in the package links to them on GitHub, and the app opens them from **Help**.
 
 On a first install the app picks Chinese or English from the Windows display language and asks which game's Mods you will manage; the choice fills in the default repository's online category and wiki. **Set up later** leaves the repository without a game, and you can choose one on the Dashboard at any time. Upgrades keep your language and repositories and don't ask.
 
-The executable is not commercially code-signed, so SmartScreen may report an unknown publisher. Download only from this project's Releases page and do not disable Microsoft Defender to run it.
+The executables and the installer are not commercially code-signed, so SmartScreen may report an unknown publisher. Download only from this project's Releases page and do not disable Microsoft Defender to run it.
 
 ### 2.3 Upgrading
 

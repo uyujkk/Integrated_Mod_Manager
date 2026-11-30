@@ -175,16 +175,18 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 ## Download and Run
 
 1. Open the [latest GitHub Release](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest).
-2. Download `Integrated_Mod_Manager-vX.X.X.zip` and its matching `.sha256` file.
-3. **Fully extract** the ZIP into a writable folder. Do not run it inside the archive.
-4. Run `IntegratedModManager.exe` from the extracted root folder.
-5. Create or select a repository, then configure the mod storage folder, target folder, and optional launcher.
+2. Pick one of the two downloads (each has a matching `.sha256` file):
+   - **Installer** `Integrated_Mod_Manager-Setup-vX.X.X.exe`: run it. It installs for your Windows account only, without administrator rights, into `%LOCALAPPDATA%\Programs\Integrated Mod Manager` by default, and adds a Start menu entry. If the .NET 8 runtime is missing, it offers to open the download page. Remove it from Windows Settings > Apps; your settings, caches and backups in the folder are kept.
+   - **Portable ZIP** `Integrated_Mod_Manager-vX.X.X.zip`: **fully extract** it into a writable folder (don't run it inside the archive), then run `IntegratedModManager.exe` from the extracted root folder.
+3. Create or select a repository, then configure the mod storage folder, target folder, and optional launcher.
+
+Both update themselves in the app the same way. The app keeps its data in its own folder, so it can't be installed under Program Files. The package no longer carries the manuals; its start guide links to them here.
 
 `IntegratedModManager.exe` is the official launcher. The package temporarily retains `ModFolderCopier.exe` as a compatibility entry point for in-place updates from v3.8.5. The WinUI runtime is located at `WinUI3/ModFolderCopier.WinUI.exe`. Keep the release directory structure intact.
 
 ### SmartScreen Notice
 
-The executable is not signed with a commercial code-signing certificate, so Windows SmartScreen may report an unknown publisher. Download only from this repository's Releases page, and do not disable Microsoft Defender to run the app. The source, build scripts, automated tests, and package verification flow are public in this repository.
+The executables and the installer are not signed with a commercial code-signing certificate, so Windows SmartScreen may report an unknown publisher. Download only from this repository's Releases page, and do not disable Microsoft Defender to run the app. The source, build scripts, automated tests, and package verification flow are public in this repository.
 
 ## Quick Start
 
