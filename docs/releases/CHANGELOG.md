@@ -8,9 +8,9 @@ This document records version changes in Integrated Mod Manager. Unpublished ver
 
 ## v4.8.8（正式版 / Stable）
 
-新增 exe 安装版（#163）：只为当前账户安装，不需要管理员权限，默认装在 `%LOCALAPPDATA%\Programs`，不能装在 Program Files 或 Windows 目录下；装在旧版本上会删掉新版本不再带的程序文件；缺少 .NET 8 时提示下载；卸载时删除程序文件（包括软件内更新带来的），保留用户数据。ZIP 从 46.5 MB 减到约 37 MB，只带“开始使用”指南、许可说明和本版更新说明。滚动区域有内容的一边柔和渐隐，页面和视图切换有 Windows 11 式的淡入上移，变宽的滚动条有浅色轨道，在线列表较宽的行把统计数字排成对齐的列（#162）。见 [v4.8.8](v4.8.8.md)。
+新增 exe 安装版（#163）：只为当前账户安装，不需要管理员权限，默认装在 `%LOCALAPPDATA%\Programs`，不能装在 Program Files 或 Windows 目录下；装在旧版本上会删掉新版本不再带的程序文件；缺少 .NET 8 时提示下载；卸载时删除程序文件（包括软件内更新带来的），保留用户数据。ZIP 从 46.5 MB 减到约 38 MB，只带“开始使用”指南、许可说明和本版更新说明。滚动区域有内容的一边柔和渐隐，页面和视图切换有 Windows 11 式的淡入上移，变宽的滚动条有浅色轨道，在线列表较宽的行把统计数字排成对齐的列（#162）。见 [v4.8.8](v4.8.8.md)。
 
-An exe installer (#163): per-user, no administrator rights, `%LOCALAPPDATA%\Programs` by default, refuses Program Files and Windows; installing over an older version removes program files the new one no longer has; asks for .NET 8 when it is missing; uninstalling removes program files (including ones in-app updates added) and keeps the user's data. The ZIP shrinks from 46.5 MB to about 37 MB and carries only the start guide, the licensing notes and the current release notes. Scrolling areas fade at an edge with more content, pages and views get a Windows 11 fade-and-rise entrance, widened scroll bars get a light track, and wide Online rows line up their stats in columns (#162). See [v4.8.8](v4.8.8.md).
+An exe installer (#163): per-user, no administrator rights, `%LOCALAPPDATA%\Programs` by default, refuses Program Files and Windows; installing over an older version removes program files the new one no longer has; asks for .NET 8 when it is missing; uninstalling removes program files (including ones in-app updates added) and keeps the user's data. The ZIP shrinks from 46.5 MB to about 38 MB and carries only the start guide, the licensing notes and the current release notes. Scrolling areas fade at an edge with more content, pages and views get a Windows 11 fade-and-rise entrance, widened scroll bars get a light track, and wide Online rows line up their stats in columns (#162). See [v4.8.8](v4.8.8.md).
 
 ## v4.8.7 — 2026-11-27（正式版 / Stable）
 
