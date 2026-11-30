@@ -1,6 +1,6 @@
 # Integrated Mod Manager User Guide
 
-> For 4.8.7 on Windows 10/11 x64. Tool author: uyujkk.
+> For 4.8.8 on Windows 10/11 x64. Tool author: uyujkk.
 >
 > This is an unofficial fan-made tool. It is not affiliated with, authorized, endorsed, or sponsored by XXMI, any game publisher, or related developers.
 
