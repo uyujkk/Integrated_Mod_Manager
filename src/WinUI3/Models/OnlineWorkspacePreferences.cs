@@ -21,6 +21,7 @@ public sealed class OnlineWorkspacePreferences
     public List<OnlineAuthorVisit> RecentAuthors { get; set; } = [];
     public int ConcurrentDownloads { get; set; } = 2;
     public bool RememberDownloadFolders { get; set; }
+    public bool SortCharactersByName { get; set; }
     public Dictionary<string, string> DownloadFolders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<OnlineAuthorBookmark> Authors { get; set; } = [];
     public List<OnlineSavedMod> SavedMods { get; set; } = [];

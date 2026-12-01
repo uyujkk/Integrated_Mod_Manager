@@ -46,6 +46,7 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
 
     public string CatalogKey(WorkspaceRepository? repository)
     {
+        // Favourite characters are stored under this key, so it stays the same when the built-in lists change.
         return repository is null
             ? string.Empty
             : $"wiki-monthly-v4|{repository.Id}|wiki={repository.WikiUrl.Trim()}";
@@ -171,7 +172,10 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
     private Task<List<OnlineCharacterOption>> FetchEndfieldCharacterCatalogAsync(WorkspaceRepository repository)
         => RequestCharacterCatalogAsync("Load Endfield operator catalog",
             token => CharacterCatalogClient.FetchEndfieldOperatorsAsync(_http, EndfieldCharacterCatalog.BuiltIn,
-                string.IsNullOrWhiteSpace(repository.WikiUrl) ? OnlineSourceRules.EndfieldOfficialWikiUrl : repository.WikiUrl, token));
+                EndfieldWikiUrl(repository), token));
+
+    private static string EndfieldWikiUrl(WorkspaceRepository repository)
+        => string.IsNullOrWhiteSpace(repository.WikiUrl) ? OnlineSourceRules.EndfieldOfficialWikiUrl : repository.WikiUrl;
 
     private Task<List<OnlineCharacterOption>> FetchGameBananaCharacterCatalogAsync(string categoryId)
         => RequestCharacterCatalogAsync("Load GameBanana character categories",
@@ -295,8 +299,12 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
                         || source.IsEndfield(repository);
                     if (!requiresWikiCatalog || cachedCatalog.Characters.Any(character => character.IsWikiCharacter))
                     {
-                        OnlineCharacterCatalogMatcher.ApplyManualMappings(repository.CharacterCategoryMappings, cachedCatalog.Characters);
-                        Loaded?.Invoke(this, new CharacterCatalogLoadedEventArgs(catalogKey, cachedCatalog.Characters));
+                        // Operators added to the built-in list since the cache was written show at once.
+                        List<OnlineCharacterOption> cachedCharacters = source.IsEndfield(repository)
+                            ? CharacterCatalogClient.WithBuiltInEndfieldOperators(cachedCatalog.Characters, EndfieldCharacterCatalog.BuiltIn, EndfieldWikiUrl(repository))
+                            : cachedCatalog.Characters;
+                        OnlineCharacterCatalogMatcher.ApplyManualMappings(repository.CharacterCategoryMappings, cachedCharacters);
+                        Loaded?.Invoke(this, new CharacterCatalogLoadedEventArgs(catalogKey, cachedCharacters));
                         if (cachedCatalog.IsFresh)
                         {
                             return;

@@ -862,6 +862,7 @@
   "OnlineCharacters.NoNameForInTheRepository": "Для «{0}» нет имени на языке именования репозитория; выберите место назначения.",
   "OnlineCharacters.SeveralFoldersMayBelongToChoose": "К «{0}» могут относиться несколько папок; выберите одну.",
   "OnlineCharacters.ShowAllCharacters": "Показать всех персонажей",
+  "OnlineCharacters.SortByName": "Сортировать персонажей по имени",
   "OnlineCharacters.TheModSCharacterIsUnknown": "Персонаж мода неизвестен; выберите место назначения.",
   "OnlineCharacters.TheRepositoryMixesChineseAndEnglish": "В репозитории смешаны китайские и английские имена папок, поэтому имя новой папки нельзя выбрать автоматически.",
   "OnlineDetails.GameBananaPageNotice": "Это веб-страница GameBanana, открытая внутри менеджера. Данные входа хранятся только на этом компьютере, их можно удалить в настройках.",

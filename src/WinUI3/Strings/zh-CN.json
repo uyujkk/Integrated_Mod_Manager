@@ -862,6 +862,7 @@
   "OnlineCharacters.NoNameForInTheRepository": "没有“{0}”在仓库命名语言中的名称，请手动选择。",
   "OnlineCharacters.SeveralFoldersMayBelongToChoose": "有多个文件夹都可能属于“{0}”，请手动选择。",
   "OnlineCharacters.ShowAllCharacters": "显示全部角色",
+  "OnlineCharacters.SortByName": "按角色名称排序",
   "OnlineCharacters.TheModSCharacterIsUnknown": "无法确定这个 Mod 属于哪个角色，请手动选择位置。",
   "OnlineCharacters.TheRepositoryMixesChineseAndEnglish": "仓库中同时有中文和英文命名的文件夹，无法确定新文件夹用哪种语言，请手动选择。",
   "OnlineDetails.GameBananaPageNotice": "这是在管理器里打开的 GameBanana 网页。登录信息只保存在这台电脑上，可以在“设置”里清除。",

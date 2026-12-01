@@ -318,7 +318,7 @@
    "file": "index-90001-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90001&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90001&_sSort=Generic_LatestModified&",
    "file": "index-90001-updated.json"
   },
   {
@@ -330,7 +330,7 @@
    "file": "index-90100-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90100&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90100&_sSort=Generic_LatestModified&",
    "file": "index-90100-updated.json"
   },
   {
@@ -342,7 +342,7 @@
    "file": "index-90101-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90101&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90101&_sSort=Generic_LatestModified&",
    "file": "index-90101-updated.json"
   },
   {
@@ -354,7 +354,7 @@
    "file": "index-90111-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90111&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90111&_sSort=Generic_LatestModified&",
    "file": "index-90111-updated.json"
   },
   {
@@ -366,7 +366,7 @@
    "file": "index-90102-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90102&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90102&_sSort=Generic_LatestModified&",
    "file": "index-90102-updated.json"
   },
   {
@@ -378,7 +378,7 @@
    "file": "index-90200-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90200&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90200&_sSort=Generic_LatestModified&",
    "file": "index-90200-updated.json"
   },
   {
@@ -390,7 +390,7 @@
    "file": "index-90201-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90201&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90201&_sSort=Generic_LatestModified&",
    "file": "index-90201-updated.json"
   },
   {
@@ -402,7 +402,7 @@
    "file": "index-90202-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90202&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90202&_sSort=Generic_LatestModified&",
    "file": "index-90202-updated.json"
   },
   {
@@ -414,7 +414,7 @@
    "file": "index-90300-downloads.json"
   },
   {
-   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90300&_sSort=Generic_LatestUpdated&",
+   "prefix": "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=90300&_sSort=Generic_LatestModified&",
    "file": "index-90300-updated.json"
   },
   {

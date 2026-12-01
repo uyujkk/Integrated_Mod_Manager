@@ -9,8 +9,9 @@ public sealed class EndfieldCharacterCatalogTests
     {
         IReadOnlyList<EndfieldCharacterInfo> characters = EndfieldCharacterCatalog.BuiltIn;
 
-        Assert.Equal(35, characters.Count);
-        Assert.Equal(("Si", "祀", "50297"), (characters[0].EnglishName, characters[0].ChineseName, characters[0].GameBananaCategoryId));
+        Assert.Equal(37, characters.Count);
+        Assert.Equal(("Kay", "小刻", "51898"), (characters[0].EnglishName, characters[0].ChineseName, characters[0].GameBananaCategoryId));
+        Assert.Equal(("Mimino", "米米诺", "52120"), (characters[1].EnglishName, characters[1].ChineseName, characters[1].GameBananaCategoryId));
         Assert.Equal("Antal", characters[^1].EnglishName);
         EndfieldCharacterInfo fangyi = Assert.Single(characters, character => character.EnglishName == "Zhuang Fangyi");
         Assert.Equal(["Zhuang Fangyi", "庄方宜", "Fangyi", "ZFY", "庄方怡"], fangyi.AllNames);

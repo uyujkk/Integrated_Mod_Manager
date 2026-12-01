@@ -12,9 +12,6 @@ namespace ModFolderCopier.WinUI;
 // category keeps its character rail. The category choice is remembered per repository.
 public sealed partial class OnlinePage
 {
-    // The rail's entry for every Mod under the character top-level category; never a character name.
-    private const string AllCharacterTopKey = "\u0001all-top";
-
     private bool _applyingOnlineCategoryBars;
     private string? _onlineCategorySelectionKey;
     // The category the last list request was for ("" for the characters), to notice when the categories arrive later.

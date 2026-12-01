@@ -260,6 +260,50 @@ public static class CharacterCatalogClient
         return characters;
     }
 
+    /// <summary>
+    /// A cached Endfield catalog with the built-in operators it lacks, so an operator added to the built-in list shows
+    /// at once, also where the official site cannot be read. Missing operators come first, in built-in (newest first)
+    /// order. An operator the catalog knows only from Mod names gives way to the built-in one, and an operator without
+    /// a GameBanana category takes the built-in category. Favourites keep working: the catalog key does not change.
+    /// </summary>
+    public static List<OnlineCharacterOption> WithBuiltInEndfieldOperators(IReadOnlyList<OnlineCharacterOption> catalog,
+        IReadOnlyList<EndfieldCharacterInfo> builtIn, string wikiUrl)
+    {
+        var characters = catalog.ToList();
+        for (int index = 0; index < builtIn.Count; index++)
+        {
+            EndfieldCharacterInfo builtInOperator = builtIn[index];
+            bool Named(OnlineCharacterOption character) => builtInOperator.AllNames.Any(name =>
+                string.Equals(character.Key, name, StringComparison.OrdinalIgnoreCase)
+                || character.Aliases.Contains(name, StringComparer.OrdinalIgnoreCase));
+
+            if (characters.FirstOrDefault(character => character.IsWikiCharacter && Named(character)) is { } known)
+            {
+                if (string.IsNullOrWhiteSpace(known.CategoryId))
+                {
+                    known.CategoryId = builtInOperator.GameBananaCategoryId;
+                }
+                continue;
+            }
+
+            characters.RemoveAll(character => !character.IsWikiCharacter && Named(character));
+            characters.Add(new OnlineCharacterOption
+            {
+                Key = builtInOperator.EnglishName,
+                DisplayNameZh = builtInOperator.ChineseName,
+                DisplayNameEn = builtInOperator.EnglishName,
+                CategoryId = builtInOperator.GameBananaCategoryId,
+                AvatarUrl = builtInOperator.AvatarUrl,
+                WikiUrl = wikiUrl,
+                Aliases = [.. builtInOperator.AllNames],
+                IsWikiCharacter = true,
+                WikiOrder = index - builtIn.Count
+            });
+        }
+
+        return characters;
+    }
+
     /// <summary>Character names from one HoYoWiki language, paged until the wiki's total is reached.</summary>
     public static async Task<List<HoYoWikiLocalizedCharacter>> FetchHoYoWikiNamesAsync(HttpClient client, WikiCatalogDescriptor descriptor,
         string language, CancellationToken cancellationToken = default)

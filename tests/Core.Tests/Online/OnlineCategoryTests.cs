@@ -15,7 +15,7 @@ public sealed class OnlineCategoryTests
     [Theory]
     [InlineData(OnlineSortMode.Likes, "Generic_MostLiked")]
     [InlineData(OnlineSortMode.Downloads, "Generic_MostDownloaded")]
-    [InlineData(OnlineSortMode.Updated, "Generic_LatestUpdated")]
+    [InlineData(OnlineSortMode.Updated, "Generic_LatestModified")]
     [InlineData(OnlineSortMode.Hotness, null)]
     [InlineData(OnlineSortMode.Views, null)]
     public void LikesDownloadsAndUpdateTimeAreSortedByTheSite(OnlineSortMode mode, string? expected)
@@ -48,7 +48,7 @@ public sealed class OnlineCategoryTests
             OnlineBrowsePolicy.CategoryPageUrl("18140", 3, 20, 0, "Generic_MostLiked"));
         Assert.Equal("https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Category%5D=18140&_nPerpage=20&_nPage=1",
             OnlineBrowsePolicy.CategoryPageUrl("18140", 1, 20));
-        Assert.Contains("Generic_Submitter%5D=7&_sSort=Generic_LatestUpdated&", OnlineBrowsePolicy.CategoryPageUrl("1", 1, 20, 7, "Generic_LatestUpdated"));
+        Assert.Contains("Generic_Submitter%5D=7&_sSort=Generic_LatestModified&", OnlineBrowsePolicy.CategoryPageUrl("1", 1, 20, 7, "Generic_LatestModified"));
     }
 
     [Theory]

@@ -262,6 +262,31 @@ public sealed class CharacterCatalogClientTests
     }
 
     [Fact]
+    public void WithBuiltInEndfieldOperators_AddsTheOperatorsACachedCatalogLacks()
+    {
+        var male = new OnlineCharacterOption { Key = "Endministrator (M)", Aliases = ["Endministrator"], IsWikiCharacter = true, WikiOrder = 0 };
+        var female = new OnlineCharacterOption { Key = "Endministrator (F)", CategoryId = "777", IsWikiCharacter = true, WikiOrder = 1 };
+        // Known only from a Mod's category name, so the rail (wiki characters only) would not show it.
+        var fromMods = new OnlineCharacterOption { Key = "Perl", CategoryId = "555", Aliases = ["Perl"] };
+        var other = new OnlineCharacterOption { Key = "Somebody", CategoryId = "556", Aliases = ["Somebody"] };
+
+        List<OnlineCharacterOption> characters = CharacterCatalogClient.WithBuiltInEndfieldOperators(
+            [male, female, fromMods, other], BuiltInOperators, "https://wiki");
+
+        Assert.Equal(["Endministrator (M)", "Endministrator (F)", "Somebody", "Perlica"], characters.Select(character => character.Key));
+        // A missing category comes from the built-in list; one the catalog has stays.
+        Assert.Equal(("901", "777"), (male.CategoryId, female.CategoryId));
+        OnlineCharacterOption perlica = characters[^1];
+        Assert.Equal(("佩丽卡", "903", "https://img/perlica.png", "https://wiki", true), (perlica.DisplayNameZh, perlica.CategoryId, perlica.AvatarUrl, perlica.WikiUrl, perlica.IsWikiCharacter));
+        // Ahead of the cached operators once sorted: the built-in list is newest first.
+        Assert.Equal(-1, perlica.WikiOrder);
+        Assert.Contains("Perl", perlica.Aliases);
+
+        // A complete catalog stays as it is.
+        Assert.Equal(characters, CharacterCatalogClient.WithBuiltInEndfieldOperators(characters, BuiltInOperators, "https://wiki"));
+    }
+
+    [Fact]
     public async Task FetchEndfieldOperators_ReadsTheOperatorPage()
     {
         var (client, requests) = Client(("endfield.hypergryph.com/operator", """
