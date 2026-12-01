@@ -22,7 +22,8 @@ public static class OnlineBrowseOrder
     {
         OnlineSortMode.Likes => "Generic_MostLiked",
         OnlineSortMode.Downloads => "Generic_MostDownloaded",
-        OnlineSortMode.Updated => "Generic_LatestUpdated",
+        // Latest Updated omits some submissions. Latest Modified includes them and matches the card date.
+        OnlineSortMode.Updated => "Generic_LatestModified",
         _ => null
     };
 

@@ -177,7 +177,7 @@ for cat_id, records in lists.items():
 
 # Likes, downloads and update time sorted by the site (_sSort), for the characters and every category above.
 SORTS = [("Generic_MostLiked", "likes", "_nLikeCount"), ("Generic_MostDownloaded", "downloads", "_nDownloadCount"),
-         ("Generic_LatestUpdated", "updated", "_tsDateUpdated")]
+         ("Generic_LatestModified", "updated", "_tsDateModified")]
 for cat_id, records in [(CATEGORY, mods)] + list(lists.items()):
     for sort, short, field in SORTS:
         write(f"index-{cat_id}-{short}.json", page(sorted(records, key=lambda mod: -mod[field])))

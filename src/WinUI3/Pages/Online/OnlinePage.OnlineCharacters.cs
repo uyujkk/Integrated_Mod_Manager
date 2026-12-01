@@ -1,3 +1,5 @@
+using System.Globalization;
+using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Online;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -12,18 +14,20 @@ public sealed partial class OnlinePage
     {
         EnsureOnlineCharacterOptionsForRepository(_services.Repositories.Selected);
         IReadOnlyList<OnlineCharacterOption> visibleCharacters = GetVisibleOnlineCharacterOptions();
+        string sortLabel = T("OnlineCharacters.SortByName");
+        OnlineCharacterSortButton.IsChecked = _services.Online.Preferences.SortCharactersByName;
+        AutomationProperties.SetName(OnlineCharacterSortButton, sortLabel);
+        SetOnlineHint(OnlineCharacterSortButton, sortLabel);
         _isApplyingOnlineCharacterSelection = true;
         try
         {
             OnlineCharacterComboBox.Items.Clear();
+            OnlineCharacterComboBox.PlaceholderText = T("OnlineFeed.BrowseByCharacter");
             OnlineCharacterComboBox.Items.Add(new ComboBoxItem
             {
                 Content = T("OnlineCharacters.AllCharacters"),
                 Tag = string.Empty
             });
-            if (_services.OnlineDownloads.CurrentOnlineCategories() is { CharacterTop: { } characterTop } index && index.CharacterTopId != _services.OnlineDownloads.OnlineRepositoryCategoryId())
-                OnlineCharacterComboBox.Items.Add(new ComboBoxItem { Content = T("OnlineCategories.AllOfTop", characterTop.Name), Tag = AllCharacterTopKey });
-
             foreach (OnlineCharacterOption character in visibleCharacters)
             {
                 OnlineCharacterComboBox.Items.Add(new ComboBoxItem
@@ -33,12 +37,14 @@ public sealed partial class OnlinePage
                 });
             }
 
-            string selectedKey = ShowsAllOfCharacterTop() ? AllCharacterTopKey : _services.Online.Page.CharacterFilter;
+            string selectedKey = _services.Online.Page.CharacterFilter;
             ComboBoxItem? selectedItem = OnlineCharacterComboBox.Items
                 .OfType<ComboBoxItem>()
                 .FirstOrDefault(item => string.Equals(item.Tag as string ?? string.Empty, selectedKey, StringComparison.OrdinalIgnoreCase));
 
-            OnlineCharacterComboBox.SelectedItem = selectedItem ?? OnlineCharacterComboBox.Items.OfType<ComboBoxItem>().FirstOrDefault();
+            OnlineCharacterComboBox.SelectedItem = ShowsAllOfCharacterTop()
+                ? null
+                : selectedItem ?? OnlineCharacterComboBox.Items[0];
         }
         finally
         {
@@ -52,21 +58,38 @@ public sealed partial class OnlinePage
             .Where(character => character.IsWikiCharacter)
             .ToList();
         IEnumerable<OnlineCharacterOption> source = wikiCharacters.Count > 0 ? wikiCharacters : _services.Online.Page.CharacterOptions;
-        return source
-            .OrderByDescending(character => _host.IsFavoriteCharacter(character.Key))
+        // Favourites first either way; then A–Z by the shown name, or release order (newest first).
+        IOrderedEnumerable<OnlineCharacterOption> favouritesFirst = source.OrderByDescending(character => _host.IsFavoriteCharacter(character.Key));
+        if (_services.Online.Preferences.SortCharactersByName)
+        {
+            // Chinese names in pinyin order; other languages show the English names.
+            string nameLanguage = _services.Language.IsChinese ? UiLanguagePolicy.Chinese : UiLanguagePolicy.English;
+            var comparer = StringComparer.Create(CultureInfo.GetCultureInfo(nameLanguage), ignoreCase: true);
+            return favouritesFirst.ThenBy(_services.OnlineDownloads.GetOnlineCharacterDisplayName, comparer).ToList();
+        }
+
+        return favouritesFirst
             .ThenBy(character => character.WikiOrder)
             .ThenBy(character => _services.OnlineDownloads.GetOnlineCharacterDisplayName(character), StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
+
+    private void OnOnlineCharacterSortClicked(object sender, RoutedEventArgs e)
+    {
+        _services.Online.Preferences.SortCharactersByName = OnlineCharacterSortButton.IsChecked == true;
+        PopulateOnlineCharacterOptions();
+        RefreshOnlineCharacterAvatarStrip();
+        _host.SaveShellConfig();
     }
 
     internal void RefreshOnlineCharacterAvatarStrip()
     {
         EnsureOnlineCharacterOptionsForRepository(_services.Repositories.Selected);
         IReadOnlyList<OnlineCharacterOption> visibleCharacters = GetVisibleOnlineCharacterOptions();
-        string characterSignature = string.Join(";", visibleCharacters.Select(item => $"{item.Key}:{item.DisplayNameZh}:{item.DisplayNameEn}:{item.CategoryId}:{item.AvatarUrl}:{item.WikiOrder}"));
-        OnlineCategory? allTop = _services.OnlineDownloads.CurrentOnlineCategories() is { CharacterTop: { } top } categories && categories.CharacterTopId != _services.OnlineDownloads.OnlineRepositoryCategoryId() ? top : null;
+        string characterSignature = string.Join(";", visibleCharacters.Select(item => $"{item.Key}:{item.DisplayNameZh}:{item.DisplayNameEn}:{item.CategoryId}:{item.AvatarUrl}"));
+        bool showsAllSkins = ShowsAllOfCharacterTop();
         string signature = $"{_services.Language.Current}|{_services.Appearance.IsDark}|{_isLoadingOnlineMods}|{_services.Online.Page.CharacterFilter}|{_services.Online.Page.TotalCount}|horizontal={_useHorizontalOnlineCharacterRail}|{characterSignature}"
-            + $"|allTop={allTop?.Name}:{ShowsAllOfCharacterTop()}";
+            + $"|allTop={showsAllSkins}";
         if (string.Equals(signature, _onlineCharacterStripSignature, StringComparison.Ordinal))
         {
             return;
@@ -84,21 +107,9 @@ public sealed partial class OnlinePage
             string.Empty,
             T("OnlineCharacters.All"),
             null,
-            string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter) && !ShowsAllOfCharacterTop() ? _services.Online.Page.TotalCount : null,
+            string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter) && !showsAllSkins ? _services.Online.Page.TotalCount : null,
             avatarRequestVersion,
             avatarCancellationToken));
-
-        // Issue #129: every Mod under the top-level category, including weapons, NPCs and Mods without a character.
-        if (allTop is not null)
-        {
-            OnlineCharacterAvatarPanel.Children.Add(CreateOnlineCharacterButton(
-                AllCharacterTopKey,
-                T("OnlineCategories.AllOfTop", allTop.Name),
-                null,
-                ShowsAllOfCharacterTop() ? _services.Online.Page.TotalCount : null,
-                avatarRequestVersion,
-                avatarCancellationToken));
-        }
 
         foreach (OnlineCharacterOption character in visibleCharacters)
         {
@@ -128,8 +139,7 @@ public sealed partial class OnlinePage
         int avatarRequestVersion,
         CancellationToken avatarCancellationToken)
     {
-        bool isSelected = character == AllCharacterTopKey ? ShowsAllOfCharacterTop()
-            : !ShowsAllOfCharacterTop() && string.Equals(character, _services.Online.Page.CharacterFilter, StringComparison.OrdinalIgnoreCase);
+        bool isSelected = !ShowsAllOfCharacterTop() && string.Equals(character, _services.Online.Page.CharacterFilter, StringComparison.OrdinalIgnoreCase);
         double avatarSize = _useHorizontalOnlineCharacterRail ? 46 : 42;
         var avatarHost = new Border
         {
@@ -279,11 +289,10 @@ public sealed partial class OnlinePage
         string tooltip = characterOption is null
             ? label
             : $"{characterOption.DisplayNameZh} / {characterOption.DisplayNameEn}";
-        ToolTipService.SetToolTip(button, string.IsNullOrWhiteSpace(character) ? T("OnlineCharacters.ShowAllCharacters")
-            : character == AllCharacterTopKey ? T("OnlineCategories.AllOfTopHint", _services.OnlineDownloads.CurrentOnlineCategories()?.CharacterTop?.Name ?? label) : tooltip);
+        ToolTipService.SetToolTip(button, string.IsNullOrWhiteSpace(character) ? T("OnlineCharacters.ShowAllCharacters") : tooltip);
         AutomationProperties.SetName(button, string.IsNullOrWhiteSpace(character) ? T("OnlineCharacters.AllCharacters") : label);
         button.Click += async (_, _) => await _host.RunUiActionAsync("SelectOnlineCharacterAsync", () => SelectOnlineCharacterAsync(character));
-        FrameworkElement card = character == AllCharacterTopKey ? button : WrapCharacterButtonWithFavorite(button, character);
+        FrameworkElement card = WrapCharacterButtonWithFavorite(button, character);
         var outline = new Border
         {
             CornerRadius = button.CornerRadius,
@@ -341,8 +350,10 @@ public sealed partial class OnlinePage
                 return;
             }
 
-            string character = (OnlineCharacterComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty;
-            await SelectOnlineCharacterAsync(character);
+            if (OnlineCharacterComboBox.SelectedItem is ComboBoxItem { Tag: string character })
+            {
+                await SelectOnlineCharacterAsync(character);
+            }
         }
         catch (Exception ex)
         {
@@ -352,17 +363,14 @@ public sealed partial class OnlinePage
 
     private async Task SelectOnlineCharacterAsync(string character)
     {
-        character ??= string.Empty;
-        bool allOfTop = character == AllCharacterTopKey;
-        if (allOfTop) character = string.Empty;
-        if (allOfTop == ShowsAllOfCharacterTop()
+        if (!ShowsAllOfCharacterTop()
             && string.Equals(character, _services.Online.Page.CharacterFilter, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
-        if (allOfTop != _services.Online.Page.ShowAllOfCharacterTop)
+        if (_services.Online.Page.ShowAllOfCharacterTop)
         {
-            _services.Online.Page.ShowAllOfCharacterTop = allOfTop;
+            _services.Online.Page.ShowAllOfCharacterTop = false;
             SaveOnlineCategorySelection();
             PopulateOnlineCategoryBars();
         }
@@ -377,10 +385,9 @@ public sealed partial class OnlinePage
         _isApplyingOnlineCharacterSelection = true;
         try
         {
-            string comboKey = allOfTop ? AllCharacterTopKey : character;
             OnlineCharacterComboBox.SelectedItem = OnlineCharacterComboBox.Items
                 .OfType<ComboBoxItem>()
-                .FirstOrDefault(item => string.Equals(item.Tag as string ?? string.Empty, comboKey, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(item => string.Equals(item.Tag as string ?? string.Empty, character, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {

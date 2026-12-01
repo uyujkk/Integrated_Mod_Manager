@@ -862,6 +862,7 @@
   "OnlineCharacters.NoNameForInTheRepository": "No name for “{0}” in the repository's naming language; choose a destination.",
   "OnlineCharacters.SeveralFoldersMayBelongToChoose": "Several folders may belong to “{0}”; choose one.",
   "OnlineCharacters.ShowAllCharacters": "Show all characters",
+  "OnlineCharacters.SortByName": "Sort characters by name",
   "OnlineCharacters.TheModSCharacterIsUnknown": "The Mod's character is unknown; choose a destination.",
   "OnlineCharacters.TheRepositoryMixesChineseAndEnglish": "The repository mixes Chinese and English folder names, so a new folder name cannot be chosen automatically.",
   "OnlineDetails.GameBananaPageNotice": "This is the GameBanana web page, opened inside the manager. Your sign-in is saved only on this computer, and you can clear it in Settings.",

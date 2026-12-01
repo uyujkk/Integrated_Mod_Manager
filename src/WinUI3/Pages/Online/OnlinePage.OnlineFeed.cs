@@ -79,6 +79,7 @@ public sealed partial class OnlinePage
         OnlineSearchTextBox.PlaceholderText = T("OnlineFeed.SearchThisPageCharacterModOr");
         OnlineSearchTextBox.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods;
         OnlineCharacterComboBox.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods;
+        OnlineCharacterSortButton.IsEnabled = canLoadOnlineMods;
         OnlineSortComboBox.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods;
         OnlineCharacterRailTitleTextBlock.Text = T("OnlineFeed.BrowseByCharacter");
         RefreshOnlineCharacterAvatarStrip();

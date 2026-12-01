@@ -244,13 +244,33 @@
                                         <RowDefinition Height="*" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock
-                                        x:Name="OnlineCharacterRailTitleTextBlock"
-                                        FontSize="14"
-                                        FontWeight="SemiBold"
-                                        TextAlignment="Left"
-                                        TextTrimming="CharacterEllipsis"
-                                        TextWrapping="NoWrap" />
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            x:Name="OnlineCharacterRailTitleTextBlock"
+                                            VerticalAlignment="Center"
+                                            FontSize="14"
+                                            FontWeight="SemiBold"
+                                            TextAlignment="Left"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                        <!-- Characters in release order (newest first) or A–Z by the shown name; favourites
+                                             stay first. The negative margin keeps the title row as tall as the title, so
+                                             the horizontal rail keeps its height. -->
+                                        <ToggleButton
+                                            x:Name="OnlineCharacterSortButton"
+                                            Grid.Column="1"
+                                            Height="24"
+                                            Margin="0,-3"
+                                            Padding="8,0"
+                                            VerticalAlignment="Center"
+                                            Click="OnOnlineCharacterSortClicked"
+                                            Content="A–Z"
+                                            FontSize="12" />
+                                    </Grid>
                                     <ScrollViewer
                                         x:Name="OnlineCharacterRailScrollViewer"
                                         Grid.Row="1"
