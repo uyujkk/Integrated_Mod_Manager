@@ -177,7 +177,7 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 ## Download and Run
 
 1. Open the [latest GitHub Release](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest).
-2. Pick one of the two downloads (each has a matching `.sha256` file):
+2. Pick one of the two downloads (`SHA256SUMS.txt` lists the SHA-256 of every download; before 4.8.9 each had its own `.sha256`):
    - **Installer** `Integrated_Mod_Manager-Setup-vX.X.X.exe`: run it. It installs for your Windows account only, without administrator rights, into `%LOCALAPPDATA%\Programs\Integrated Mod Manager` by default, and adds a Start menu entry. If the .NET 8 runtime is missing, it offers to open the download page. Remove it from Windows Settings > Apps; your settings, caches and backups in the folder are kept.
    - **Portable ZIP** `Integrated_Mod_Manager-vX.X.X.zip`: **fully extract** it into a writable folder (don't run it inside the archive), then run `IntegratedModManager.exe` from the extracted root folder.
 3. Create or select a repository, then configure the mod storage folder, target folder, and optional launcher.

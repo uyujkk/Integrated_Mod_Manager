@@ -53,7 +53,7 @@ IntegratedModManager.DeveloperTools.exe --root <主程序数据文件夹> --page
 .\scripts\package-developer-tools.ps1 -OutputDirectory artifacts\developer-tools
 ```
 
-打包脚本会检查版本与主程序一致、所有文件都在 `DeveloperTools` 文件夹里、不含主程序文件和调试符号，并写出 `.sha256`。发布工作流 `release.yml` 会把它作为单独的附件加到草稿 Release。界面文字在 `Strings\*.json`（中文、英文、俄语）；外观来自主程序的 `Themes/Tokens.xaml` 和 `Styles/*.xaml`。
+打包脚本会检查版本与主程序一致、所有文件都在 `DeveloperTools` 文件夹里、不含主程序文件和调试符号，并写出 `.sha256`。发布工作流 `release.yml` 会把它作为单独的附件加到草稿 Release，它的 SHA-256 写在 `SHA256SUMS.txt` 里。界面文字在 `Strings\*.json`（中文、英文、俄语）；外观来自主程序的 `Themes/Tokens.xaml` 和 `Styles/*.xaml`。
 
 ## English
 
@@ -106,4 +106,4 @@ IntegratedModManager.DeveloperTools.exe --root <app data folder> --page overview
 .\scripts\package-developer-tools.ps1 -OutputDirectory artifacts\developer-tools
 ```
 
-The package script checks that the version matches the app's, that every file is in the `DeveloperTools` folder, and that no app files or debug symbols are included, then writes the `.sha256`. The release workflow `release.yml` adds it to the draft release as a separate asset. UI text is in `Strings\*.json` (Chinese, English, Russian); the look comes from the app's `Themes/Tokens.xaml` and `Styles/*.xaml`.
+The package script checks that the version matches the app's, that every file is in the `DeveloperTools` folder, and that no app files or debug symbols are included, then writes the `.sha256`. The release workflow `release.yml` adds it to the draft release as a separate asset and lists its SHA-256 in `SHA256SUMS.txt`. UI text is in `Strings\*.json` (Chinese, English, Russian); the look comes from the app's `Themes/Tokens.xaml` and `Styles/*.xaml`.

@@ -135,6 +135,30 @@ public sealed class ApplicationUpdateClientTests : IDisposable
         Assert.Equal(matching, await ApplicationUpdateClient.VerifyAsync(client, PackageUrl, ChecksumUrl, path));
     }
 
+    // From 4.8.9 a release has one SHA256SUMS.txt for the app's ZIP, the installer and the Developer Tools, with
+    // the app's ZIP first, instead of a .sha256 beside each.
+    [Fact]
+    public async Task ARelease_WithOneChecksumFileForEveryDownload_IsVerified()
+    {
+        LatestReleaseInfo release = Parse($$"""
+            { "tag_name": "v4.7.0", "html_url": "https://github.com/o/r/releases/tag/v4.7.0",
+              "assets": [
+                { "name": "Integrated_Mod_Manager-Setup-v4.7.0.exe", "browser_download_url": "https://x/setup.exe" },
+                { "name": "Integrated_Mod_Manager-v4.7.0.zip", "browser_download_url": "{{PackageUrl}}" },
+                { "name": "Integrated_Mod_Manager_Developer_Tools-v4.7.0.zip", "browser_download_url": "https://x/devtools.zip" },
+                { "name": "SHA256SUMS.txt", "browser_download_url": "{{ChecksumUrl}}" } ] }
+            """);
+        Assert.Equal((PackageUrl, ChecksumUrl), (release.PackageUrl, release.Sha256Url));
+
+        string path = Path.Combine(_folder, "package.zip");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        string sums = $"{Convert.ToHexString(SHA256.HashData([1, 2, 3]))}  Integrated_Mod_Manager-v4.7.0.zip\n"
+            + $"{Convert.ToHexString(SHA256.HashData([4]))}  Integrated_Mod_Manager-Setup-v4.7.0.exe\n"
+            + $"{Convert.ToHexString(SHA256.HashData([5]))}  Integrated_Mod_Manager_Developer_Tools-v4.7.0.zip\n";
+
+        Assert.True(await ApplicationUpdateClient.VerifyAsync(Client(_ => Ok(Encoding.UTF8.GetBytes(sums))), PackageUrl, release.Sha256Url!, path));
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(reply(request));
