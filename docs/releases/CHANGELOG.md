@@ -6,7 +6,13 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
-## v4.8.8（正式版 / Stable）
+## v4.8.9（正式版 / Stable）
+
+在线页的“按更新时间排序”改用 GameBanana 的“最近修改”顺序，不再漏掉 Mod，并按卡片上的日期排列；终末地的角色列表补上小刻和米米诺，缓存的名单会补上内置名单新加的角色；“按角色浏览”旁的 A–Z 按名称排序角色，收藏仍在最前；角色栏里重复的“全部 Skins”去掉了（#166）。GameBanana 把绝区零的三个角色放进一个分组后，角色列表只剩这三个角色的分类，现在分组和普通分类都会读。见 [v4.8.9](v4.8.9.md)。
+
+Sort by updated time on the Online page uses GameBanana's latest-modified order, so it no longer leaves Mods out and follows the card dates; Endfield's character list gains Kay and Mimino, and a cached list picks up characters added to the built-in one; A–Z beside Browse by character sorts the characters by name with favorites first; the rail's duplicate All Skins entry is gone (#166). After GameBanana grouped three Zenless Zone Zero characters, the character list held only those three categories; groups and plain categories are now both read. See [v4.8.9](v4.8.9.md).
+
+## v4.8.8 — 2026-11-30（正式版 / Stable）
 
 新增 exe 安装版（#163）：只为当前账户安装，不需要管理员权限，默认装在 `%LOCALAPPDATA%\Programs`，不能装在 Program Files 或 Windows 目录下；装在旧版本上会删掉新版本不再带的程序文件；缺少 .NET 8 时提示下载；卸载时删除程序文件（包括软件内更新带来的），保留用户数据。ZIP 从 46.5 MB 减到约 38 MB，只带“开始使用”指南、许可说明和本版更新说明。滚动区域有内容的一边柔和渐隐，页面和视图切换有 Windows 11 式的淡入上移，变宽的滚动条有浅色轨道，在线列表较宽的行把统计数字排成对齐的列（#162）。见 [v4.8.8](v4.8.8.md)。
 
