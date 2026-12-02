@@ -18,8 +18,8 @@ public sealed class ApplicationReleasePolicyTests
     [Fact]
     public void StableUsesConsistentVersionAndRetainsPublicReferenceLink()
     {
-        Assert.Equal("v4.8.8", ApplicationReleasePolicy.VersionLabel);
-        Assert.Equal(new Version(4, 8, 8, 0), Version.Parse(ApplicationReleasePolicy.FileVersion));
+        Assert.Equal("v4.8.9", ApplicationReleasePolicy.VersionLabel);
+        Assert.Equal(new Version(4, 8, 9, 0), Version.Parse(ApplicationReleasePolicy.FileVersion));
         Assert.Equal("https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest", ApplicationReleasePolicy.ReleasePageUrl);
     }
 

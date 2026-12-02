@@ -173,6 +173,21 @@ public sealed class CharacterCatalogClientTests
     }
 
     [Fact]
+    public async Task FetchGameBananaCharacters_ReadsAFamilyGroupAmongMostlyFlatCharacters()
+    {
+        // Zenless Zone Zero since 2026-11: 66 characters and one group of three ("Sunbringer").
+        var (client, requests) = Client(
+            ("ModCategory/4/SubCategories", """[ { "_sName": "Eldreda", "_sUrl": "https://gamebanana.com/mods/cats/41" }, { "_sName": "Lindverne", "_sUrl": "https://gamebanana.com/mods/cats/42" } ]"""),
+            ("Mod/Categories", """[ { "_idRow": 1, "_sName": "Anby" }, { "_idRow": 2, "_sName": "Belle" }, { "_idRow": 3, "_sName": "Corin" }, { "_idRow": 4, "_sName": "Sunbringer", "_nCategoryCount": 2 } ]"""));
+
+        List<OnlineCharacterOption> characters = await CharacterCatalogClient.FetchGameBananaCharactersAsync(client, "30305");
+
+        Assert.Equal(["Anby", "Belle", "Corin", "Eldreda", "Lindverne"], characters.Select(character => character.Key));
+        Assert.Equal(["1", "2", "3", "41", "42"], characters.Select(character => character.CategoryId));
+        Assert.Equal(2, requests.Count);
+    }
+
+    [Fact]
     public async Task FetchGameBananaCharacters_FailsOnAnErrorStatus()
     {
         var (client, _) = Client();

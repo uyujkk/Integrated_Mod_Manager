@@ -151,8 +151,10 @@ public static class CharacterCatalogClient
     }
 
     /// <summary>
-    /// The character categories under a GameBanana category. Games that group characters (by element,
-    /// say) have nested categories; their subcategories are read one group at a time.
+    /// The character categories under a GameBanana category. Nested categories are read one group at a time.
+    /// When the groups hold most of the characters (grouped by element, say), the categories beside them are
+    /// not characters ("Weapons"); when most categories are flat, they are characters and a group is a family
+    /// of characters (Zenless Zone Zero's "Sunbringer").
     /// </summary>
     public static async Task<List<OnlineCharacterOption>> FetchGameBananaCharactersAsync(HttpClient client, string categoryId,
         CancellationToken cancellationToken = default)
@@ -165,17 +167,23 @@ public static class CharacterCatalogClient
         }
 
         var characters = new List<OnlineCharacterOption>();
-        bool hasNestedCategories = document.RootElement.EnumerateArray().Any(category => GameBananaJson.Int32(category, "_nCategoryCount") > 0);
-        foreach (JsonElement category in document.RootElement.EnumerateArray())
+        JsonElement[] categories = [.. document.RootElement.EnumerateArray()];
+        int flatCategories = categories.Count(category => GameBananaJson.Int32(category, "_nCategoryCount") <= 0);
+        int groupedCategories = categories.Sum(category => Math.Max(0, GameBananaJson.Int32(category, "_nCategoryCount")));
+        bool charactersAreGrouped = groupedCategories > flatCategories;
+        foreach (JsonElement category in categories)
         {
-            if (!hasNestedCategories)
+            if (GameBananaJson.Int32(category, "_nCategoryCount") <= 0)
             {
-                AddGameBananaCategory(characters, category);
+                if (!charactersAreGrouped)
+                {
+                    AddGameBananaCategory(characters, category);
+                }
                 continue;
             }
 
             int nestedCategoryId = GameBananaJson.Int32(category, "_idRow");
-            if (GameBananaJson.Int32(category, "_nCategoryCount") <= 0 || nestedCategoryId <= 0)
+            if (nestedCategoryId <= 0)
             {
                 continue;
             }
