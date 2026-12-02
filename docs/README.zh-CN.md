@@ -177,7 +177,7 @@
 ## 下载与运行
 
 1. 打开 [Releases 最新版本](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest)。
-2. 两种下载任选一种（各带一个 `.sha256` 校验文件）：
+2. 两种下载任选一种（`SHA256SUMS.txt` 列出每个下载的 SHA-256；4.8.9 之前每个下载各带一个 `.sha256`）：
    - **安装版** `Integrated_Mod_Manager-Setup-vX.X.X.exe`：运行即可。只为当前 Windows 账户安装，不需要管理员权限，默认装在 `%LOCALAPPDATA%\Programs\Integrated Mod Manager`，并添加开始菜单入口。缺少 .NET 8 运行时时会提示打开下载页面。在 Windows“设置 > 应用”里卸载，文件夹里的设置、缓存和备份会保留。
    - **ZIP 版** `Integrated_Mod_Manager-vX.X.X.zip`：**完整解压**到一个可写文件夹（不要直接在压缩包内运行），再双击根目录中的 `IntegratedModManager.exe`。
 3. 创建或选择仓库，设置 Mod 存储文件夹、目标文件夹和可选启动器。

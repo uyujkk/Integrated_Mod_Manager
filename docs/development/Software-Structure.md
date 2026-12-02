@@ -559,7 +559,7 @@ sequenceDiagram
   participant U as Updater
   participant D as Install folder
   A->>GH: latest release
-  A->>GH: ZIP and .sha256
+  A->>GH: ZIP and SHA256SUMS.txt
   A->>A: verify SHA-256
   A->>U: start, then exit
   U->>D: back up to backups/updates

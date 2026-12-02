@@ -178,7 +178,17 @@ jobs:
           $zip = '${{ steps.package.outputs.zip }}'
           $exe = '${{ steps.installer.outputs.exe }}'
           $tools = '${{ steps.devtools.outputs.zip }}'
-          gh release create $env:TAG $zip "$zip.sha256" $exe "$exe.sha256" $tools "$tools.sha256" --draft --verify-tag --title "Integrated Mod Manager $env:TAG" --notes-file artifacts\release-notes.md
+          # One checksum file for the three downloads. The app's ZIP comes first: updaters from 3.6.1 to 3.7
+          # take the first hash in the file, later ones look the package up by name.
+          $sums = foreach ($file in $zip, $exe, $tools) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+            $sidecar = ((Get-Content "$file.sha256" -Raw).Trim() -split '\s+')[0]
+            if ($hash -ne $sidecar) { throw "$(Split-Path $file -Leaf) has SHA-256 $hash, but its .sha256 says $sidecar." }
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          $sumsPath = Join-Path $PWD 'artifacts\SHA256SUMS.txt'
+          [IO.File]::WriteAllText($sumsPath, ($sums -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+          gh release create $env:TAG $zip $exe $tools $sumsPath --draft --verify-tag --title "Integrated Mod Manager $env:TAG" --notes-file artifacts\release-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
 
       - name: Download the draft assets and check SHA-256
@@ -187,9 +197,17 @@ jobs:
         run: |
           gh release download $env:TAG --dir artifacts\draft-check
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the draft assets.' }
+          $sums = @(Get-Content artifacts\draft-check\SHA256SUMS.txt | Where-Object { $_.Trim() } | ForEach-Object {
+            $hash, $name = $_ -split '\s+', 2
+            [pscustomobject]@{ Hash = $hash; Name = $name.Trim() }
+          })
+          if ($sums.Count -ne 3) { throw "SHA256SUMS.txt lists $($sums.Count) files, expected 3." }
+          if ($sums[0].Name -ne (Split-Path '${{ steps.package.outputs.zip }}' -Leaf)) { throw "SHA256SUMS.txt must list the app's ZIP first, found $($sums[0].Name)." }
+          if (Get-ChildItem artifacts\draft-check -Filter *.sha256) { throw 'The draft has .sha256 files besides SHA256SUMS.txt.' }
           $assets = Get-ChildItem artifacts\draft-check -File | Where-Object Extension -in '.zip', '.exe'
           $checked = foreach ($asset in $assets) {
-            $expected = ((Get-Content "$($asset.FullName).sha256" -Raw).Trim() -split '\s+')[0]
+            $expected = ($sums | Where-Object Name -eq $asset.Name).Hash
+            if (!$expected) { throw "SHA256SUMS.txt has no line for $($asset.Name)." }
             $actual = (Get-FileHash $asset.FullName -Algorithm SHA256).Hash
             if ($actual -ne $expected) { throw "Downloaded $($asset.Name) has SHA-256 $actual, expected $expected." }
             "- $($asset.Name) SHA-256: ``$actual`` (re-downloaded and checked)"

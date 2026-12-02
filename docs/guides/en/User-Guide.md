@@ -41,7 +41,7 @@ Repositories, Online, Updates and Shortcuts each show one tip at the top the fir
 
 ### 2.2 Install and run
 
-[GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) has two downloads of the same program, each with a `.sha256`:
+[GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) has two downloads of the same program; `SHA256SUMS.txt` lists the SHA-256 of each (before 4.8.9 each download had its own `.sha256`):
 
 - **Installer** `Integrated_Mod_Manager-Setup-vX.X.X.exe`: run it and follow the steps. It installs for your Windows account only, without administrator rights, by default into `%LOCALAPPDATA%\Programs\Integrated Mod Manager`, and adds a Start menu entry (and, if you tick it, a desktop shortcut). Folders under Program Files or Windows are refused, because the app writes its settings, caches and backups into its own folder. If the .NET 8 runtime is missing, it offers to open the download page. Uninstall it from Windows Settings > Apps: the program files go, including ones added by in-app updates, and your settings, repositories, caches and backups stay in the folder.
 - **Portable ZIP** `Integrated_Mod_Manager-vX.X.X.zip`:
@@ -229,7 +229,7 @@ The **Install and recovery** view has the **Detect conflicts before install** sw
 - After confirmation the app downloads the Release ZIP, shows progress, verifies it, and the separate updater replaces the files and restarts. Repositories, paths, UI settings, Mod notes, presets, slots and SQLite data are kept.
 - Old files are backed up, and a failed start rolls back. The updater supports paths longer than 260 characters.
 - You can also place a correctly named newer ZIP in the app folder and restart; the app detects it and asks.
-- Use the `.zip.sha256` that matches the exact ZIP file name.
+- To check a download by hand, compare `Get-FileHash <file>` with its line in `SHA256SUMS.txt` (before 4.8.9: the `.sha256` with the exact file name). The in-app update finds the ZIP's line itself.
 - From 4.8.3, releases also have a Developer Tools ZIP. The app's updater downloads only the app's own ZIP and never installs or updates the Developer Tools; download them again after an upgrade if you use them (see 11.3).
 - Local preview builds don't check for or install app updates. To move from a preview back to a stable build, quit the manager, extract the stable ZIP over its folder (configuration, repositories and backups are kept), then check the update settings above. Previews before 4.6.0 saved both settings as off, so turn them on once; from 4.6.0 on, previews leave them unchanged.
 
