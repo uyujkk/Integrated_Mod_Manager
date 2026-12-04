@@ -1,23 +1,29 @@
 name: Build and Test
 
 on:
-  # Every branch push runs, so a feature branch has a result before its pull request.
-  # Documentation-only pushes are skipped; pull requests always run.
+  # Pushes to main, and pull requests into main. A branch is tested through its pull request, so a pushed
+  # commit is not tested twice; run the workflow by hand ("Run workflow" or `gh workflow run "Build and Test"
+  # --ref <branch>`) to test a branch that has no pull request yet.
+  # Documentation-only changes are skipped.
   push:
-    branches: ['**']
+    branches: [main]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run; every commit on main is tested to the end.
 concurrency:
   group: build-and-test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verification:
@@ -43,17 +49,6 @@ jobs:
       - name: Run tests and build verification
         shell: pwsh
         run: .\scripts\test-all.ps1 -ArtifactsDirectory artifacts\verification
-      # Hosted runners start at 1024x768; the wide-layout tests need a larger screen.
-      - name: Set the screen resolution
-        shell: pwsh
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Warning "Could not change the resolution: $_" }
-          Add-Type -AssemblyName System.Windows.Forms
-          "Screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size)"
-      # The UI tests start the built app on the runner's desktop and drive it with UI Automation.
-      - name: Run UI smoke tests
-        shell: pwsh
-        run: .\scripts\test-ui.ps1 -Application artifacts\verification\ReleaseSource
       - name: Report UI text by language
         if: always()
         shell: pwsh
@@ -61,14 +56,20 @@ jobs:
       - name: Build standalone Developer Tools
         shell: pwsh
         run: .\scripts\package-developer-tools.ps1 -OutputDirectory artifacts\developer-tools
+      # The runtime test-all staged, for the UI test jobs below.
+      - name: Upload the application for the UI tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-application-${{ github.sha }}
+          path: artifacts/verification/ReleaseSource/
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ github.sha }}
-          path: |
-            artifacts/verification/TestResults/**/*
-            tests/UI.Tests/bin/Release/*/screenshots/*.png
+          path: artifacts/verification/TestResults/**/*
           if-no-files-found: warn
           retention-days: 14
       - name: Upload verified build outputs
@@ -102,3 +103,53 @@ jobs:
             artifacts/developer-tools/*.sha256
           if-no-files-found: error
           retention-days: 7
+
+  # The UI tests start the built app on the runner's desktop and drive it with UI Automation, one test at a
+  # time, so they are split by test class over three runners that each take about a third of the time.
+  # Part 3 takes every class the first two do not name, so a new test class always runs somewhere; a class
+  # moved into part 1 or 2 must also be added to part 3's exclusions, or it runs twice.
+  ui-tests:
+    name: UI tests (part ${{ matrix.part }} of 3)
+    needs: verification
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            filter: 'FullyQualifiedName~.SmokeTests.|FullyQualifiedName~.OnlineTests.|FullyQualifiedName~.GameBananaPageTests.'
+          - part: 2
+            filter: 'FullyQualifiedName~.DiscoverabilityTests.|FullyQualifiedName~.PageHostTests.|FullyQualifiedName~.StateSlotTests.|FullyQualifiedName~.ShortcutActionTests.|FullyQualifiedName~.CombinationPresetTests.'
+          - part: 3
+            filter: 'FullyQualifiedName!~.SmokeTests.&FullyQualifiedName!~.OnlineTests.&FullyQualifiedName!~.GameBananaPageTests.&FullyQualifiedName!~.DiscoverabilityTests.&FullyQualifiedName!~.PageHostTests.&FullyQualifiedName!~.StateSlotTests.&FullyQualifiedName!~.ShortcutActionTests.&FullyQualifiedName!~.CombinationPresetTests.'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-test-application-${{ github.sha }}
+          path: artifacts/verification/ReleaseSource
+      # Hosted runners start at 1024x768; the wide-layout tests need a larger screen.
+      - name: Set the screen resolution
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Warning "Could not change the resolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          "Screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size)"
+      - name: Run UI tests
+        shell: pwsh
+        # test-ui.ps1 fails when the filter matches no test.
+        run: .\scripts\test-ui.ps1 -Application artifacts\verification\ReleaseSource -Filter '${{ matrix.filter }}'
+      - name: Upload UI test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-results-${{ github.sha }}-part${{ matrix.part }}
+          path: |
+            artifacts/ui-test-results/*.trx
+            tests/UI.Tests/bin/Release/*/screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
