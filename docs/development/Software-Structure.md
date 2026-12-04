@@ -590,11 +590,11 @@ sequenceDiagram
 
 | 工作流 / Workflow | 何时 / When | 做什么 / What |
 | --- | --- | --- |
-| `build-and-test.yml` | 每次推送和 PR / every push and PR | 代码风格、`test-all`、界面测试、各语言文案统计、开发者工具打包，上传验证包。Style, test-all, UI tests, UI text report, developer tools, verified package. |
-| `release.yml` | 推送 `vX.Y.Z` 标签；修改发布脚本的 PR / a version tag; PRs touching release scripts | 见下图；PR 只演练，不建 Release。See below; a PR only rehearses. |
+| `build-and-test.yml` | 推送到 `main` 和 PR（只改文档时跳过），其他分支可手动运行 / pushes to `main` and PRs (not for docs-only changes); other branches by hand | 代码风格、`test-all`、各语言文案统计、开发者工具打包，上传验证包；界面测试按类分到三台机器并行。Style, test-all, UI text report, developer tools, verified package; UI tests split by class over three runners. |
+| `release.yml` | 推送 `vX.Y.Z` 标签；修改发布脚本或版本号的 PR / a version tag; PRs touching release scripts or the version | 见下图；PR 只演练，不建 Release，界面测试只跑两项。See below; a PR only rehearses, with two UI tests. |
 | `discord-release.yml` | Release 发布时 / a release is published | 把中英文发布说明发到 Discord。Posts the bilingual notes to Discord. |
 | `online-sources.yml` | 每天 / daily | `tests/Online.Tests` 用 Core 客户端检查真实网站是否变了。Checks the live sites with the Core clients. |
-| `codeql.yml` | PR、`main`、每周 / PRs, `main`, weekly | CodeQL 安全分析。Security analysis. |
+| `codeql.yml` | PR（只改文档时跳过）、`main`、每周 / PRs (not docs-only), `main`, weekly | CodeQL 安全分析。Security analysis. |
 
 图：发布流程。推送标签后 `release.yml` 在干净的 Windows 机器上测试、打包、演练升级与回滚、运行界面测试，然后建一个草稿 Release 并重新下载核对哈希；维护者检查后手动发布，发布会触发 `discord-release.yml`。
 Diagram: the release pipeline. After a tag is pushed, `release.yml` tests, packages, rehearses the upgrade and rollback and runs the UI tests on a clean Windows runner, then creates a draft release and re-downloads it to check the hash; the maintainer reviews and publishes it, which triggers `discord-release.yml`.
