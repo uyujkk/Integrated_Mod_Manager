@@ -6,8 +6,10 @@ name: Release
 # updater installs: it only takes Integrated_Mod_Manager-v<version>.zip).
 # Nothing is public until the draft is reviewed and published on GitHub.
 #
-# A pull request that changes the release machinery runs a rehearsal instead: the same build, package
-# and upgrade test for the app's current version, without an attestation or a release.
+# A pull request that changes the release machinery or the app's version runs a rehearsal instead: the same
+# build, package, installer and upgrade test for the app's current version, without an attestation or a release.
+# The rehearsal runs only two UI tests, to show the step works on the packaged runtime; the full UI tests run on
+# the same pull request in build-and-test.yml, and a tag always runs all of them here.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -26,6 +28,11 @@ on:
       - scripts/new-release-notes.ps1
       - scripts/build-developer-tools.ps1
       - scripts/package-developer-tools.ps1
+      - scripts/test-ui.ps1
+      # The version and its notes: a version change is when the release steps matter most.
+      - src/IntegratedModManager.Core/Updates/ApplicationReleasePolicy.cs
+      - src/WinUI3/AssemblyInfo.cs
+      - docs/releases/**
   workflow_dispatch:
     inputs:
       tag:
@@ -156,7 +163,10 @@ jobs:
           "Screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size)"
       - name: Run UI smoke tests
         shell: pwsh
-        run: .\scripts\test-ui.ps1 -Application artifacts\verification\v${{ steps.version.outputs.version }}\ReleaseSource
+        run: |
+          # A rehearsal runs one class; a release runs every UI test.
+          $filter = if ($env:REHEARSAL -eq 'true') { 'FullyQualifiedName~.LauncherTests.' } else { '' }
+          .\scripts\test-ui.ps1 -Application artifacts\verification\v${{ steps.version.outputs.version }}\ReleaseSource -Filter $filter
 
       - name: Write the release notes
         shell: pwsh
@@ -235,6 +245,7 @@ jobs:
             artifacts/release-notes.md
             artifacts/verification/*/TestResults/**/*
             artifacts/upgrade-test/*.json
+            artifacts/ui-test-results/*.trx
             tests/UI.Tests/bin/Release/*/screenshots/*.png
           if-no-files-found: ignore
           retention-days: 30

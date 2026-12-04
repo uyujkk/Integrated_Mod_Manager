@@ -10,6 +10,9 @@ on:
       - '**/*.md'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   schedule:
     - cron: '41 3 * * 1'
   workflow_dispatch:
@@ -17,6 +20,11 @@ on:
 permissions:
   contents: read
   security-events: write
+
+# A newer push to a pull request cancels its older analysis.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
