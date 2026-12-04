@@ -107,6 +107,19 @@ public sealed partial class SettingsPage : UserControl
         AutomationProperties.SetName(CheckUpdatesButton, T("Localization.CheckForAppUpdates"));
         RefreshUpdateButtonLabels();
 
+        // Network (issue #169).
+        SettingsNetworkTitleTextBlock.Text = T("Settings.Network");
+        SetCard(NetworkProxySettingsCard, T("Settings.NetworkProxy"), T("Settings.NetworkProxyDescription"));
+        ViewModel.SetProxyModeLabels([T("Settings.NetworkProxySystem"), T("Settings.NetworkProxyManual"), T("Settings.NetworkProxyNone")]);
+        AutomationProperties.SetName(NetworkProxyComboBox, T("Settings.NetworkProxy"));
+        SetCard(NetworkProxyAddressSettingsCard, T("Settings.NetworkProxyAddress"), T("Settings.NetworkProxyAddressDescription"));
+        AutomationProperties.SetName(NetworkProxyAddressTextBox, T("Settings.NetworkProxyAddress"));
+        SaveNetworkProxyButton.Content = T("Settings.NetworkSave");
+        AutomationProperties.SetName(SaveNetworkProxyButton, T("Settings.NetworkSave") + " " + T("Settings.NetworkProxyAddress"));
+        SetCard(NetworkTestSettingsCard, T("Settings.NetworkTest"), T("Settings.NetworkTestDescription"));
+        TestNetworkButton.Content = T("Settings.NetworkTestButton");
+        AutomationProperties.SetName(TestNetworkButton, T("Settings.NetworkTest"));
+
         // Repository online information.
         SettingsPlaceholderTitleTextBlock.Text = T("Settings.RepositoryOnlineCategory");
         SettingsOnlineExpander.Header = T("Settings.RepositoryOnlineInformation");
@@ -241,6 +254,18 @@ public sealed partial class SettingsPage : UserControl
     private void OnSubmitDiagnosticsClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.SubmitDiagnostics);
 
     private void OnOpenDeveloperToolsClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.OpenDeveloperTools);
+
+    private void OnSaveNetworkProxyClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.SaveProxyAddress);
+
+    // Enter in the address box saves it, like the button beside it.
+    private void OnNetworkProxyAddressKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        ViewModel.Request(SettingsAction.SaveProxyAddress);
+    }
+
+    private void OnTestNetworkClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.TestNetwork);
 
     private void OnCopyFeedbackGroupClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.CopyFeedbackGroup);
 

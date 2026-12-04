@@ -88,6 +88,15 @@ public sealed class BetaShellConfig
     /// </summary>
     public string? SearchStyle { get; set; }
 
+    /// <summary>
+    /// Issue #169: "system" (the default, also for configs from before the setting), "manual" or "none". See
+    /// NetworkProxySettings for how a manual proxy without a valid address is used.
+    /// </summary>
+    public string? NetworkProxy { get; set; }
+
+    /// <summary>The manual proxy, <c>http://host:port</c> or <c>socks5://host:port</c>; kept when another mode is chosen.</summary>
+    public string? NetworkProxyAddress { get; set; }
+
     /// <summary>The one-time page hints the user closed, by page ("repository", "online", ...).</summary>
     public List<string>? ClosedPageHints { get; set; }
 

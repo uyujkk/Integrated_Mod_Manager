@@ -165,6 +165,9 @@ public sealed partial class MainWindow
                 _shell.DetailedSearch = SettingsView.SearchStyleIndex == 1;
                 SaveShellConfig();
                 break;
+            case nameof(SettingsViewModel.ProxyModeIndex):
+                OnProxyModeChosen();
+                break;
         }
     }
 
@@ -185,6 +188,8 @@ public sealed partial class MainWindow
             case SettingsAction.OpenLink: OpenProjectResource(request.Argument!); break;
             case SettingsAction.ClearGameBananaSignIn: _ = ClearGameBananaSignInAsync(); break;
             case SettingsAction.OpenDeveloperTools: OpenDeveloperTools(); break;
+            case SettingsAction.SaveProxyAddress: SaveProxyAddress(); break;
+            case SettingsAction.TestNetwork: TestNetworkConnection(); break;
         }
     }
 

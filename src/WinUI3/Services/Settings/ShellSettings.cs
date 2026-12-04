@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Configuration;
+using IntegratedModManager.Core.Online;
 
 namespace ModFolderCopier.WinUI;
 
@@ -67,6 +68,10 @@ internal sealed class ShellSettings
     public bool ShowTitleBarSearch { get; set; } = true;
     /// <summary>The search lists every feature with where it is (detailed) or only pages and commands until typed (brief).</summary>
     public bool DetailedSearch { get; set; } = true;
+    /// <summary>Issue #169: how the app reaches the network; the window applies it to its HTTP client.</summary>
+    public NetworkProxyMode NetworkProxy { get; set; } = NetworkProxyMode.System;
+    /// <summary>The saved manual proxy address; used only when <see cref="NetworkProxy"/> is manual.</summary>
+    public string? NetworkProxyAddress { get; set; }
     public HashSet<string> ClosedPageHints { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Features picked from the search before: they are used directly instead of shown.</summary>
     public HashSet<string> GuidedFeatures { get; set; } = new(StringComparer.OrdinalIgnoreCase);

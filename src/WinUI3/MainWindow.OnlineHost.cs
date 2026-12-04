@@ -8,15 +8,16 @@ namespace ModFolderCopier.WinUI;
 // The window's side of the Online page (stage J6): what the page asks of the window, forwarded to it.
 public sealed partial class MainWindow : IOnlineHost
 {
-    // Normally the plain client as before. IMM_ONLINE_FIXTURES (screenshots and UI tests only) answers every request
-    // from synthetic samples instead and sends nothing to the network.
+    // Normally the plain client as before, with the proxy Settings › Network chooses (issue #169; the system proxy until
+    // the settings are read). IMM_ONLINE_FIXTURES (screenshots and UI tests only) answers every request from synthetic
+    // samples instead and sends nothing to the network.
     private static HttpClient CreateHttpClient()
     {
         string? fixtures = Environment.GetEnvironmentVariable(OnlineHttpClientFactory.FixturesVariable);
         if (!string.IsNullOrWhiteSpace(fixtures))
             LogApplicationIssue("Online", new InvalidOperationException($"{OnlineFixtureHandler.ModeName} is on: {fixtures}"));
         return OnlineHttpClientFactory.Create($"IntegratedModManager/{AppVersion.TrimStart('v', 'V')}", fixtures,
-            message => LogApplicationIssue("Online", new InvalidOperationException(message)));
+            message => LogApplicationIssue("Online", new InvalidOperationException(message)), NetworkProxy);
     }
 
     bool IOnlineHost.IsOnlinePageShown => _shell.CurrentSection == PrimarySection.Online;

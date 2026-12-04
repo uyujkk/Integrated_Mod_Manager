@@ -173,6 +173,8 @@ internal static class FeatureCatalog
             "TraySettingsCard", null, "", null),
         new("AppUpdate", 7, PrimarySection.Settings, "\uE777", T("Features.AppUpdate"), T("Features.AppUpdate.Where"), T("Features.AppUpdate.Words"),
             "CheckUpdatesButton", null, "", null),
+        new("NetworkProxy", 7, PrimarySection.Settings, "\uE909", T("Features.NetworkProxy"), T("Features.NetworkProxy.Where"), T("Features.NetworkProxy.Words"),
+            "NetworkProxySettingsCard", null, "", null),
         new("OnlineSource", 7, PrimarySection.Settings, "\uE774", T("Features.OnlineSource"), T("Features.OnlineSource.Where"), T("Features.OnlineSource.Words"),
             "SettingsOnlineExpander", null, "", null),
         new("ClearSignIn", 7, PrimarySection.Settings, "\uE8F8", T("Features.ClearSignIn"), T("Features.ClearSignIn.Where"), T("Features.ClearSignIn.Words"),

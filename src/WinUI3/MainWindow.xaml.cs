@@ -111,6 +111,8 @@ public sealed partial class MainWindow : Window
         if (_firstInstall) _services.Language.Load(UiLanguagePolicy.ForSystem(System.Globalization.CultureInfo.CurrentUICulture.Name, UiText.Languages));
         LoadConfig();
         LoadShellConfig();
+        // Before anything goes to the network (issue #169).
+        ApplyNetworkProxySetting();
         _services.ShortcutPanel.ListenToState();
         if (_firstInstall) SaveConfig();
         InitializeTraySupport();

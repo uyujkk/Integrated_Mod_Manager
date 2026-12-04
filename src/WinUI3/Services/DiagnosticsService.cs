@@ -106,7 +106,9 @@ internal sealed class DiagnosticsService(AppServices services)
             _services.ShellSettings.InstallBackupLimitGb,
             ReduceMotion = _services.ShellSettings.ReduceMotion,
             Density = _services.ShellSettings.InterfaceDensity.ToString(),
-            Repositories = _services.Repositories.Items.Select((repository, index) => new
+            // The mode only: a proxy address can name a private network.
+            NetworkProxy = _services.ShellSettings.NetworkProxy.ToString(),
+            Repositories =_services.Repositories.Items.Select((repository, index) => new
             {
                 Number = index + 1,
                 HasSourcePath = !string.IsNullOrWhiteSpace(repository.SourcePath),
