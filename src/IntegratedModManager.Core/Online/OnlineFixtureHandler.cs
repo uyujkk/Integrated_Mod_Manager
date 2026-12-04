@@ -18,10 +18,14 @@ public static class OnlineHttpClientFactory
     public static OnlineFixtureHandler? FixtureHandler(string? fixturesFolder, Action<string>? log = null)
         => string.IsNullOrWhiteSpace(fixturesFolder) ? null : new OnlineFixtureHandler(fixturesFolder, log);
 
-    public static HttpClient Create(string userAgent, string? fixturesFolder, Action<string>? log = null)
+    /// <param name="proxy">The proxy the client asks on every request (issue #169); null keeps .NET's default, the
+    /// system proxy. Fixture mode never reaches the network, so it has no proxy.</param>
+    public static HttpClient Create(string userAgent, string? fixturesFolder, Action<string>? log = null, IWebProxy? proxy = null)
     {
         OnlineFixtureHandler? fixtures = FixtureHandler(fixturesFolder, log);
-        var client = fixtures is null ? new HttpClient() : new HttpClient(fixtures);
+        var client = fixtures is not null ? new HttpClient(fixtures)
+            : proxy is null ? new HttpClient()
+            : new HttpClient(new HttpClientHandler { Proxy = proxy, UseProxy = true });
         client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
         return client;
     }

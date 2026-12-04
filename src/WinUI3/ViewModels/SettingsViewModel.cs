@@ -22,7 +22,13 @@ public enum SettingsAction
     ClearGameBananaSignIn,
 
     /// <summary>Open the Developer Tools, or their release page when they are not installed.</summary>
-    OpenDeveloperTools
+    OpenDeveloperTools,
+
+    /// <summary>Check and save the typed proxy address (issue #169).</summary>
+    SaveProxyAddress,
+
+    /// <summary>Try the sites the app talks to with the proxy setting in use.</summary>
+    TestNetwork
 }
 
 public sealed record SettingsActionRequest(SettingsAction Action, string? Argument = null);
@@ -89,6 +95,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _onlineSummary = string.Empty;
     private IReadOnlyList<SettingInfoItem> _onlineInfo = [];
     private string _diagnosticsStatus = string.Empty;
+    private int _proxyModeIndex;
+    private IReadOnlyList<string> _proxyModeOptions = [];
+    private string _proxyAddress = string.Empty;
+    private string _networkStatus = string.Empty;
+    private bool _isTestingNetwork;
 
     private string _appVersion = string.Empty;
 
@@ -353,4 +364,58 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     public bool HasDiagnosticsStatus => !string.IsNullOrWhiteSpace(_diagnosticsStatus);
+
+    /// <summary>Issue #169, in the order of NetworkProxyMode: 0 the system proxy, 1 this proxy, 2 no proxy.</summary>
+    public int ProxyModeIndex
+    {
+        get => _proxyModeIndex;
+        // The combo box reports -1 while its list is replaced; that is not a choice.
+        set
+        {
+            if (value is >= 0 and <= 2 && SetProperty(ref _proxyModeIndex, value)) OnPropertyChanged(nameof(IsManualProxy));
+        }
+    }
+
+    /// <summary>The proxy choices in the current language.</summary>
+    public IReadOnlyList<string> ProxyModeOptions => _proxyModeOptions;
+
+    public void SetProxyModeLabels(IReadOnlyList<string> labels)
+    {
+        _proxyModeOptions = labels;
+        OnPropertyChanged(nameof(ProxyModeOptions));
+        OnPropertyChanged(nameof(ProxyModeIndex));
+    }
+
+    /// <summary>The address card shows only for the manual proxy.</summary>
+    public bool IsManualProxy => _proxyModeIndex == 1;
+
+    /// <summary>The address as typed; saved only when it is valid (SettingsAction.SaveProxyAddress).</summary>
+    public string ProxyAddress
+    {
+        get => _proxyAddress;
+        set => SetProperty(ref _proxyAddress, value ?? string.Empty);
+    }
+
+    /// <summary>What the last change or connection test found, in the language of that moment.</summary>
+    public string NetworkStatus
+    {
+        get => _networkStatus;
+        set
+        {
+            if (SetProperty(ref _networkStatus, value ?? string.Empty)) OnPropertyChanged(nameof(HasNetworkStatus));
+        }
+    }
+
+    public bool HasNetworkStatus => !string.IsNullOrWhiteSpace(_networkStatus);
+
+    public bool IsTestingNetwork
+    {
+        get => _isTestingNetwork;
+        set
+        {
+            if (SetProperty(ref _isTestingNetwork, value)) OnPropertyChanged(nameof(CanTestNetwork));
+        }
+    }
+
+    public bool CanTestNetwork => !_isTestingNetwork;
 }

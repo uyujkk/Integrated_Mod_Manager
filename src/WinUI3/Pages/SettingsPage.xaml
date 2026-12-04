@@ -161,6 +161,44 @@
                         </toolkit:SettingsCard>
                     </toolkit:SettingsExpander.Items>
                 </toolkit:SettingsExpander>
+
+                <!-- Issue #169: how the app reaches the network. The address card shows for the manual proxy only; the
+                     status line says what a change or a connection test found. -->
+                <TextBlock x:Name="SettingsNetworkTitleTextBlock" Style="{StaticResource SettingsGroupTitleStyle}" />
+                <toolkit:SettingsCard x:Name="NetworkProxySettingsCard">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE909;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ComboBox
+                        x:Name="NetworkProxyComboBox"
+                        MinWidth="200"
+                        ItemsSource="{x:Bind ViewModel.ProxyModeOptions, Mode=OneWay}"
+                        SelectedIndex="{x:Bind ViewModel.ProxyModeIndex, Mode=TwoWay}" />
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard x:Name="NetworkProxyAddressSettingsCard" Visibility="{x:Bind ViewModel.IsManualProxy, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE71B;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox
+                            x:Name="NetworkProxyAddressTextBox"
+                            Width="240"
+                            PlaceholderText="http://127.0.0.1:8080"
+                            IsSpellCheckEnabled="False"
+                            KeyDown="OnNetworkProxyAddressKeyDown"
+                            Text="{x:Bind ViewModel.ProxyAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button x:Name="SaveNetworkProxyButton" Click="OnSaveNetworkProxyClicked" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard x:Name="NetworkTestSettingsCard">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE703;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <Button x:Name="TestNetworkButton" Click="OnTestNetworkClicked" IsEnabled="{x:Bind ViewModel.CanTestNetwork, Mode=OneWay}" />
+                </toolkit:SettingsCard>
+                <TextBlock x:Name="NetworkStatusTextBlock" Margin="1,4,0,0" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                           IsTextSelectionEnabled="True"
+                           Text="{x:Bind ViewModel.NetworkStatus, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasNetworkStatus, Mode=OneWay}" />
             </StackPanel>
 
             <!-- Rail: what is mostly to look at; below the main column on a narrow page. -->

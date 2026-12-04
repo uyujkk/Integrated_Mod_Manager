@@ -379,7 +379,7 @@ public sealed class SmokeTests
     }
 
     // One id in each group of the settings page, from top to bottom.
-    private static readonly string[] SettingsCardControls = ["LanguageComboBox", "CheckUpdatesButton", "EditOnlineRepositoryButton", "ExportDiagnosticsButton", "ProjectResourcesTitleTextBlock"];
+    private static readonly string[] SettingsCardControls = ["LanguageComboBox", "NetworkProxyComboBox", "CheckUpdatesButton", "EditOnlineRepositoryButton", "ExportDiagnosticsButton", "ProjectResourcesTitleTextBlock"];
 
     // Stage J2: one long page instead of section buttons, so a narrow window has every group on it, to scroll to.
     [Fact]

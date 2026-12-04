@@ -59,6 +59,9 @@ public sealed class ConfigurationRoundTripTests
             shell["PresetPreviewFrameLocked"] = true;
             shell["LatestReleaseTag"] = "v0.0.1-test";
             shell["LatestReleaseTitle"] = "Synthetic release";
+            // No proxy: the test machine connects as it always does; the address is kept for later.
+            shell["NetworkProxy"] = "none";
+            shell["NetworkProxyAddress"] = "socks5://127.0.0.1:1080";
             shell["FutureSetting"] = new JsonObject { ["Kept"] = 42 };
             shell["Repositories"]![0]!["Notes"] = "synthetic notes";
             shell["Repositories"]![0]!["CharacterAvatarBindings"] = new JsonObject { ["TestCharacter"] = "SampleKey" };
@@ -94,6 +97,8 @@ public sealed class ConfigurationRoundTripTests
         Assert.True((bool)first["PresetPreviewFrameLocked"]!);
         Assert.Equal("v0.0.1-test", (string?)first["LatestReleaseTag"]);
         Assert.Equal("Synthetic release", (string?)first["LatestReleaseTitle"]);
+        Assert.Equal("none", (string?)first["NetworkProxy"]);
+        Assert.Equal("socks5://127.0.0.1:1080", (string?)first["NetworkProxyAddress"]);
         Assert.Equal(42, (int)first["FutureSetting"]!["Kept"]!);
         Assert.Equal("synthetic notes", (string?)first["Repositories"]![0]!["Notes"]);
         Assert.Equal("SampleKey", (string?)first["Repositories"]![0]!["CharacterAvatarBindings"]!["TestCharacter"]);

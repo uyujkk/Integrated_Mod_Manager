@@ -173,6 +173,8 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.MinimizeToTray = config?.MinimizeToTray ?? false;
             Settings.ShowTitleBarSearch = config?.ShowTitleBarSearch ?? true;
             Settings.DetailedSearch = !string.Equals(config?.SearchStyle, "brief", StringComparison.OrdinalIgnoreCase);
+            Settings.NetworkProxy = NetworkProxySettings.ParseMode(config?.NetworkProxy);
+            Settings.NetworkProxyAddress = string.IsNullOrWhiteSpace(config?.NetworkProxyAddress) ? null : config.NetworkProxyAddress.Trim();
             Settings.ClosedPageHints = new HashSet<string>(config?.ClosedPageHints ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.GuidedFeatures = new HashSet<string>(config?.GuidedFeatures ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.SearchUsed = config?.SearchUsed ?? false;
@@ -244,6 +246,8 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.ReduceMotion = false;
             Settings.StoredThemePreference = null;
             Settings.MinimizeToTray = false;
+            Settings.NetworkProxy = NetworkProxyMode.System;
+            Settings.NetworkProxyAddress = null;
             Settings.InterfaceDensity = InterfaceDensity.Comfortable;
             _services.Online.Page.CardLayoutMode = OnlineCardLayoutMode.List;
             Settings.WindowX = null;
@@ -346,6 +350,8 @@ internal sealed class ConfigurationService(AppServices services)
                 MinimizeToTray = Settings.MinimizeToTray,
                 ShowTitleBarSearch = Settings.ShowTitleBarSearch,
                 SearchStyle = Settings.DetailedSearch ? "detailed" : "brief",
+                NetworkProxy = NetworkProxySettings.FormatMode(Settings.NetworkProxy),
+                NetworkProxyAddress = Settings.NetworkProxyAddress,
                 ClosedPageHints = [.. Settings.ClosedPageHints.Order(StringComparer.Ordinal)],
                 GuidedFeatures = [.. Settings.GuidedFeatures.Order(StringComparer.Ordinal)],
                 SearchUsed = Settings.SearchUsed,

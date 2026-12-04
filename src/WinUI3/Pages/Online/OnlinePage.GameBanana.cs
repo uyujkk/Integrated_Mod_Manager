@@ -122,11 +122,17 @@ public sealed partial class OnlinePage
         try
         {
             // Sample mode (IMM_ONLINE_FIXTURES, screenshots and UI tests only): the page is answered from the samples, and a
-            // proxy that refuses every connection makes sure nothing it asks for reaches the network.
+            // proxy that refuses every connection makes sure nothing it asks for reaches the network. Otherwise the page
+            // uses the proxy chosen in Settings › Network (issue #169); the system proxy needs no argument.
             bool samples = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(OnlineHttpClientFactory.FixturesVariable));
-            CoreWebView2EnvironmentOptions? options = samples
-                ? new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--proxy-server=127.0.0.1:9 --proxy-bypass-list=<-loopback>" }
-                : null;
+            (NetworkProxyMode proxyMode, Uri? proxyAddress) = NetworkProxySettings.Effective(
+                _services.ShellSettings.NetworkProxy, _services.ShellSettings.NetworkProxyAddress);
+            string? browserArguments = samples
+                ? "--proxy-server=127.0.0.1:9 --proxy-bypass-list=<-loopback>"
+                : NetworkProxySettings.BrowserArguments(proxyMode, proxyAddress);
+            CoreWebView2EnvironmentOptions? options = browserArguments is null
+                ? null
+                : new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArguments };
             CoreWebView2Environment environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, _services.GameBananaWeb.ProfileFolder, options);
             if (!ReferenceEquals(GameBananaPageHost.Content, content)) return;
             var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
