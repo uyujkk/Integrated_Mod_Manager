@@ -1,6 +1,6 @@
 # 软件结构 / Software Structure
 
-本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 4.8.9（`main`，2026-12-01）。
+本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 4.8.10（`main`，2026-12-04）。
 
 This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 4.8.4 (`main`, 2026-11-24).
 
@@ -392,7 +392,7 @@ flowchart TB
 | `Configuration` | `config.ini` 读写、原子写入与损坏恢复（`ConfigurationFileStore`）、主题偏好、“新功能”何时显示（`WhatsNewPolicy`）。config.ini, atomic writes and recovery, theme preference, when What's New shows. |
 | `Deployment` | 部署布局与按角色单选/多选、目录联接、安装事务与回滚、复制记录（`CopyDeploymentLedger`）、文件与 INI 冲突检测、组合部署、旧库整理导入、角色文件夹规划。Layout and selection, junctions, transactions, copy records, conflicts, combination deployment, library import. |
 | `Presets` | 组合预设与恢复预览、组合包、持久参数引擎、变体导入、`d3dx_user.ini` 快照、热重载（`LoaderHotReload`）、保存前刷新加载器状态（`LoaderStateCapture`）、方案分享、默认槽位、菜单状态变量、预设图片、加载器自动保存间隔。Presets, bundles, persistent state, snapshots, hot reload, flush-before-capture, sharing, Default slots, preset pictures. |
-| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却，以及内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）。Every online request and its parsing, the HTTP client factory with sample mode, download scheduling and journal, browse and sort policies, cooldown, and which addresses the embedded GameBanana page may open. |
+| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却，以及内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）。Every online request and its parsing, the HTTP client factory with sample mode, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, browse and sort policies, cooldown, and which addresses the embedded GameBanana page may open. |
 | `Shortcuts` | INI 按键扫描与缓存、按键计划、描述格式化、游戏窗口识别、权限策略。Key binding scanning and cache, key plans, descriptions, game window detection, privilege policy. |
 | `Updates` | 版本与发布策略（`ApplicationReleasePolicy`）、读取最新版本、下载与 SHA-256 校验（`ApplicationUpdateClient`）、Mod 更新替换与恢复、更新页列表的状态、筛选、搜索与排序。Release policy, latest release, download and checksum, Mod update replacement, Updates list policies. |
 | `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录。Scanning, dashboard counts and path status, avatars, command palette search, workspace policies, XXMI launch, batch collections. |
@@ -446,7 +446,7 @@ flowchart LR
 | 位置 / Location | 内容 / Contents | 写入方 / Written by |
 | --- | --- | --- |
 | `WinUI3/config.ini` | 主题、语言、快捷键说明、Mod 链接、在线安装来源（值为 Base64）。Theme, language, shortcut notes, Mod links, install origins (Base64 values). | `ConfigurationService`、`ShellConfigService` |
-| `WinUI3/beta-shell.json` | 仓库与路径（`Repositories`）、当前页面与界面状态、在线偏好、组合预设（`ConfigurationProfiles`）、状态槽位（`ModPersistentSlots`）、复制记录（`CopyDeployments`）、浮窗设置与位置（`OverlayPlacements`）、已看过的“新功能”。Repositories, UI state, online preferences, presets, state slots, copy records, overlay settings and places, the What's New marker. | `ConfigurationService`、`ShellConfigService` |
+| `WinUI3/beta-shell.json` | 仓库与路径（`Repositories`）、当前页面与界面状态、在线偏好、组合预设（`ConfigurationProfiles`）、状态槽位（`ModPersistentSlots`）、复制记录（`CopyDeployments`）、浮窗设置与位置（`OverlayPlacements`）、网络代理（`NetworkProxy`、`NetworkProxyAddress`）、已看过的“新功能”。Repositories, UI state, online preferences, presets, state slots, copy records, overlay settings and places, the network proxy, the What's New marker. | `ConfigurationService`、`ShellConfigService` |
 | `WinUI3/cache/app-index.db` | SQLite：在线分页、角色目录、详情、指标、收藏、仓库索引。Online pages, characters, details, metrics, favorites, repository index. | `AppDataStore` |
 | `WinUI3/cache/online-images` | 在线图片缓存，可重新生成。Re-creatable image cache. | `ImageService` |
 | `WinUI3/cache/gamebanana-webview2` | 点赞用的 GameBanana 网页的 WebView2 配置文件（含登录）。The WebView2 profile of the GameBanana page, including its sign-in. | WebView2；`GameBananaWebSession` 删除 / deletes |

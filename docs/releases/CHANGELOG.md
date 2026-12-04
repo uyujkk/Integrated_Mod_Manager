@@ -6,6 +6,12 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
+## v4.8.10（正式版 / Stable）
+
+设置里新增“网络”分组（#169、#170）：“使用系统代理”（默认，和以前一样）、“使用此代理”（`http://地址:端口` 或 `socks5://地址:端口`，必须写端口，不支持用户名和密码）或“不使用代理”。适用于在线页和图片、软件更新、角色列表、翻译和 Mod 下载，从下一次请求起生效；本机地址不经过手动填写的代理；GameBanana 页面在下次打开时采用。“测试连接”同时连接 GitHub、GameBanana 和终末地官网，显示用时或失败原因。诊断报告只记录选了哪一项。发布流程直接生成 `SHA256SUMS.txt`（#168），界面测试分三部分并行运行（#171）。见 [v4.8.10](v4.8.10.md)。
+
+Settings has a Network group (#169, #170): Use the system proxy (the default, as before), Use this proxy (`http://host:port` or `socks5://host:port`, port required, no user name or password) or No proxy. It covers the Online page and its images, app updates, character lists, translations and Mod downloads and applies from the next request; local addresses never go through a typed proxy; the GameBanana page uses it the next time it opens. Test connection tries GitHub, GameBanana and the official Endfield site at once and shows the time or the reason for each. The diagnostics report records only which option is chosen. The release workflow writes `SHA256SUMS.txt` itself (#168), and the UI tests run in three parallel parts (#171). See [v4.8.10](v4.8.10.md).
+
 ## v4.8.9 — 2026-12-02（正式版 / Stable）
 
 在线页的“按更新时间排序”改用 GameBanana 的“最近修改”顺序，不再漏掉 Mod，并按卡片上的日期排列；终末地的角色列表补上小刻和米米诺，缓存的名单会补上内置名单新加的角色；“按角色浏览”旁的 A–Z 按名称排序角色，收藏仍在最前；角色栏里重复的“全部 Skins”去掉了（#166）。GameBanana 把绝区零的三个角色放进一个分组后，角色列表只剩这三个角色的分类，现在分组和普通分类都会读。发布页的校验值合并成一个 `SHA256SUMS.txt`（#168）。见 [v4.8.9](v4.8.9.md)。
