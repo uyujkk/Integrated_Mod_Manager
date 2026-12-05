@@ -29,6 +29,18 @@ Restore checks the fields installed during setup. Later changes to the game fold
 
 Opening the settings or running the launcher imports settings from `cache/optional-tools/EndfieldBridge-0.3.2-win-x64` and adopts the old bridge's EFMI restore point. If EFMI was set up with the old bridge, use **Back up and set up EFMI** once to point the command at the manager; the original restore point is kept. Then choose *Keep* in XXMI once more. Afterwards you may delete the old bridge folder yourself.
 
+## Checking Mod compatibility
+
+After a game or loader update, an Endfield repository offers **Check Endfield Mod compatibility** beside the view buttons on the Repositories page (Ctrl+K finds it too). It reads every Mod's INI files in the repository and the EFMI that holds the loader Mods folder, and lists:
+
+- **Needs a newer EFMI**: the Mod's `required_version` is above the installed EFMI, which refuses to load it.
+- **Needs a newer XXMI DLL**: the Mod matches textures by dHash (`match_dhash`), which needs XXMI DLL 1.3.2 or later.
+- **Old matching format**: a section with `match_first_index` but no `match_index_count`, which XXMI DLL 0.8.5 and later no longer match.
+- **RabbitFX missing**: the Mod uses RabbitFX, but none is enabled in the loader Mods folder.
+- **Intel GPU**: on a PC with an Intel GPU, Mods whose merged skeleton is still declared as `RWBuffer` may not show on that GPU.
+
+The check only reads files: it changes no Mod or setting and repairs nothing. It looks only at what the INI files declare, so "nothing found" does not prove a Mod looks right in the game, and a Mod that does not use the EFMI interface is listed as "could not be judged". The loader Mods folder must be the `Mods` folder inside EFMI (with `Core\EFMI\main.ini` one level up); otherwise the EFMI version is not checked.
+
 ## Risks
 
 The integrated launch changes the normal launch chain. Loading Mods through XXMI / EFMI involves third-party DLL injection and may lead to account penalties or bans. Signature checks, successful launches and passing tests do not establish official approval or account safety. If you cannot accept the risk, use the official launcher without third-party Mods.

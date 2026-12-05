@@ -217,6 +217,8 @@ Updated 2026-11-04 against main after the v4.7.3 release (`5dfe728`). This bring
 
 2026-11-02 决定先搁置，见“搁置”一节。
 
+2026-12-04：先做了不依赖修复器的一步——终末地仓库的只读兼容检查（`EndfieldModCompatibility`，仓库页“检查终末地 Mod 兼容性”）。它读出 Mod 要求的 EFMI 版本、dHash 对 XXMI DLL 的要求、缺 `match_index_count` 的旧写法、RabbitFX 依赖和 Intel 合并骨架，不写任何文件。调用修复器本身（#8）仍搁置。
+
 ### C4. 瞬态变量过滤（S–M，已实现）
 
 已实现（#68）：`TransientVariablePolicy`，规则取自维护者仓库里 1443 个真实变量名，只过滤菜单开关、页码和菜单位置。主窗口保存或更新槽位时列出被略过的变量，可逐项保留；浮窗保存直接略过并报数量；设置里可以整体关闭。只作用于保存，已保存的槽位不变。

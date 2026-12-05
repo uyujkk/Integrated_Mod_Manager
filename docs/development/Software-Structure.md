@@ -396,7 +396,7 @@ flowchart TB
 | `Shortcuts` | INI 按键扫描与缓存、按键计划、描述格式化、游戏窗口识别、权限策略。Key binding scanning and cache, key plans, descriptions, game window detection, privilege policy. |
 | `Updates` | 版本与发布策略（`ApplicationReleasePolicy`）、读取最新版本、下载与 SHA-256 校验（`ApplicationUpdateClient`）、Mod 更新替换与恢复、更新页列表的状态、筛选、搜索与排序。Release policy, latest release, download and checksum, Mod update replacement, Updates list policies. |
 | `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录。Scanning, dashboard counts and path status, avatars, command palette search, workspace policies, XXMI launch, batch collections. |
-| `Endfield` | 桥接迁移与资格判断、干员目录解析、内置干员表（嵌入资源）。Bridge integration, operator catalog, embedded operator list. |
+| `Endfield` | 桥接迁移与资格判断、干员目录解析、内置干员表（嵌入资源）、只读的 Mod 兼容检查（`EndfieldModCompatibility`：EFMI 版本、XXMI DLL、旧匹配写法、RabbitFX、Intel 合并骨架）。Bridge integration, operator catalog, embedded operator list, the read-only Mod compatibility check. |
 | `Layout` | 窗口、弹窗和页面布局策略：仪表盘、在线、设置（`SettingsLayoutPolicy`）、快捷键、更新、浮窗（`OverlayLayoutPolicy`）。Window, dialog and page layout policies, including the overlay's placement. |
 | `DeveloperTools` | 开发者工具和主程序共用的只读检查：安装位置（`DeveloperToolsLocation`）、复制记录与槽位检查（`StateRecordAudit`）、日志解析（`LogReader`）、缓存清单与清除规则（`CacheInventory`）、语言文件比较（`LanguageFileComparer`）、诊断统计（`DiagnosticSummary`）。Read-only checks shared by the Developer Tools and the app. |
 | `Infrastructure` | 路径安全（`PathSafety`）、不跟随链接的目录操作（`SafeDirectoryTree`）、错误标记（`ErrorTags`）、恢复用 JSON、日志轮换、单实例策略。Path safety, link-safe tree operations, error tags, recovery JSON, log rotation, single instance. |

@@ -103,6 +103,8 @@ internal static class FeatureCatalog
             "RepositoryViewCovers", null, "", null),
         new("OrganizeImport", 3, PrimarySection.Repository, "\uE8B5", T("Features.OrganizeImport"), T("Features.OrganizeImport.Where"), T("Features.OrganizeImport.Words"),
             "ExistingModImportButton", null, "", null),
+        new("EndfieldCompatibility", 3, PrimarySection.Repository, "\uE9D9", T("Features.EndfieldCompatibility"), T("Features.EndfieldCompatibility.Where"), T("Features.EndfieldCompatibility.Words"),
+            "EndfieldCompatibilityButton", null, "", null),
         new("SaveSlot", 3, PrimarySection.Repository, "\uE792", T("Features.SaveSlot"), T("Features.SaveSlot.Where"), T("Features.SaveSlot.Words"),
             "CapturePersistentSlotButton", null, "", null, Wide: true),
         new("SwitchSlot", 3, PrimarySection.Repository, "\uE8AB", T("Features.SwitchSlot"), T("Features.SwitchSlot.Where"), T("Features.SwitchSlot.Words"),

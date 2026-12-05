@@ -207,6 +207,7 @@ public sealed partial class WorkspacePage
         AutomationProperties.SetAutomationId(_repositoryOpenDetails, "RepositoryOpenDetailsButton");
         RepositoryViewButtonsPanel.Children.Add(_repositoryOpenDetails);
         InitializeExistingModImportCommands(RepositoryViewButtonsPanel);
+        InitializeEndfieldCompatibilityCommand(RepositoryViewButtonsPanel);
 
         InitializeRepositoryStatusV4();
         FirstCountTextBlock.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => RefreshRepositoryCountsV4());
@@ -273,6 +274,7 @@ public sealed partial class WorkspacePage
 
     private void RefreshRepositoryStatusV4()
     {
+        RefreshEndfieldCompatibilityCommand();
         if (_repositoryTaskStatusText is null || _repositoryTaskStatusIcon is null) return;
         string message = ProgressTextBlock.Text ?? string.Empty;
         bool noTask = string.IsNullOrWhiteSpace(message)
@@ -1251,6 +1253,7 @@ public sealed partial class WorkspacePage
 
     private void RefreshRepositoryPickerV4()
     {
+        RefreshEndfieldCompatibilityCommand();
         if (RepositoryWorkspacePicker is null) return;
         _refreshingRepositoryPicker = true;
         try

@@ -1,0 +1,98 @@
+using IntegratedModManager.Core.Endfield;
+using IntegratedModManager.Core.Repository;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Win32;
+
+namespace ModFolderCopier.WinUI;
+
+public sealed partial class WorkspacePage
+{
+    private Button? _endfieldCompatibilityButton;
+    private bool _endfieldCompatibilityBusy;
+
+    // Shown only for an Endfield repository: a read-only check of every Mod in the library
+    // against the EFMI, XXMI DLL and RabbitFX in the loader folder. It never writes.
+    private void InitializeEndfieldCompatibilityCommand(StackPanel host)
+    {
+        var button = new Button { Content = new FontIcon { Glyph = "\uE9D9", FontSize = 16 }, MinHeight = 34, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetAutomationId(button, "EndfieldCompatibilityButton");
+        button.Click += async (_, _) => await _host.RunUiActionAsync("CheckEndfieldCompatibilityAsync", CheckEndfieldCompatibilityAsync);
+        _endfieldCompatibilityButton = button;
+        RefreshEndfieldCompatibilityCommand();
+        host.Children.Add(button);
+    }
+
+    private void RefreshEndfieldCompatibilityCommand()
+    {
+        if (_endfieldCompatibilityButton is not { } button) return;
+        string label = T("EndfieldCompatibility.Check");
+        ToolTipService.SetToolTip(button, label);
+        AutomationProperties.SetName(button, label);
+        button.Visibility = _services.OnlineSource.IsEndfield(_services.Repositories.Selected) ? Visibility.Visible : Visibility.Collapsed;
+        button.IsEnabled = !_endfieldCompatibilityBusy;
+    }
+
+    private async Task CheckEndfieldCompatibilityAsync()
+    {
+        if (_endfieldCompatibilityBusy) return;
+        WorkspaceRepository? repository = _services.Repositories.Selected;
+        if (repository is null || !_services.OnlineSource.IsEndfield(repository)) return;
+
+        string loaderMods = Paths.Target.Trim();
+        var mods = _services.Workspace.Characters.All
+            .SelectMany(character => character.Children.Select(mod => (Character: character.Name, Mod: mod)))
+            .ToList();
+        var deployed = new HashSet<string>(
+            mods.Where(entry => ModTone(entry.Mod) == ModStateTone.Deployed).Select(entry => entry.Mod.Path),
+            StringComparer.OrdinalIgnoreCase);
+
+        _endfieldCompatibilityBusy = true;
+        RefreshEndfieldCompatibilityCommand();
+        try
+        {
+            (EndfieldLoaderState loader, IReadOnlyList<EndfieldModReport> reports) = await Task.Run(() =>
+            {
+                EndfieldLoaderState state = EndfieldModCompatibility.ReadLoader(loaderMods, HasIntelGraphicsAdapter());
+                return (state, EndfieldModCompatibility.Order(
+                    mods.Select(entry => EndfieldModCompatibility.Check(entry.Mod.Path, entry.Character, state))));
+            });
+            await EndfieldCompatibilityDialog.ShowAsync(_services, loader, reports, deployed);
+        }
+        finally
+        {
+            _endfieldCompatibilityBusy = false;
+            RefreshEndfieldCompatibilityCommand();
+        }
+    }
+
+    // Display adapters are listed under the display device class; Intel's PCI vendor id is 8086.
+    // A PC with an Intel GPU beside another one still gets the note, worded for that case.
+    private static bool HasIntelGraphicsAdapter()
+    {
+        const string displayClass = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        try
+        {
+            using RegistryKey? root = Registry.LocalMachine.OpenSubKey(displayClass);
+            if (root is null) return false;
+            foreach (string name in root.GetSubKeyNames())
+            {
+                if (name.Length != 4 || !name.All(char.IsAsciiDigit)) continue;
+                try
+                {
+                    using RegistryKey? adapter = root.OpenSubKey(name);
+                    if (adapter?.GetValue("MatchingDeviceId") is string id && id.Contains("ven_8086", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch (System.Security.SecurityException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (System.Security.SecurityException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+
+        return false;
+    }
+}

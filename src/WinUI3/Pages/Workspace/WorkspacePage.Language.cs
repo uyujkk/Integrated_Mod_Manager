@@ -25,6 +25,7 @@ public sealed partial class WorkspacePage
         ToolTipService.SetToolTip(ImportZipButton, T("Localization.ImportIntoTheSelectedFolder"));
         RunLauncherButton.Label = T("Localization.RunLauncher");
         UpdateDeployButtonLabel();
+        RefreshEndfieldCompatibilityCommand();
 
         FirstCountLabelTextBlock.Text = T("Localization.FirstLevelFolders");
         FirstCountHintTextBlock.Text = T("Localization.NumberOfCategoriesInTheSource");
