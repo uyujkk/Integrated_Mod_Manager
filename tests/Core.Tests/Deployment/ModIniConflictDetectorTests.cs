@@ -289,6 +289,23 @@ public sealed class ModIniConflictDetectorTests : IDisposable
         Assert.Equal(2, conflicts[0].Count);
     }
 
+    [Fact]
+    public void TryScanCompleteHashOverridesIncludesAuthorResolvedAndRejectsIncompleteScans()
+    {
+        string mod = CreateMod("Complete",
+            ("a.ini", "[TextureOverrideA]\nhash = aaaaaaaa\nmatch_priority = 100\n"),
+            ("b.ini", "[ShaderOverrideB]\nhash = 0123456789abcdef\nallow_duplicate_hash = overrule\n"),
+            ("DISABLED_c.ini", "[TextureOverrideIgnored]\nhash = cccccccc\n"));
+        string noHashes = CreateMod("NoHashes", ("notes.ini", "[Constants]\nglobal $x = 1\n"));
+
+        Assert.True(ModIniConflictDetector.TryScanCompleteHashOverrides(mod, out IReadOnlyList<ModIniHashOverride> overrides));
+        Assert.Equal(2, overrides.Count);
+        Assert.False(ModIniConflictDetector.TryScanCompleteHashOverrides(mod, out _, maximumFiles: 1));
+        Assert.False(ModIniConflictDetector.TryScanCompleteHashOverrides(mod, out _, maximumFiles: 0));
+        Assert.False(ModIniConflictDetector.TryScanCompleteHashOverrides(Path.Combine(_root, "missing"), out _));
+        Assert.False(ModIniConflictDetector.TryScanCompleteHashOverrides(noHashes, out _));
+    }
+
     private string CreateMod(string relativeDirectory, params (string File, string Content)[] files)
     {
         string directory = Path.Combine(_root, relativeDirectory);

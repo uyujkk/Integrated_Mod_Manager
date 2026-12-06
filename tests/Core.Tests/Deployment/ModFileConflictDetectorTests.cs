@@ -35,6 +35,7 @@ public sealed class ModFileConflictDetectorTests : IDisposable
     [InlineData("thumbnail.webp", false)]
     [InlineData("image.png", false)]
     [InlineData("README.md", false)]
+    [InlineData("Read Me.txt", false)]
     [InlineData("license.txt", false)]
     [InlineData("desktop.ini", false)]
     public void IsConflictRelevantRelativePath_IgnoresOnlyRootLevelExtras(string relativePath, bool expected)
@@ -86,6 +87,93 @@ public sealed class ModFileConflictDetectorTests : IDisposable
         Assert.Equal(100, ModFileConflictDetector.Detect(incoming, Target, []).Count);
     }
 
+    [Fact]
+    public void Detect_SkipsDisabledInstalledModFolders()
+    {
+        string incoming = Mod(_root, "Incoming", "merged.ini");
+        Mod(Target, "DISABLED_OldSkin", "merged.ini");
+
+        Assert.Empty(ModFileConflictDetector.Detect(incoming, Target, []));
+    }
+
+    [Fact]
+    public void Detect_IgnoresSharedPathsBetween3DMigotoModsWithDisjointHashes()
+    {
+        string incoming = ModWithContents(
+            _root,
+            "Aino bunny",
+            ("merged.ini", "[TextureOverrideAinoIB]\nhash = 3738cbb7\n"),
+            ("help.ini", "[TextureOverrideCharacterPosition]\nhash = 11bba20d\nmatch_priority = 100\n"),
+            ("help.txt", "Aino help"),
+            ("outline.dds", "aino-outline"),
+            (@"Face\Mouth\base.buf", "aino-mouth"));
+        ModWithContents(
+            Target,
+            "Rose Quartz (Navia)",
+            ("merged.ini", "[TextureOverrideNaviaIB]\nhash = 7321d0b1\n"),
+            ("help.ini", "[TextureOverrideCharacterPosition]\nhash = 5f7651ab\nmatch_priority = 100\n"),
+            ("help.txt", "Navia help"),
+            ("outline.dds", "navia-outline"),
+            (@"Face\Mouth\base.buf", "navia-mouth"));
+
+        Assert.Empty(ModFileConflictDetector.Detect(incoming, Target, []));
+    }
+
+    [Fact]
+    public void Detect_IgnoresSharedPathsWhenDrawIndicesOrOverrideTypesDoNotOverlap()
+    {
+        string incoming = ModWithContents(
+            _root,
+            "PartA",
+            ("merged.ini", "[TextureOverrideHead]\nhash = 11112222\nmatch_first_index = 0\n[TextureOverrideShaderHex]\nhash = abcdef12\n"));
+        ModWithContents(
+            Target,
+            "PartB",
+            ("merged.ini", "[TextureOverrideBody]\nhash = 11112222\nmatch_first_index = 4500\n[ShaderOverrideShaderHex]\nhash = abcdef12\n"));
+
+        Assert.Empty(ModFileConflictDetector.Detect(incoming, Target, []));
+    }
+
+    [Fact]
+    public void Detect_ReportsSharedPathsWhen3DMigotoModsOverrideTheSameHash()
+    {
+        string incoming = ModWithContents(
+            _root,
+            "AyakaSkinA",
+            ("merged.ini", "[TextureOverrideAyakaIB]\nhash = 0cafd227\n"),
+            ("DISABLED_old.ini", "[TextureOverrideIgnored]\nhash = deadbeef\n"));
+        ModWithContents(
+            Target,
+            "AyakaSkinB",
+            ("merged.ini", "[TextureOverrideAyakaIB]\nhash = 0cafd227\n"));
+
+        Assert.Equal(new[] { "AyakaSkinB  →  merged.ini" }, ModFileConflictDetector.Detect(incoming, Target, []));
+    }
+
+    [Fact]
+    public void Detect_FallsBackToPathMatchWhenEitherModLacksCompleteHashes()
+    {
+        string incoming = ModWithContents(
+            _root,
+            "Aino bunny",
+            ("merged.ini", "[TextureOverrideAinoIB]\nhash = 3738cbb7\n"),
+            (@"tex\shared.dds", "a"));
+        ModWithContents(
+            Target,
+            "AssetOnly",
+            (@"tex\shared.dds", "b"));
+        ModWithContents(
+            Target,
+            "OversizedIni",
+            ("merged.ini", "[TextureOverrideNaviaIB]\nhash = 7321d0b1\n" + new string(';', 2 * 1024 * 1024 + 1)));
+
+        List<string> conflicts = ModFileConflictDetector.Detect(incoming, Target, []);
+
+        Assert.Equal(
+            new[] { @"AssetOnly  →  tex\shared.dds", "OversizedIni  →  merged.ini" },
+            conflicts.Order(StringComparer.Ordinal));
+    }
+
     private void Link(string link, string target)
     {
         DirectoryLinkDeployment.CreateJunction(link, target);
@@ -94,13 +182,18 @@ public sealed class ModFileConflictDetectorTests : IDisposable
 
     private static string Mod(string parent, string name, params string[] files)
     {
+        return ModWithContents(parent, name, files.Select(relative => (relative, relative)).ToArray());
+    }
+
+    private static string ModWithContents(string parent, string name, params (string RelativePath, string Content)[] files)
+    {
         string mod = Path.Combine(parent, name);
         Directory.CreateDirectory(mod);
-        foreach (string relative in files)
+        foreach ((string relative, string content) in files)
         {
             string file = Path.Combine(mod, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, relative);
+            File.WriteAllText(file, content);
         }
 
         return mod;
