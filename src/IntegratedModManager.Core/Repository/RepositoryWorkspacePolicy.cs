@@ -168,4 +168,31 @@ public static class RepositoryWorkspacePolicy
             : totalMods > 0 ? ModListEmptyKind.NoMatches
             : hasCharacter ? ModListEmptyKind.NoMods
             : ModListEmptyKind.NoCharacter;
+
+    /// <summary>
+    /// A finished background download pre-selects the new Mod when the user is away from the
+    /// Repository page (or nothing is selected yet), without interrupting active browsing there.
+    /// </summary>
+    public static bool ShouldSelectDownloadedMod(bool repositoryPageShown, bool hasSelectedCharacter)
+        => !repositoryPageShown || !hasSelectedCharacter;
+
+    /// <summary>
+    /// Preserves the character list's scroll position across refreshes of the same repository and
+    /// search filter so deploying or updating a Mod does not jump the list back to the top.
+    /// </summary>
+    public static bool ShouldRestoreCharacterScrollOffset(
+        string? previousSourcePath,
+        string? currentSourcePath,
+        string? previousSearch,
+        string? currentSearch,
+        double savedOffset)
+        => double.IsFinite(savedOffset)
+            && savedOffset > 0
+            && !string.IsNullOrWhiteSpace(previousSourcePath)
+            && string.Equals(previousSourcePath.Trim(), (currentSourcePath ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals((previousSearch ?? string.Empty).Trim(), (currentSearch ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Reference-counted workspace busy depth so overlapping operations do not unlock early.</summary>
+    public static int NextBusyDepth(int currentDepth, bool busy)
+        => Math.Max(0, currentDepth + (busy ? 1 : -1));
 }

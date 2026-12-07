@@ -89,6 +89,31 @@ public sealed class RepositoryScanServiceTests(ITestOutputHelper output)
         Assert.Equal(3, fixture.Store.ReplaceCount);
     }
 
+    [Fact]
+    public void ScanSkipsInProgressModFoldersUntilTheyFinish()
+    {
+        using var fixture = new Fixture();
+        string ready = fixture.AddMod("character", "ready-mod", "a.ini");
+        string extracting = fixture.AddMod("character", "extracting-mod", "partial.ini");
+        string rootExtracting = Path.Combine(fixture.Root, "root-extracting-mod");
+        fixture.AddMod("root-extracting-mod", "nested-folder", "partial.ini");
+
+        var whileExtracting = fixture.Service.Scan(
+            "repo",
+            fixture.Root,
+            shouldSkipFolder: path =>
+                string.Equals(path, extracting, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(path, rootExtracting, StringComparison.OrdinalIgnoreCase));
+        Assert.True(whileExtracting.IsComplete);
+        Assert.Equal([ready], Assert.Single(whileExtracting.Categories).Mods.Select(mod => mod.ModPath));
+        Assert.Equal([ready], fixture.Store.Entries.Select(entry => entry.ModPath));
+
+        var afterCommit = fixture.Scan();
+        Assert.Equal(2, afterCommit.Categories.Count);
+        Assert.Equal(3, afterCommit.ModCount);
+        Assert.Equal(3, fixture.Store.Entries.Count);
+    }
+
     [Theory]
     [InlineData("count")]
     [InlineData("negative-bytes")]

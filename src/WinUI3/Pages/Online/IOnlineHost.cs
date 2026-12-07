@@ -14,6 +14,7 @@ internal interface IOnlineHost
 {
     // The shell: whether the page is shown, theme brushes, density and motion, pickers, links and the image viewer.
     bool IsOnlinePageShown { get; }
+    bool IsRepositoryPageShown { get; }
     FrameworkElement Root { get; }
     Windows.Foundation.Rect Bounds { get; }
     // The density name, part of the page's layout cache key.
@@ -34,7 +35,6 @@ internal interface IOnlineHost
     // The repository and the Mod workspace: the selected repository, refreshing and selecting after an install.
     Task RefreshListsAsync();
     void SelectSecondLevelByPath(string? path);
-    void SetBusyState(bool busy);
     bool IsFavoriteCharacter(string characterKey);
     void ToggleFavoriteCharacter(string characterKey);
 

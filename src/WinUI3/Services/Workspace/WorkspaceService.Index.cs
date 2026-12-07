@@ -39,7 +39,7 @@ internal sealed partial class WorkspaceService
         RepositoryScanResult scan;
         using (var scanTiming = Performance.Measure(RepositoryPerformanceOperation.Scan))
         {
-            scan = scanner.Scan(repositoryId, sourceDir, cancellationToken);
+            scan = scanner.Scan(repositoryId, sourceDir, cancellationToken, _services.OnlineDownloads.IsExtractionInProgress);
             scanTiming?.SetCounts(scan.ModCount, scan.CacheHits);
         }
         using var projectionTiming = Performance.Measure(RepositoryPerformanceOperation.Projection, scan.ModCount, scan.CacheHits);

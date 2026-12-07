@@ -2,6 +2,7 @@ using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.Core.Online;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -18,16 +19,27 @@ internal sealed partial class OnlineDownloadService
     /// <summary>Which downloads are being prepared or running, so the same Mod is not started twice.</summary>
     internal OnlineDownloadActionAdapter DownloadActions { get; } = new();
 
-    private int _onlineInstallBusyCount;
+    private readonly ConcurrentDictionary<string, byte> _activeExtractionPaths = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void BeginExtraction(string extractFolder)
+        => _activeExtractionPaths[NormalizeExtractionPath(extractFolder)] = 0;
+
+    internal void EndExtraction(string? extractFolder)
+    {
+        if (!string.IsNullOrWhiteSpace(extractFolder))
+        {
+            _activeExtractionPaths.TryRemove(NormalizeExtractionPath(extractFolder), out _);
+        }
+    }
+
+    internal bool IsExtractionInProgress(string path)
+        => !string.IsNullOrWhiteSpace(path) && _activeExtractionPaths.ContainsKey(NormalizeExtractionPath(path));
+
+    private static string NormalizeExtractionPath(string path)
+        => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     internal static string GetOnlineDownloadIdentity(OnlineModCard mod)
         => mod.ItemId > 0 ? $"GameBanana:{mod.ItemId}" : mod.ProfileUrl;
-
-    internal void SetOnlineInstallBusy(bool busy)
-    {
-        _onlineInstallBusyCount = Math.Max(0, _onlineInstallBusyCount + (busy ? 1 : -1));
-        _host.SetBusyState(_onlineInstallBusyCount > 0);
-    }
 
     internal async Task ReportOnlineActionErrorAsync(string message, string title, Exception? error = null)
     {
