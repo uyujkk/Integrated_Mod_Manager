@@ -85,13 +85,12 @@ internal sealed partial class InstallService
                 return;
             }
 
+            bool restored = false;
             _setWorkspaceBusy(true);
             try
             {
                 await RollbackInstallTransactionAsync(backupPath, clearLastTransaction: true);
-                await services.Workspace.RefreshListsAsync();
-                await RefreshBackupListAsync();
-                services.Status.Notify(T("ProductivityFeatures.BackupRestored"));
+                restored = true;
             }
             catch (Exception ex)
             {
@@ -100,6 +99,15 @@ internal sealed partial class InstallService
             finally
             {
                 _setWorkspaceBusy(false);
+            }
+
+            // Unlocked first, like the other actions since #175: lists rebuilt while they are disabled can leave the
+            // character rows unclickable.
+            if (restored)
+            {
+                await services.Workspace.RefreshListsAsync();
+                await RefreshBackupListAsync();
+                services.Status.Notify(T("ProductivityFeatures.BackupRestored"));
             }
         }
         catch (Exception ex)

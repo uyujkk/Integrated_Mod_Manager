@@ -621,6 +621,7 @@
   "LocalLibrary.DeleteMod": "Delete mod...",
   "LocalLibrary.DeletedSecondLevelMod": "Deleted second-level mod: {0}",
   "LocalLibrary.DeployToTarget": "Deploy to target",
+  "LocalLibrary.DownloadStillRunning": "A download into “{0}” hasn't finished yet. Try again when it's done.",
   "LocalLibrary.DirectoryJunctionCreated": "Directory junction created",
   "LocalLibrary.DisconnectedAndLinked": "Disconnected {0} and linked {1}.",
   "LocalLibrary.DisconnectingThePreviousLinkForThis": "Disconnecting the previous link for this character...",

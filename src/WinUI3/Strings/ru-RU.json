@@ -621,6 +621,7 @@
   "LocalLibrary.DeleteMod": "Удалить мод...",
   "LocalLibrary.DeletedSecondLevelMod": "Удалён мод второго уровня: {0}",
   "LocalLibrary.DeployToTarget": "Развернуть в цель",
+  "LocalLibrary.DownloadStillRunning": "Загрузка в «{0}» ещё не завершена. Повторите, когда она закончится.",
   "LocalLibrary.DirectoryJunctionCreated": "Соединение каталогов создано",
   "LocalLibrary.DisconnectedAndLinked": "{0} отключён, {1} подключён.",
   "LocalLibrary.DisconnectingThePreviousLinkForThis": "Отключение предыдущей ссылки этого персонажа...",

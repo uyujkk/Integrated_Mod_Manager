@@ -80,6 +80,11 @@ public sealed partial class WorkspacePage
 
     private async Task DeleteModsAsync(WorkspaceRepository repository, IReadOnlyList<SecondLevelFolderItem> mods)
     {
+        if (mods.FirstOrDefault(mod => _services.OnlineDownloads.HasDownloadInto(mod.Path)) is { } downloading)
+        {
+            await WaitsForDownloadAsync(downloading.Path, T("LocalLibrary.DeleteFailed"));
+            return;
+        }
         string loaderRoot = (repository.TargetPath ?? string.Empty).Trim();
         var links = new Dictionary<SecondLevelFolderItem, IReadOnlyList<string>>();
         // A Mod whose links could not be listed is kept: deleting it could leave links to a missing folder. That

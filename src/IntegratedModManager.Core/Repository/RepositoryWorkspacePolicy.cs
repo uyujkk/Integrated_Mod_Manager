@@ -1,3 +1,5 @@
+using IntegratedModManager.Core.Infrastructure;
+
 namespace IntegratedModManager.Core.Repository;
 
 public enum RepositoryWorkspaceView { List, Covers, Presets }
@@ -195,4 +197,14 @@ public static class RepositoryWorkspacePolicy
     /// <summary>Reference-counted workspace busy depth so overlapping operations do not unlock early.</summary>
     public static int NextBusyDepth(int currentDepth, bool busy)
         => Math.Max(0, currentDepth + (busy ? 1 : -1));
+
+    /// <summary>
+    /// Whether renaming, deleting or deploying <paramref name="folder"/> would touch an unfinished download: one of
+    /// <paramref name="activeDownloadPaths"/> (the folders downloads install into or extract to) is the folder itself or
+    /// inside it. The page stays usable during downloads, so without this a character renamed mid-download would leave
+    /// the Mod's files and its install record at the old path.
+    /// </summary>
+    public static bool TouchesActiveDownload(string? folder, IEnumerable<string> activeDownloadPaths)
+        => !string.IsNullOrWhiteSpace(folder)
+            && activeDownloadPaths.Any(active => !string.IsNullOrWhiteSpace(active) && PathSafety.IsSameOrInside(active, folder));
 }
