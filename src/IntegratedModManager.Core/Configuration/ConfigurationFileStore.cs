@@ -19,19 +19,32 @@ public sealed class ConfigurationFileStore
     private readonly int _keepBackups;
     private readonly TimeSpan _backupInterval;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Action<TimeSpan> _wait;
     private readonly Dictionary<string, DateTimeOffset> _lastBackupUtc = new(StringComparer.OrdinalIgnoreCase);
 
+    // Another process that has the file open for a moment (a virus scanner, the search indexer, a sync client, or a UI
+    // test reading the settings) makes the replace fail with "access denied" or a sharing violation. The replace is
+    // tried again after each of these waits, about 0.4 s in all, before the write fails.
+    private static readonly TimeSpan[] ReplaceRetryDelays =
+    [
+        TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(50),
+        TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200)
+    ];
+
+    /// <param name="wait">Waits between attempts to replace a file that is open elsewhere; tests pass their own.</param>
     public ConfigurationFileStore(
         string backupDirectory,
         int keepBackups = 10,
         TimeSpan? backupInterval = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Action<TimeSpan>? wait = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(backupDirectory);
         _backupDirectory = backupDirectory;
         _keepBackups = Math.Max(1, keepBackups);
         _backupInterval = backupInterval ?? TimeSpan.FromMinutes(10);
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _wait = wait ?? Thread.Sleep;
     }
 
     /// <summary>
@@ -78,7 +91,7 @@ public sealed class ConfigurationFileStore
         try
         {
             File.WriteAllText(temporaryPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(temporaryPath, filePath, overwrite: true);
+            ReplaceFile(temporaryPath, filePath);
         }
         finally
         {
@@ -123,7 +136,7 @@ public sealed class ConfigurationFileStore
 
                 string restoreTemporaryPath = filePath + ".restore-" + Guid.NewGuid().ToString("N");
                 File.WriteAllText(restoreTemporaryPath, candidate, new UTF8Encoding(false));
-                File.Move(restoreTemporaryPath, filePath, overwrite: true);
+                ReplaceFile(restoreTemporaryPath, filePath);
                 restoredText = candidate;
                 return true;
             }
@@ -135,6 +148,27 @@ public sealed class ConfigurationFileStore
 
         return false;
     }
+
+    private void ReplaceFile(string source, string destination)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(source, destination, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < ReplaceRetryDelays.Length && IsHeldOpenElsewhere(ex))
+            {
+                _wait(ReplaceRetryDelays[attempt]);
+            }
+        }
+    }
+
+    // Access denied, or a sharing or lock violation (Win32 errors 32 and 33). A missing file or folder is not retried.
+    private static bool IsHeldOpenElsewhere(Exception ex)
+        => ex is UnauthorizedAccessException
+            || (ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33);
 
     private void PruneBackups(string filePath)
     {
