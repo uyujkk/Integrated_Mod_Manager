@@ -621,6 +621,7 @@
   "LocalLibrary.DeleteMod": "删除 Mod...",
   "LocalLibrary.DeletedSecondLevelMod": "已删除第二层 Mod：{0}",
   "LocalLibrary.DeployToTarget": "部署到目标文件夹",
+  "LocalLibrary.DownloadStillRunning": "“{0}”里还有没完成的下载。请等下载完成后再试。",
   "LocalLibrary.DirectoryJunctionCreated": "目录联接创建完成",
   "LocalLibrary.DisconnectedAndLinked": "已断开 {0}，并链接 {1}。",
   "LocalLibrary.DisconnectingThePreviousLinkForThis": "正在断开同角色的旧 Mod 链接...",

@@ -256,6 +256,7 @@ public sealed partial class WorkspacePage
                 return;
             }
 
+            if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.RenameFailed"))) return;
             string? name = await PromptForTextAsync(
                 T("LocalLibrary.EnterTheNewFirstLevelFolder"),
                 T("LocalLibrary.RenameFirstLevelFolder"),
@@ -280,6 +281,9 @@ public sealed partial class WorkspacePage
                 return;
             }
 
+            // Checked again: a download into this character may have started while the name was typed. Nothing awaits
+            // between this check and the move, so a download cannot start in between.
+            if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.RenameFailed"))) return;
             try
             {
                 // The folder, the links into it and every saved path move together, or none of them do (#108).
@@ -396,6 +400,17 @@ public sealed partial class WorkspacePage
         e.Handled = true;
     }
 
+    // The page stays usable during downloads (#175). A download keeps the path of the folder it installs into, so
+    // renaming that character meanwhile would leave the Mod's files and its install record at the old path, and
+    // deleting or deploying a half-extracted Mod fails or copies part of it. These actions ask the user to wait; shows
+    // the message and returns true when blocked.
+    private async Task<bool> WaitsForDownloadAsync(string? folder, string title)
+    {
+        if (!_services.OnlineDownloads.HasDownloadInto(folder)) return false;
+        await ShowMessageAsync(T("LocalLibrary.DownloadStillRunning", Path.GetFileName(Path.TrimEndingDirectorySeparator(folder!))), title);
+        return true;
+    }
+
     // Removes the deployment links first: deleting only the source would leave links that
     // break conflict checks for every later installation.
     private void RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks)
@@ -426,6 +441,7 @@ public sealed partial class WorkspacePage
                 return;
             }
 
+            if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.DeleteFailed"))) return;
             string loaderRoot = (_services.Repositories.Selected?.TargetPath ?? Paths.Target).Trim();
             // Without the full list of links, deleting the folder could leave links to a missing folder (issue #109):
             // a loader folder that is set but cannot be reached stops the delete like a failed scan.
@@ -791,6 +807,7 @@ public sealed partial class WorkspacePage
 
     internal async Task ToggleDirectoryCopyAsync(SecondLevelFolderItem item)
     {
+        if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.CannotContinue"))) return;
         string targetDir = Paths.Target.Trim();
         if (string.IsNullOrWhiteSpace(targetDir) || !Directory.Exists(targetDir))
         {
@@ -1159,6 +1176,9 @@ public sealed partial class WorkspacePage
         WorkspaceErrorInfoBar.Visibility = Visibility.Collapsed;
     }
 
+    // Counted (#175): every SetBusyState(true) needs exactly one SetBusyState(false), in a finally, or the page stays
+    // locked. Refresh the lists after the false, not inside the busy section: rows rebuilt while the lists are disabled
+    // can stay unclickable.
     internal void SetBusyState(bool busy)
     {
         _workspaceBusyDepth = RepositoryWorkspacePolicy.NextBusyDepth(_workspaceBusyDepth, busy);

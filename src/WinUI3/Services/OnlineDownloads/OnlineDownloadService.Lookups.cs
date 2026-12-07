@@ -2,6 +2,7 @@ using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.Core.Online;
+using IntegratedModManager.Core.Repository;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -21,6 +22,21 @@ internal sealed partial class OnlineDownloadService
 
     private readonly ConcurrentDictionary<string, byte> _activeExtractionPaths = new(StringComparer.OrdinalIgnoreCase);
 
+    // The folders unfinished downloads (queued, downloading or extracting) install into, usually a character folder.
+    // Counted, as two downloads can go into one folder.
+    private readonly ConcurrentDictionary<string, int> _activeDownloadTargets = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void BeginDownloadInto(string folder)
+        => _activeDownloadTargets.AddOrUpdate(NormalizeExtractionPath(folder), 1, (_, count) => count + 1);
+
+    internal void EndDownloadInto(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return;
+        string key = NormalizeExtractionPath(folder);
+        _activeDownloadTargets.AddOrUpdate(key, 0, (_, count) => count - 1);
+        _activeDownloadTargets.TryRemove(new KeyValuePair<string, int>(key, 0));
+    }
+
     internal void BeginExtraction(string extractFolder)
         => _activeExtractionPaths[NormalizeExtractionPath(extractFolder)] = 0;
 
@@ -34,6 +50,13 @@ internal sealed partial class OnlineDownloadService
 
     internal bool IsExtractionInProgress(string path)
         => !string.IsNullOrWhiteSpace(path) && _activeExtractionPaths.ContainsKey(NormalizeExtractionPath(path));
+
+    /// <summary>
+    /// Whether an unfinished download installs into <paramref name="folder"/>, or is being extracted to it or to a folder
+    /// inside it. The download keeps the folder's path, so renaming or deleting the folder meanwhile splits the Mod.
+    /// </summary>
+    internal bool HasDownloadInto(string? folder)
+        => RepositoryWorkspacePolicy.TouchesActiveDownload(folder, _activeExtractionPaths.Keys.Concat(_activeDownloadTargets.Keys));
 
     private static string NormalizeExtractionPath(string path)
         => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);

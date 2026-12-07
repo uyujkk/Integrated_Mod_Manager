@@ -233,4 +233,23 @@ public sealed class RepositoryWorkspacePolicyTests
     [InlineData(0, false, 0)]
     public void NextBusyDepth_ReferenceCountsAndClampsAtZero(int currentDepth, bool busy, int expected)
         => Assert.Equal(expected, RepositoryWorkspacePolicy.NextBusyDepth(currentDepth, busy));
+
+    // A folder that an unfinished download installs into or extracts to, or one that holds it, cannot be renamed, deleted
+    // or deployed; a sibling, a neighbour or a folder whose name only starts the same way can.
+    [Theory]
+    [InlineData(@"D:\Mods\Amber", true)]
+    [InlineData(@"d:\mods\amber\", true)]
+    [InlineData(@"D:\Mods\Amber\New Mod", true)]
+    [InlineData(@"D:\Mods", true)]
+    [InlineData(@"D:\Mods\Amber\Other Mod", false)]
+    [InlineData(@"D:\Mods\Amberlyn", false)]
+    [InlineData(@"D:\Mods\Lisa", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TouchesActiveDownload_IsTheDownloadFolderOrHoldsIt(string? folder, bool expected)
+        => Assert.Equal(expected, RepositoryWorkspacePolicy.TouchesActiveDownload(folder, [@"D:\Mods\Amber\New Mod", "  "]));
+
+    [Fact]
+    public void TouchesActiveDownload_IsFalseWithoutAnyDownload()
+        => Assert.False(RepositoryWorkspacePolicy.TouchesActiveDownload(@"D:\Mods\Amber", []));
 }

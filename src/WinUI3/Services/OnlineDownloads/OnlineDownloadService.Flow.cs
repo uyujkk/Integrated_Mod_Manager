@@ -174,8 +174,12 @@ internal sealed partial class OnlineDownloadService
         var session = new OnlineDownloadSession(context, selectedFolder);
         downloadTask.Session = session;
         string? activeExtractFolder = null;
+        string? activeTargetFolder = null;
         try
         {
+            // Until this task ends, its folder is not renamed: the extraction would create the old path again.
+            BeginDownloadInto(selectedFolder);
+            activeTargetFolder = selectedFolder;
             _services.Downloads.Persist(required: true);
             RefreshOnlineDetailActionState();
             using IDisposable execution = await _services.Downloads.Scheduler.AcquireAsync(downloadTask.Cancellation.Token);
@@ -291,6 +295,7 @@ internal sealed partial class OnlineDownloadService
         finally
         {
             EndExtraction(activeExtractFolder);
+            EndDownloadInto(activeTargetFolder);
             if (!_services.IsClosing && string.Equals(ForegroundDownloadTaskId, downloadTask.Id, StringComparison.Ordinal))
             {
                 ForegroundDownloadTaskId = null;
