@@ -33,6 +33,44 @@ public sealed class ConfigurationFileStoreTests : IDisposable
         Assert.False(Directory.Exists(Backups));
     }
 
+    // Another process reading the file (here: a handle that closes during the first wait) only delays the replace. A UI
+    // test reading the settings while the app saved them once failed the save with "access denied".
+    [Fact]
+    public void Write_RetriesWhileAnotherProcessHasTheFileOpen()
+    {
+        File.WriteAllText(Config, "old");
+        var reader = new FileStream(Config, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var waits = new List<TimeSpan>();
+        var store = new ConfigurationFileStore(Backups, 10, TimeSpan.FromMinutes(10), () => _now, wait =>
+        {
+            waits.Add(wait);
+            reader.Dispose();
+        });
+
+        store.Write(Config, "new");
+
+        Assert.Equal("new", File.ReadAllText(Config));
+        Assert.Single(waits);
+        Assert.Equal([Config], Directory.GetFiles(_root));
+    }
+
+    [Fact]
+    public void Write_FailsAfterTheRetriesWhenTheFileStaysOpen()
+    {
+        File.WriteAllText(Config, "old");
+        int waits = 0;
+        var store = new ConfigurationFileStore(Backups, 10, TimeSpan.FromMinutes(10), () => _now, _ => waits++);
+        using (new FileStream(Config, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Exception error = Assert.ThrowsAny<Exception>(() => store.Write(Config, "new"));
+            Assert.True(error is UnauthorizedAccessException or IOException, error.ToString());
+        }
+
+        Assert.Equal(5, waits);
+        Assert.Equal("old", File.ReadAllText(Config));
+        Assert.Equal([Config], Directory.GetFiles(_root));
+    }
+
     [Fact]
     public void Write_BacksUpTheOldFileAtMostOncePerInterval()
     {
