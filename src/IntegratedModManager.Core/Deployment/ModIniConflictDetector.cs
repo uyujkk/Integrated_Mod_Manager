@@ -77,6 +77,16 @@ public static class ModIniConflictDetector
             return ModIniProfile.Empty;
         }
 
+        (List<ModIniHashOverride> overrides, HashSet<string> conditionalKeys) =
+            ParseSections(text, sourceFile, includeAuthorResolved: false);
+        return new ModIniProfile(overrides, ModShortcutScanner.ParseText(text, sourceFile), conditionalKeys);
+    }
+
+    private static (List<ModIniHashOverride> Overrides, HashSet<string> ConditionalKeys) ParseSections(
+        string text,
+        string sourceFile,
+        bool includeAuthorResolved)
+    {
         string[] lines = text.Split(["\r\n", "\n"], StringSplitOptions.None);
         var overrides = new List<ModIniHashOverride>();
         var conditionalKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -132,7 +142,7 @@ public static class ModIniConflictDetector
             }
 
             string? sectionType = GetHashSectionType(section);
-            if (sectionType is not null && hash is not null && !resolvedByAuthor)
+            if (sectionType is not null && hash is not null && (includeAuthorResolved || !resolvedByAuthor))
             {
                 overrides.Add(new ModIniHashOverride(
                     sectionType,
@@ -145,7 +155,7 @@ public static class ModIniConflictDetector
             index = next;
         }
 
-        return new ModIniProfile(overrides, ModShortcutScanner.ParseText(text, sourceFile), conditionalKeys);
+        return (overrides, conditionalKeys);
     }
 
     /// <summary>
@@ -336,6 +346,95 @@ public static class ModIniConflictDetector
             .ThenByDescending(summary => summary.Count)
             .ThenBy(summary => summary.InstalledModName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
+
+    /// <summary>
+    /// Reads every active INI in <paramref name="modDirectory"/> and collects all hash overrides
+    /// (including author-resolved ones such as <c>match_priority</c>). Returns <see langword="false"/>
+    /// if the scan is incomplete (unreadable file, file limit or size cap hit) or finds no overrides,
+    /// so callers never treat an unverified Mod as provably disjoint.
+    /// </summary>
+    internal static bool TryScanCompleteHashOverrides(
+        string modDirectory,
+        out IReadOnlyList<ModIniHashOverride> overrides,
+        int maximumFiles = DefaultMaximumFiles)
+    {
+        overrides = [];
+        if (string.IsNullOrWhiteSpace(modDirectory) || !Directory.Exists(modDirectory) || maximumFiles <= 0)
+        {
+            return false;
+        }
+
+        var collected = new List<ModIniHashOverride>();
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = false,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            MatchCasing = MatchCasing.CaseInsensitive
+        };
+
+        int filesRead = 0;
+        try
+        {
+            foreach (string iniPath in Directory.EnumerateFiles(modDirectory, "*.ini", options)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                string relative = Path.GetRelativePath(modDirectory, iniPath);
+                if (IsDisabledPath(relative))
+                {
+                    continue;
+                }
+
+                if (filesRead++ >= maximumFiles)
+                {
+                    return false;
+                }
+
+                if (new FileInfo(iniPath).Length > MaximumIniBytes)
+                {
+                    return false;
+                }
+
+                using var stream = new FileStream(iniPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
+                (List<ModIniHashOverride> fileOverrides, _) = ParseSections(reader.ReadToEnd(), relative, includeAuthorResolved: true);
+                collected.AddRange(fileOverrides);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        if (collected.Count == 0)
+        {
+            return false;
+        }
+
+        overrides = collected;
+        return true;
+    }
+
+    internal static bool HasOverlappingHashOverride(
+        IReadOnlyList<ModIniHashOverride> left,
+        IReadOnlyList<ModIniHashOverride> right)
+    {
+        ILookup<string, ModIniHashOverride> leftByHash = left
+            .ToLookup(item => item.SectionType + "|" + item.Hash, StringComparer.OrdinalIgnoreCase);
+        foreach (ModIniHashOverride rightOverride in right)
+        {
+            string key = rightOverride.SectionType + "|" + rightOverride.Hash;
+            foreach (ModIniHashOverride leftOverride in leftByHash[key])
+            {
+                if (DrawCallsOverlap(leftOverride.MatchFirstIndex, rightOverride.MatchFirstIndex))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public static bool IsDisabledName(string name) =>

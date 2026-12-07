@@ -5,8 +5,11 @@ namespace IntegratedModManager.Core.Deployment;
 /// <summary>
 /// Finds installed Mods in the loader folder that ship a file at the same relative path as
 /// the Mod being installed. Previews, readmes and licenses at the Mod root are ignored;
-/// anything in a subfolder always counts. Broken links are skipped (cleanup is offered
-/// separately) and at most 100 conflicts are reported.
+/// anything in a subfolder always counts. Disabled folders and broken links are skipped
+/// (cleanup is offered separately). When both Mods are complete 3DMigoto INI Mods whose
+/// overridden hashes do not overlap, matching relative filenames (such as <c>merged.ini</c>
+/// or <c>help.ini</c> in separate Mod folders) are not reported as conflicts. At most 100
+/// conflicts are reported.
 /// </summary>
 public static class ModFileConflictDetector
 {
@@ -24,9 +27,14 @@ public static class ModFileConflictDetector
             .Where(IsConflictRelevantRelativePath)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var conflicts = new List<string>();
+        bool sourceOverridesScanned = false;
+        bool sourceHasCompleteOverrides = false;
+        IReadOnlyList<ModIniHashOverride> sourceOverrides = [];
         foreach (string installedModPath in Directory.GetDirectories(targetRoot))
         {
-            if (ignoredTargets.Contains(Path.GetFullPath(installedModPath)))
+            string installedModName = Path.GetFileName(installedModPath);
+            if (ModIniConflictDetector.IsDisabledName(installedModName)
+                || ignoredTargets.Contains(Path.GetFullPath(installedModPath)))
             {
                 continue;
             }
@@ -48,16 +56,42 @@ public static class ModFileConflictDetector
                         installedModPath);
             }
 
+            var matchedPaths = new List<string>();
             foreach (string file in SafeDirectoryTree.Inspect(inspectionRoot).Files)
             {
                 string relativePath = Path.GetRelativePath(inspectionRoot, file);
                 if (IsConflictRelevantRelativePath(relativePath) && sourceFiles.Contains(relativePath))
                 {
-                    conflicts.Add($"{Path.GetFileName(installedModPath)}  →  {relativePath}");
-                    if (conflicts.Count >= MaxConflicts)
-                    {
-                        return conflicts;
-                    }
+                    matchedPaths.Add(relativePath);
+                }
+            }
+
+            if (matchedPaths.Count == 0)
+            {
+                continue;
+            }
+
+            if (!sourceOverridesScanned)
+            {
+                sourceOverridesScanned = true;
+                sourceHasCompleteOverrides = ModIniConflictDetector.TryScanCompleteHashOverrides(sourcePath, out sourceOverrides);
+            }
+
+            if (sourceHasCompleteOverrides
+                && ModIniConflictDetector.TryScanCompleteHashOverrides(inspectionRoot, out IReadOnlyList<ModIniHashOverride> installedOverrides)
+                && !ModIniConflictDetector.HasOverlappingHashOverride(sourceOverrides, installedOverrides))
+            {
+                // Both Mods live in separate loader folders and override disjoint 3DMigoto hashes,
+                // so common filenames such as merged.ini or help.ini cannot override the same resource.
+                continue;
+            }
+
+            foreach (string relativePath in matchedPaths)
+            {
+                conflicts.Add($"{installedModName}  →  {relativePath}");
+                if (conflicts.Count >= MaxConflicts)
+                {
+                    return conflicts;
                 }
             }
         }
@@ -83,6 +117,7 @@ public static class ModFileConflictDetector
         }
 
         return !fileName.StartsWith("readme", StringComparison.OrdinalIgnoreCase)
+            && !fileName.StartsWith("read me", StringComparison.OrdinalIgnoreCase)
             && !fileName.StartsWith("license", StringComparison.OrdinalIgnoreCase)
             && !fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
     }
