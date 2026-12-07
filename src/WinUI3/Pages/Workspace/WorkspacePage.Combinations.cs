@@ -23,12 +23,17 @@ public sealed partial class WorkspacePage
     }
 
     private bool _isApplyingConfigurationProfileSelection;
+    private bool _combinationBusyApplied;
 
     // The page's half of a preset operation's busy state (the window locks its navigation and path boxes).
     private void OnCombinationBusyChanged(object? sender, EventArgs e)
     {
         bool busy = _services.Combinations.IsApplying;
-        SetBusyState(busy);
+        if (busy != _combinationBusyApplied)
+        {
+            _combinationBusyApplied = busy;
+            SetBusyState(busy);
+        }
         RefreshButton.IsEnabled = !busy;
         ImportZipButton.IsEnabled = !busy;
         RunLauncherButton.IsEnabled = !busy;

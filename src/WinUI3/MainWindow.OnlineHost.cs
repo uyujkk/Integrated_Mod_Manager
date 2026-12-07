@@ -21,6 +21,7 @@ public sealed partial class MainWindow : IOnlineHost
     }
 
     bool IOnlineHost.IsOnlinePageShown => _shell.CurrentSection == PrimarySection.Online;
+    bool IOnlineHost.IsRepositoryPageShown => _shell.CurrentSection == PrimarySection.Repository;
     FrameworkElement IOnlineHost.Root => RootGrid;
     Windows.Foundation.Rect IOnlineHost.Bounds => Bounds;
     string IOnlineHost.Density => _shell.InterfaceDensity.ToString();
@@ -38,7 +39,6 @@ public sealed partial class MainWindow : IOnlineHost
 
     Task IOnlineHost.RefreshListsAsync() => RefreshListsAsync();
     void IOnlineHost.SelectSecondLevelByPath(string? path) => _workspaceView?.SelectSecondLevelByPath(path);
-    void IOnlineHost.SetBusyState(bool busy) => _workspaceView?.SetBusyState(busy);
     bool IOnlineHost.IsFavoriteCharacter(string characterKey) => IsFavoriteCharacter(characterKey);
     void IOnlineHost.ToggleFavoriteCharacter(string characterKey) => ToggleFavoriteCharacter(characterKey);
 

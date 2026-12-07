@@ -199,4 +199,38 @@ public sealed class RepositoryWorkspacePolicyTests
         Assert.Equal(0, layout.DetailWidth);
         Assert.Equal(240, layout.CategoryWidth);
     }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void ShouldSelectDownloadedMod_DoesNotInterruptActiveRepositoryBrowsing(
+        bool repositoryPageShown, bool hasSelectedCharacter, bool expected)
+        => Assert.Equal(expected, RepositoryWorkspacePolicy.ShouldSelectDownloadedMod(repositoryPageShown, hasSelectedCharacter));
+
+    [Theory]
+    [InlineData(@"D:\Mods", @"D:\Mods", "", "", 320, true)]
+    [InlineData(@"D:\Mods ", @" d:\mods", " Amber ", "amber", 12.5, true)]
+    [InlineData(@"D:\Mods", @"D:\Mods", "", "amber", 320, false)]
+    [InlineData(@"D:\Mods", @"D:\Mods", "amber", "", 320, false)]
+    [InlineData(@"D:\Mods", @"D:\Mods", "", "", 0, false)]
+    [InlineData(@"D:\Mods", @"D:\Mods", "", "", -10, false)]
+    [InlineData(@"D:\Mods", @"D:\Mods", "", "", double.NaN, false)]
+    [InlineData(@"D:\Mods", @"D:\Other", "", "", 320, false)]
+    [InlineData("", @"D:\Mods", "", "", 320, false)]
+    [InlineData(@"D:\Mods", null, "", "", 320, false)]
+    public void ShouldRestoreCharacterScrollOffset_OnlyForPositiveOffsetInTheSameRepositoryAndSearch(
+        string? previousSourcePath, string? currentSourcePath, string? previousSearch, string? currentSearch, double savedOffset, bool expected)
+        => Assert.Equal(expected, RepositoryWorkspacePolicy.ShouldRestoreCharacterScrollOffset(
+            previousSourcePath, currentSourcePath, previousSearch, currentSearch, savedOffset));
+
+    [Theory]
+    [InlineData(0, true, 1)]
+    [InlineData(1, true, 2)]
+    [InlineData(2, false, 1)]
+    [InlineData(1, false, 0)]
+    [InlineData(0, false, 0)]
+    public void NextBusyDepth_ReferenceCountsAndClampsAtZero(int currentDepth, bool busy, int expected)
+        => Assert.Equal(expected, RepositoryWorkspacePolicy.NextBusyDepth(currentDepth, busy));
 }

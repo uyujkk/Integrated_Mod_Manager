@@ -51,7 +51,10 @@ public sealed class RepositoryScanService(
     private readonly IRepositoryScanFileSystem _files = fileSystem ?? new RepositoryScanFileSystem();
 
     public RepositoryScanResult Scan(
-        string repositoryId, string sourceRoot, CancellationToken cancellationToken = default)
+        string repositoryId,
+        string sourceRoot,
+        CancellationToken cancellationToken = default,
+        Func<string, bool>? shouldSkipFolder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryId);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceRoot);
@@ -86,6 +89,10 @@ public sealed class RepositoryScanService(
         foreach (string category in categories)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (shouldSkipFolder?.Invoke(category) == true)
+            {
+                continue;
+            }
             List<RepositoryModIndexEntry> mods = [];
             try
             {
@@ -94,6 +101,10 @@ public sealed class RepositoryScanService(
                 foreach (string path in paths)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (shouldSkipFolder?.Invoke(path) == true)
+                    {
+                        continue;
+                    }
                     try
                     {
                         string stamp = _files.GetLastWriteTimeUtc(path).Ticks.ToString(CultureInfo.InvariantCulture);

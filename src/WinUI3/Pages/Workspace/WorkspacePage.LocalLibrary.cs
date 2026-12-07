@@ -151,6 +151,8 @@ public sealed partial class WorkspacePage
 
     private void OnFirstLevelSearchTextChanged(object sender, TextChangedEventArgs e)
     {
+        ++_firstLevelScrollRestoreRevision;
+        _pendingRefreshScrollSnapshot = null;
         ApplyFirstLevelFilter();
     }
 
@@ -631,6 +633,11 @@ public sealed partial class WorkspacePage
     internal async Task RefreshListsAsync()
     {
         using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.Refresh, _services.Workspace.Characters.All.Sum(first => first.Children.Count));
+        string scanSourceDir = Paths.Source.Trim();
+        _pendingRefreshScrollSnapshot ??= (
+            _loadedFirstLevelSourceDir,
+            FirstLevelSearchTextBox.Text,
+            FindDescendantScrollViewer(FirstLevelListView)?.VerticalOffset ?? 0);
         string? previousMod = _services.Workspace.CurrentModPath;
         string? previousCategory = (_services.Workspace.Characters.Selected)?.Path;
         WorkspaceScanResult? result = await _services.Workspace.ScanAsync(
@@ -651,10 +658,17 @@ public sealed partial class WorkspacePage
             loaded: () =>
             {
                 HideWorkspaceScanError();
+                _loadedFirstLevelSourceDir = scanSourceDir;
                 timing?.SetCounts(_services.Workspace.Characters.All.Sum(first => first.Children.Count));
                 ApplyFirstLevelFilter();
             });
-        if (result is null) return;
+        if (result is null)
+        {
+            if (!_services.Workspace.IsScanning) _pendingRefreshScrollSnapshot = null;
+            return;
+        }
+        var scrollSnapshot = _pendingRefreshScrollSnapshot;
+        _pendingRefreshScrollSnapshot = null;
         if (result.Failed)
         {
             ShowWorkspaceScanError(T("LocalLibrary.RepositoryScanFailedTheExistingIndex"));
@@ -669,12 +683,21 @@ public sealed partial class WorkspacePage
             if (!string.IsNullOrEmpty(previousMod)) SelectSecondLevelByPath(previousMod);
             if (_services.Workspace.Characters.Selected is null) FirstLevelListView.SelectedIndex = 0;
         }
+
+        if (scrollSnapshot is { } snapshot
+            && RepositoryWorkspacePolicy.ShouldRestoreCharacterScrollOffset(
+                snapshot.SourceDir, Paths.Source, snapshot.Search, FirstLevelSearchTextBox.Text, snapshot.Offset))
+        {
+            QueueRestoreFirstLevelScrollOffset(snapshot.Offset);
+        }
     }
 
     // A page made after the scan (stage J finish, step 7b) draws what it found: the counts, the characters and the first
     // one selected, as the scan's end did. The status line keeps the scan's result, as it did then.
     internal void ShowLoadedLists()
     {
+        _loadedFirstLevelSourceDir = Paths.Source.Trim();
+        _pendingRefreshScrollSnapshot = null;
         FirstCountTextBlock.Text = _services.Workspace.Characters.All.Count.ToString();
         SecondCountTextBlock.Text = _services.Workspace.Characters.All.Sum(first => first.Children.Count).ToString();
         UpdateWorkspaceProgress();
@@ -930,18 +953,15 @@ public sealed partial class WorkspacePage
 
     private async Task ImportArchiveToSecondLevelFolderAsync(string archivePath, FirstLevelFolderItem item)
     {
+        string? importedPath = null;
         SetBusyState(true);
         try
         {
-            string importedPath = await Task.Run(() => _services.Install.ImportArchiveContents(archivePath, item.Path));
+            importedPath = await Task.Run(() => _services.Install.ImportArchiveContents(archivePath, item.Path));
 
             string importedName = Path.GetFileName(importedPath);
             _services.Workspace.Status = T("LocalLibrary.InstalledAs", Path.GetFileName(archivePath), item.Name, importedName, importedPath);
             ShowAppNotification(T("LocalLibrary.ArchiveInstalled", item.Name, importedName));
-            await RefreshListsAsync();
-            SelectFirstLevelByPath(item.Path);
-            SelectSecondLevelByPath(importedPath);
-            await _services.ShortcutBindings.TryImportFromModFilesAsync(importedPath);
         }
         catch (Exception ex)
         {
@@ -953,10 +973,19 @@ public sealed partial class WorkspacePage
         {
             SetBusyState(false);
         }
+
+        if (importedPath is not null)
+        {
+            await RefreshListsAsync();
+            SelectFirstLevelByPath(item.Path);
+            SelectSecondLevelByPath(importedPath);
+            await _services.ShortcutBindings.TryImportFromModFilesAsync(importedPath);
+        }
     }
 
     private async Task ImportPreviewImageAsync(string imagePath, SecondLevelFolderItem item)
     {
+        bool previewUpdated = false;
         SetBusyState(true);
         try
         {
@@ -984,8 +1013,7 @@ public sealed partial class WorkspacePage
 
             _services.Workspace.Status = item.Name + T("LocalLibrary.SPreviewImageWasUpdated");
             ShowAppNotification(T("LocalLibrary.PreviewUpdated", item.Name));
-            await RefreshListsAsync();
-            SelectSecondLevelByPath(item.Path);
+            previewUpdated = true;
         }
         catch (Exception ex)
         {
@@ -996,6 +1024,12 @@ public sealed partial class WorkspacePage
         finally
         {
             SetBusyState(false);
+        }
+
+        if (previewUpdated)
+        {
+            await RefreshListsAsync();
+            SelectSecondLevelByPath(item.Path);
         }
     }
 
@@ -1071,6 +1105,10 @@ public sealed partial class WorkspacePage
     }
 
     private bool _workspaceBusy;
+    private int _workspaceBusyDepth;
+    private int _firstLevelScrollRestoreRevision;
+    private string _loadedFirstLevelSourceDir = string.Empty;
+    private (string SourceDir, string Search, double Offset)? _pendingRefreshScrollSnapshot;
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _workspaceProgressDelay;
 
@@ -1123,14 +1161,17 @@ public sealed partial class WorkspacePage
 
     internal void SetBusyState(bool busy)
     {
-        _workspaceBusy = busy;
+        _workspaceBusyDepth = RepositoryWorkspacePolicy.NextBusyDepth(_workspaceBusyDepth, busy);
+        bool isBusy = _workspaceBusyDepth > 0;
+        _workspaceBusy = isBusy;
         UpdateWorkspaceProgress();
-        SettingsView.IsBusy = busy;
-        Paths.IsLinkDeploymentEditable = !busy;
-        FirstLevelListView.IsEnabled = !busy;
-        SecondLevelListView.IsEnabled = !busy;
-        OpenModLinkButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ModLinkTextBox.Text);
-        SetRepositoryWorkspaceBusyV4(busy);
+        SettingsView.IsBusy = isBusy;
+        Paths.IsLinkDeploymentEditable = !isBusy;
+        FirstLevelListView.IsEnabled = !isBusy;
+        SecondLevelListView.IsEnabled = !isBusy;
+        ToggleCopyButton.IsEnabled = !isBusy;
+        OpenModLinkButton.IsEnabled = !isBusy && !string.IsNullOrWhiteSpace(ModLinkTextBox.Text);
+        SetRepositoryWorkspaceBusyV4(isBusy);
     }
 
     internal void SelectSecondLevelByPath(string? path)
@@ -1145,7 +1186,13 @@ public sealed partial class WorkspacePage
             FirstLevelFolderItem first = _services.Workspace.Characters.Visible[firstIndex];
             if (first.Children.Any(child => string.Equals(child.Path, path, StringComparison.CurrentCultureIgnoreCase)))
             {
-                FirstLevelListView.SelectedIndex = firstIndex;
+                if (FirstLevelListView.SelectedIndex != firstIndex)
+                {
+                    ++_firstLevelScrollRestoreRevision;
+                    FirstLevelListView.SelectedIndex = firstIndex;
+                    FirstLevelListView.ScrollIntoView(first);
+                }
+
                 for (int secondIndex = 0; secondIndex < _services.Workspace.SecondLevelItems.Count; secondIndex++)
                 {
                     if (string.Equals(_services.Workspace.SecondLevelItems[secondIndex].Path, path, StringComparison.CurrentCultureIgnoreCase))
@@ -1159,6 +1206,57 @@ public sealed partial class WorkspacePage
                 }
             }
         }
+    }
+
+    private static ScrollViewer? FindDescendantScrollViewer(DependencyObject parent)
+    {
+        if (parent is ScrollViewer viewer)
+        {
+            return viewer;
+        }
+
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            if (FindDescendantScrollViewer(VisualTreeHelper.GetChild(parent, i)) is { } result)
+            {
+                return result;
+            }
+        }
+
+        return null;
+    }
+
+    private void QueueRestoreFirstLevelScrollOffset(double offset)
+    {
+        int revision = ++_firstLevelScrollRestoreRevision;
+        int attempts = 0;
+        EventHandler<object>? handler = null;
+        void Restore()
+        {
+            if (_services.IsClosing || revision != _firstLevelScrollRestoreRevision)
+            {
+                FirstLevelListView.LayoutUpdated -= handler;
+                return;
+            }
+
+            if (FindDescendantScrollViewer(FirstLevelListView) is not { } viewer
+                || (viewer.ScrollableHeight <= 0 && _services.Workspace.Characters.Visible.Count > 1))
+            {
+                if (++attempts > 12)
+                {
+                    FirstLevelListView.LayoutUpdated -= handler;
+                }
+
+                return;
+            }
+
+            viewer.ChangeView(null, Math.Clamp(offset, 0, viewer.ScrollableHeight), null, disableAnimation: true);
+            FirstLevelListView.LayoutUpdated -= handler;
+        }
+
+        handler = (_, _) => Restore();
+        FirstLevelListView.LayoutUpdated += handler;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Restore);
     }
 
     private static List<string> GetFiles(string directory)

@@ -3,6 +3,7 @@ using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Infrastructure;
 using IntegratedModManager.Core.Online;
+using IntegratedModManager.Core.Repository;
 using Microsoft.UI.Xaml.Controls;
 using System.Text;
 using Windows.Graphics.Imaging;
@@ -172,15 +173,13 @@ internal sealed partial class OnlineDownloadService
         action.MarkTaskStarted();
         var session = new OnlineDownloadSession(context, selectedFolder);
         downloadTask.Session = session;
-        bool installBusy = false;
+        string? activeExtractFolder = null;
         try
         {
             _services.Downloads.Persist(required: true);
             RefreshOnlineDetailActionState();
             using IDisposable execution = await _services.Downloads.Scheduler.AcquireAsync(downloadTask.Cancellation.Token);
             ForegroundDownloadTaskId = downloadTask.Id;
-            SetOnlineInstallBusy(true);
-            installBusy = true;
             // The picker is finished; a different visible Mod can now start its own task.
             RefreshOnlineDetailActionState();
             _services.Downloads.UpdateTask(downloadTask, DownloadTaskState.Preparing, 0, M("OnlineDownload.ReadingInformation"), forceRefresh: true);
@@ -206,6 +205,8 @@ internal sealed partial class OnlineDownloadService
             // Do not acquire or later delete a pre-existing extraction folder.
             if (File.Exists(extractFolder) || Directory.Exists(extractFolder))
                 throw new IOException(T("OnlineDownloadFlow.TheExtractionDestinationAlreadyExistsRetry"));
+            BeginExtraction(extractFolder);
+            activeExtractFolder = extractFolder;
             Directory.CreateDirectory(extractFolder);
             session.RegisterExtraction(extractFolder);
 
@@ -224,6 +225,8 @@ internal sealed partial class OnlineDownloadService
                 token => PrepareOnlineInstallMetadataAsync(extractFolder, effectiveMod, details, token),
                 metadata => CommitOnlineInstallMetadata(extractFolder, metadata),
                 downloadTask.Cancellation.Token);
+            EndExtraction(activeExtractFolder);
+            activeExtractFolder = null;
             _services.Downloads.UpdateTask(downloadTask, DownloadTaskState.Completed, 100,
                 M(prepared.PersistenceWarning is null ? "OnlineDownload.CompletedAt" : "OnlineDownload.InstalledConfigNotSaved", extractFolder),
                 forceRefresh: true);
@@ -238,10 +241,14 @@ internal sealed partial class OnlineDownloadService
                     && !string.IsNullOrWhiteSpace(context.RepositoryPath)
                     && IsPathInsideDirectory(extractFolder, context.RepositoryPath))
                 {
+                    bool hadSelectedCharacter = _services.Workspace.Characters.Selected is not null;
                     await _host.RefreshListsAsync();
                     repository = _services.Repositories.Selected;
                     if (repository?.Id == context.RepositoryId
-                        && string.Equals(repository.SourcePath, context.RepositoryPath, StringComparison.OrdinalIgnoreCase))
+                        && string.Equals(repository.SourcePath, context.RepositoryPath, StringComparison.OrdinalIgnoreCase)
+                        && RepositoryWorkspacePolicy.ShouldSelectDownloadedMod(
+                            _host.IsRepositoryPageShown,
+                            hadSelectedCharacter))
                         _host.SelectSecondLevelByPath(extractFolder);
                 }
                 SetOnlineStatus(M("OnlineDownload.ExtractedTo", extractFolder));
@@ -283,6 +290,7 @@ internal sealed partial class OnlineDownloadService
         }
         finally
         {
+            EndExtraction(activeExtractFolder);
             if (!_services.IsClosing && string.Equals(ForegroundDownloadTaskId, downloadTask.Id, StringComparison.Ordinal))
             {
                 ForegroundDownloadTaskId = null;
@@ -293,7 +301,6 @@ internal sealed partial class OnlineDownloadService
                 ForegroundDownloadTaskId = null;
                 SetOnlineDownloadProgress(false, 0, string.Empty);
             }
-            if (installBusy && !_services.IsClosing) SetOnlineInstallBusy(false);
             try { if (!_services.IsClosing) RefreshOnlinePaneV2(); }
             catch (Exception refreshException) { _host.LogApplicationIssue("Refresh online task UI", refreshException); }
         }

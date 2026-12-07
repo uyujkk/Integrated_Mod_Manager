@@ -165,12 +165,12 @@ public sealed partial class MainWindow
                 return;
             }
 
+            bool rolledBack = false;
             _workspaceView?.SetBusyState(true);
             try
             {
                 await _services.Install.RollbackInstallTransactionAsync(_services.Install.LastTransactionPath, clearLastTransaction: true);
-                await RefreshListsAsync();
-                ShowAppNotification(T("InstallTransactions.Restored"));
+                rolledBack = true;
             }
             catch (Exception ex)
             {
@@ -180,6 +180,12 @@ public sealed partial class MainWindow
             {
                 _workspaceView?.SetBusyState(false);
                 RefreshConfigurationProfiles();
+            }
+
+            if (rolledBack)
+            {
+                await RefreshListsAsync();
+                ShowAppNotification(T("InstallTransactions.Restored"));
             }
         }
         catch (Exception ex)
