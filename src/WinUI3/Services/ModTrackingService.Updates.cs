@@ -202,9 +202,27 @@ internal sealed partial class ModTrackingService
             _refreshUpdatesPane();
 
             _services.Tracking.Results.Clear();
-            foreach (TrackedModOrigin origin in _services.Tracking.Origins.Values.OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase).ToArray())
+            TrackedModOrigin[] origins = _services.Tracking.Origins.Values
+                .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+            int[] itemIds = origins.Select(origin => origin.ItemId).Where(id => id > 0).Distinct().ToArray();
+            bool rateLimited = false;
+            Dictionary<int, GameBananaModUpdateSnapshot> snapshots = await _services.OnlineDownloads.FetchGameBananaModUpdatesBatchAsync(
+                itemIds,
+                onBatchFailed: (_, ex) =>
+                {
+                    if (ex is OnlineRateLimitException)
+                    {
+                        rateLimited = true;
+                    }
+
+                    _log("Check tracked Mod update batch", ex);
+                });
+
+            foreach (TrackedModOrigin origin in origins)
             {
-                TrackedModUpdateResult result = await FetchTrackedModUpdateResultAsync(origin);
+                snapshots.TryGetValue(origin.ItemId, out GameBananaModUpdateSnapshot? latest);
+                TrackedModUpdateResult result = BuildTrackedModUpdateResult(origin, latest);
                 _services.Tracking.Results.Add(result);
 
                 if (!string.IsNullOrWhiteSpace(result.PreviewUrl))
@@ -224,7 +242,12 @@ internal sealed partial class ModTrackingService
                 }
             }
 
-            LastCheckUtc = DateTimeOffset.UtcNow;
+            // Do not advance LastCheckUtc when rate limiting skipped later batches, so unchecked mods remain eligible on the next auto-check.
+            if (!rateLimited)
+            {
+                LastCheckUtc = DateTimeOffset.UtcNow;
+            }
+
             _services.Updates.HasChecked = true;
             _saveConfig();
             SaveShellConfig();
@@ -273,19 +296,9 @@ internal sealed partial class ModTrackingService
         }
     }
 
-    private async Task<TrackedModUpdateResult> FetchTrackedModUpdateResultAsync(TrackedModOrigin origin)
+    private static TrackedModUpdateResult BuildTrackedModUpdateResult(TrackedModOrigin origin, GameBananaModUpdateSnapshot? latest)
     {
-        OnlineModCard? latest = null;
-        try
-        {
-            latest = await _services.OnlineDownloads.FetchGameBananaModCardAsyncV2(origin.ItemId);
-        }
-        catch (Exception ex)
-        {
-            _log("Check tracked Mod update", ex);
-        }
-
-        if (latest is null)
+        if (latest is null || !latest.UpdatedAt.HasValue)
             return new TrackedModUpdateResult
             {
                 Path = origin.Path, ItemId = origin.ItemId, Title = origin.Title,
@@ -294,7 +307,7 @@ internal sealed partial class ModTrackingService
                 Status = M("Updates.CheckFailedLatestUnavailable")
             };
 
-        DateTimeOffset? latestUpdatedAt = latest?.UpdatedAt;
+        DateTimeOffset? latestUpdatedAt = latest.UpdatedAt;
         DateTimeOffset? recordedUpdatedAt = origin.LastKnownUpdatedAt;
         bool hasUpdate = TrackedModUpdatePolicy.HasUpdate(recordedUpdatedAt, latestUpdatedAt);
 
@@ -307,9 +320,9 @@ internal sealed partial class ModTrackingService
         {
             Path = origin.Path,
             ItemId = origin.ItemId,
-            Title = string.IsNullOrWhiteSpace(latest?.Title) ? origin.Title : latest.Title,
-            ProfileUrl = string.IsNullOrWhiteSpace(latest?.ProfileUrl) ? origin.ProfileUrl : latest.ProfileUrl,
-            PreviewUrl = string.IsNullOrWhiteSpace(latest?.PreviewUrl) ? origin.PreviewUrl : latest.PreviewUrl,
+            Title = string.IsNullOrWhiteSpace(latest.Title) ? origin.Title : latest.Title,
+            ProfileUrl = string.IsNullOrWhiteSpace(latest.ProfileUrl) ? origin.ProfileUrl : latest.ProfileUrl,
+            PreviewUrl = string.IsNullOrWhiteSpace(latest.PreviewUrl) ? origin.PreviewUrl : latest.PreviewUrl,
             LastKnownUpdatedAt = recordedUpdatedAt ?? origin.LastKnownUpdatedAt,
             LatestUpdatedAt = latestUpdatedAt ?? recordedUpdatedAt ?? origin.LastKnownUpdatedAt,
             HasUpdate = hasUpdate,
