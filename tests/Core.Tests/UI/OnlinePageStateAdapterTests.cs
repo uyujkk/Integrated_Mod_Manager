@@ -43,6 +43,29 @@ public sealed class OnlinePageStateAdapterTests
     }
 
     [Fact]
+    public async Task PreliminaryPublish_ShowsRawBeforeSlowProjectionFinishes()
+    {
+        var f = new DetailFixture();
+        var projection = Pending<string>();
+        var preliminary = new List<string>();
+        Task work = f.Adapter.RunLatestAsync(
+            () => Task.CompletedTask,
+            _ => Task.FromResult("raw"),
+            (_, _) => projection.Task,
+            (raw, display) => f.Published.Add(raw + ":" + display),
+            ex => { f.Errors.Add(ex); return Task.CompletedTask; },
+            () => f.Current,
+            f.Loading.Add,
+            publishPreliminary: preliminary.Add);
+
+        Assert.Equal(["raw"], preliminary);
+        Assert.Empty(f.Published);
+        projection.SetResult("translated");
+        await work;
+        Assert.Equal(["raw:translated"], f.Published);
+    }
+
+    [Fact]
     public async Task SameItemReopened_OldLoadCannotPublishOrFinishNewLoading()
     {
         var f = new DetailFixture();

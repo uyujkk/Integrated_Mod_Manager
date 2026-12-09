@@ -930,6 +930,8 @@
   "OnlineDetails.SelectFile": "Выбрать файл ({0})",
   "OnlineDetails.ShortcutNotesDetected": "Найдено заметок о горячих клавишах: {0}",
   "OnlineDetails.TheContentBelowWasTranslatedAutomatically": "Текст ниже переведён автоматически и может быть неточным.",
+  "OnlineDetails.PartialAutomaticTranslationNote": "Часть текста ниже переведена автоматически; остальной текст показан в оригинале, так как сервис перевода временно недоступен.",
+  "OnlineDetails.TranslatingContent": "Автоматический перевод текста…",
   "OnlineDetails.TheDownloadStatusWillMentionPossible": "В статусе загрузки будут указаны возможные дополнительные условия доступа к этому моду: {0}",
   "OnlineDetails.TheNewestAvailableArchiveIsDownloaded": "По умолчанию скачивается новейший доступный архив; другой файл можно выбрать вручную.",
   "OnlineDetails.TheNewestAvailableArchiveIsDownloaded2": "По умолчанию скачивается новейший доступный архив; также можно выбрать файл вручную.",

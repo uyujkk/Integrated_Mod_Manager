@@ -930,6 +930,8 @@
   "OnlineDetails.SelectFile": "Select File ({0})",
   "OnlineDetails.ShortcutNotesDetected": "{0} shortcut notes detected",
   "OnlineDetails.TheContentBelowWasTranslatedAutomatically": "The content below was translated automatically and may be imperfect.",
+  "OnlineDetails.PartialAutomaticTranslationNote": "Some content below was translated automatically; the remaining text is shown in the original language because the translation service is temporarily unavailable.",
+  "OnlineDetails.TranslatingContent": "Translating content automatically…",
   "OnlineDetails.TheDownloadStatusWillMentionPossible": "The download status will mention possible extra access requirements for this mod: {0}",
   "OnlineDetails.TheNewestAvailableArchiveIsDownloaded": "The newest available archive is downloaded by default; another file can be selected manually.",
   "OnlineDetails.TheNewestAvailableArchiveIsDownloaded2": "The newest available archive is downloaded by default; manual file selection is also available.",

@@ -26,7 +26,7 @@ public sealed partial class OnlinePage
         RefreshOnlineCardStates();
         if (_activeOnlineDetailMod is not OnlineModCard mod) return;
         UpdateOnlineDetailDownloadControls(mod);
-        if (_onlineDetailState.IsLoading)
+        if (_onlineDetailState.IsLoading && !_onlineDetailHasMetadata)
         {
             DownloadOnlineDetailButton.IsEnabled = false;
             SelectOnlineDetailDownloadButton.IsEnabled = false;
@@ -35,6 +35,7 @@ public sealed partial class OnlinePage
 
     internal void InvalidateOnlineDetailRequest()
     {
+        _onlineDetailHasMetadata = false;
         _onlineDetailState.Invalidate();
         _onlineHeroImageRequestVersion++;
         CancelAndDispose(ref _onlineDetailImagesCancellation);

@@ -297,45 +297,51 @@ internal sealed partial class OnlineDownloadService
         };
     }
 
-    internal async Task<List<ShortcutBinding>> BuildLocalizedShortcutBindingsAsync(List<ShortcutBinding> bindings)
+    private readonly OnlineTranslationCache _translationCache = new();
+
+    internal async Task<List<ShortcutBinding>> BuildLocalizedShortcutBindingsAsync(
+        List<ShortcutBinding> bindings,
+        CancellationToken cancellationToken = default)
     {
         if (bindings.Count == 0)
         {
             return [];
         }
 
+        List<ShortcutBinding> bounded = bindings.Take(ShortcutBindingService.ScanSafetyLimit).ToList();
         if (!IsChineseUi)
         {
-            return bindings
-                .Take(ShortcutBindingService.ScanSafetyLimit)
+            return bounded
                 .Select(binding => new ShortcutBinding(binding.Shortcut, binding.Action))
                 .ToList();
         }
 
-        var localized = new List<ShortcutBinding>();
-        foreach (ShortcutBinding binding in bindings.Take(ShortcutBindingService.ScanSafetyLimit))
+        string[] actions = bounded.Select(binding => binding.Action ?? string.Empty).ToArray();
+        try
         {
-            string action = binding.Action;
-            if (!string.IsNullOrWhiteSpace(action))
+            IReadOnlyList<string> translated = await TranslateTextBatchForDisplayAsync(actions, "zh-CN", cancellationToken);
+            var localized = new List<ShortcutBinding>(bounded.Count);
+            for (int index = 0; index < bounded.Count; index++)
             {
-                try
-                {
-                    string translatedAction = await TranslateTextForDisplayAsync(action, "zh-CN");
-                    if (!string.IsNullOrWhiteSpace(translatedAction))
-                    {
-                        action = translatedAction;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _host.LogApplicationIssue("Translate shortcut action", ex);
-                }
+                string sourceAction = bounded[index].Action ?? string.Empty;
+                string action = index < translated.Count && !string.IsNullOrWhiteSpace(translated[index])
+                    ? translated[index]
+                    : sourceAction;
+                localized.Add(new ShortcutBinding(bounded[index].Shortcut, action));
             }
-
-            localized.Add(new ShortcutBinding(binding.Shortcut, action));
+            return localized;
         }
-
-        return localized;
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _host.LogApplicationIssue("Translate shortcut action", ex);
+            return bounded
+                .Select(binding => new ShortcutBinding(binding.Shortcut, binding.Action))
+                .ToList();
+        }
     }
 
     internal static string ExtractAccessRequirementSummary(string text)
@@ -485,8 +491,109 @@ internal sealed partial class OnlineDownloadService
         return false;
     }
 
-    internal Task<string> TranslateTextForDisplayAsync(string text, string targetLanguage)
-        => TextTranslationClient.TranslateLongTextAsync(_host.Http, text, targetLanguage);
+    internal async Task<TranslationOutcome> TranslateTextWithStatusForDisplayAsync(
+        string text,
+        string targetLanguage,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return new TranslationOutcome(string.Empty, false);
+        }
+
+        if (_translationCache.TryGet(targetLanguage, text, out string cached))
+        {
+            return new TranslationOutcome(cached, true);
+        }
+
+        TranslationOutcome outcome = await TextTranslationClient.TranslateLongTextWithStatusAsync(_host.Http, text, targetLanguage, cancellationToken);
+        if (outcome.IsTranslated && !string.IsNullOrWhiteSpace(outcome.Text))
+        {
+            _translationCache.Set(targetLanguage, text, outcome.Text);
+        }
+
+        return outcome;
+    }
+
+    internal async Task<string> TranslateTextForDisplayAsync(
+        string text,
+        string targetLanguage,
+        CancellationToken cancellationToken = default)
+        => (await TranslateTextWithStatusForDisplayAsync(text, targetLanguage, cancellationToken)).Text;
+
+    internal async Task<IReadOnlyList<TranslationOutcome>> TranslateTextBatchWithStatusForDisplayAsync(
+        IReadOnlyList<string> texts,
+        string targetLanguage,
+        CancellationToken cancellationToken = default)
+    {
+        if (texts.Count == 0)
+        {
+            return [];
+        }
+
+        TranslationOutcome[] results = texts.Select(text => new TranslationOutcome(text ?? string.Empty, false)).ToArray();
+        var missingIndices = new List<int>();
+        var missingTexts = new List<string>();
+        for (int index = 0; index < texts.Count; index++)
+        {
+            string source = texts[index];
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                continue;
+            }
+
+            if (_translationCache.TryGet(targetLanguage, source, out string cached))
+            {
+                results[index] = new TranslationOutcome(cached, true);
+            }
+            else
+            {
+                missingIndices.Add(index);
+                missingTexts.Add(source);
+            }
+        }
+
+        if (missingTexts.Count == 0)
+        {
+            return results;
+        }
+
+        IReadOnlyList<TranslationOutcome> translated = _services.Online.Preferences.BatchTranslationRequests
+            ? await TextTranslationClient.TranslateBatchWithStatusAsync(
+                _host.Http,
+                missingTexts,
+                targetLanguage,
+                cancellationToken)
+            : await TextTranslationClient.TranslateItemsIndividuallyWithStatusAsync(
+                _host.Http,
+                missingTexts,
+                targetLanguage,
+                cancellationToken);
+        for (int index = 0; index < missingIndices.Count && index < translated.Count; index++)
+        {
+            TranslationOutcome outcome = translated[index];
+            if (string.IsNullOrWhiteSpace(outcome.Text))
+            {
+                continue;
+            }
+
+            results[missingIndices[index]] = outcome;
+            if (outcome.IsTranslated)
+            {
+                _translationCache.Set(targetLanguage, missingTexts[index], outcome.Text);
+            }
+        }
+
+        return results;
+    }
+
+    internal async Task<IReadOnlyList<string>> TranslateTextBatchForDisplayAsync(
+        IReadOnlyList<string> texts,
+        string targetLanguage,
+        CancellationToken cancellationToken = default)
+        => (await TranslateTextBatchWithStatusForDisplayAsync(texts, targetLanguage, cancellationToken))
+            .Select(outcome => outcome.Text)
+            .ToArray();
 
     internal async Task<OnlineModCard?> FetchGameBananaModCardAsyncV2(
         int itemId, bool useEndfieldMetadata = false, CancellationToken cancellationToken = default)

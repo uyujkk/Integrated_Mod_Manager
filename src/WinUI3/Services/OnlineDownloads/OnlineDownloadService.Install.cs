@@ -26,7 +26,7 @@ internal sealed partial class OnlineDownloadService
         List<ShortcutBinding> bindings = [];
         // Page-provided shortcuts retain priority. All work is staged: nothing is saved here.
         if (details.ShortcutBindings.Count > 0)
-            bindings = await BuildLocalizedShortcutBindingsAsync(details.ShortcutBindings).WaitAsync(cancellationToken);
+            bindings = await BuildLocalizedShortcutBindingsAsync(details.ShortcutBindings, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (bindings.Count == 0)
         {
