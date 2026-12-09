@@ -30,6 +30,7 @@ internal interface IOnlineHost
 
     // Saving the settings (beta-shell.json) and config.ini.
     void SaveShellConfig(bool throwOnError = false);
+    void SaveShellConfigDeferred();
     bool SaveConfig();
 
     // The repository and the Mod workspace: the selected repository, refreshing and selecting after an install.

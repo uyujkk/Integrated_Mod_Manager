@@ -20,6 +20,7 @@ public sealed class ConfigurationFileStore
     private readonly TimeSpan _backupInterval;
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<TimeSpan> _wait;
+    private readonly object _sync = new();
     private readonly Dictionary<string, DateTimeOffset> _lastBackupUtc = new(StringComparer.OrdinalIgnoreCase);
 
     // Another process that has the file open for a moment (a virus scanner, the search indexer, a sync client, or a UI
@@ -55,49 +56,55 @@ public sealed class ConfigurationFileStore
     public ConfigurationReadResult Read(string filePath, Func<string, bool> validator)
     {
         ArgumentNullException.ThrowIfNull(validator);
-        try
+        lock (_sync)
         {
-            string text = File.ReadAllText(filePath, Encoding.UTF8);
-            if (!validator(text))
+            try
             {
-                throw new InvalidDataException($"Invalid configuration file: {Path.GetFileName(filePath)}");
-            }
+                string text = File.ReadAllText(filePath, Encoding.UTF8);
+                if (!validator(text))
+                {
+                    throw new InvalidDataException($"Invalid configuration file: {Path.GetFileName(filePath)}");
+                }
 
-            return new ConfigurationReadResult(text, false);
-        }
-        catch when (TryRestoreLatestBackup(filePath, validator, out string restoredText))
-        {
-            return new ConfigurationReadResult(restoredText, true);
+                return new ConfigurationReadResult(text, false);
+            }
+            catch when (TryRestoreLatestBackup(filePath, validator, out string restoredText))
+            {
+                return new ConfigurationReadResult(restoredText, true);
+            }
         }
     }
 
     public void Write(string filePath, string content)
     {
-        string directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? AppContext.BaseDirectory;
-        Directory.CreateDirectory(directory);
+        lock (_sync)
+        {
+            string directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? AppContext.BaseDirectory;
+            Directory.CreateDirectory(directory);
 
-        DateTimeOffset now = _clock();
-        if (File.Exists(filePath)
-            && (!_lastBackupUtc.TryGetValue(filePath, out DateTimeOffset lastBackup) || now - lastBackup >= _backupInterval))
-        {
-            Directory.CreateDirectory(_backupDirectory);
-            string backupName = $"{Path.GetFileName(filePath)}.{now:yyyyMMdd-HHmmssfff}.bak";
-            File.Copy(filePath, Path.Combine(_backupDirectory, backupName), overwrite: false);
-            _lastBackupUtc[filePath] = now;
-            PruneBackups(filePath);
-        }
-
-        string temporaryPath = filePath + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
-        {
-            File.WriteAllText(temporaryPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            ReplaceFile(temporaryPath, filePath);
-        }
-        finally
-        {
-            if (File.Exists(temporaryPath))
+            DateTimeOffset now = _clock();
+            if (File.Exists(filePath)
+                && (!_lastBackupUtc.TryGetValue(filePath, out DateTimeOffset lastBackup) || now - lastBackup >= _backupInterval))
             {
-                File.Delete(temporaryPath);
+                Directory.CreateDirectory(_backupDirectory);
+                string backupName = $"{Path.GetFileName(filePath)}.{now:yyyyMMdd-HHmmssfff}.bak";
+                File.Copy(filePath, Path.Combine(_backupDirectory, backupName), overwrite: false);
+                _lastBackupUtc[filePath] = now;
+                PruneBackups(filePath);
+            }
+
+            string temporaryPath = filePath + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temporaryPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                ReplaceFile(temporaryPath, filePath);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
             }
         }
     }

@@ -109,6 +109,21 @@ public sealed partial class MainWindow
             : Math.Clamp(selectedIndex, 0, navigationImages.Count - 1);
         int loadVersion = 0;
         bool isClosed = false;
+        CancellationTokenSource? imageLoadCancellation = null;
+
+        void CancelPendingImageLoad()
+        {
+            CancellationTokenSource? active = imageLoadCancellation;
+            imageLoadCancellation = null;
+            if (active is null)
+            {
+                return;
+            }
+
+            try { active.Cancel(); }
+            catch (ObjectDisposedException) { }
+            active.Dispose();
+        }
 
         void CloseViewer()
         {
@@ -118,6 +133,7 @@ public sealed partial class MainWindow
             }
 
             isClosed = true;
+            CancelPendingImageLoad();
             RootGrid.Children.Remove(overlay);
             completion.TrySetResult(true);
         }
@@ -147,10 +163,22 @@ public sealed partial class MainWindow
             }
 
             int requestVersion = ++loadVersion;
+            CancelPendingImageLoad();
+            var cts = new CancellationTokenSource();
+            imageLoadCancellation = cts;
             image.Source = null;
             loadingText.Visibility = Visibility.Visible;
-            BitmapImage? cachedImage = await _services.Images.LoadOnlineBitmapAsync(navigationImages[currentIndex]);
-            if (requestVersion != loadVersion)
+            BitmapImage? cachedImage = null;
+            try
+            {
+                cachedImage = await _services.Images.LoadOnlineBitmapAsync(navigationImages[currentIndex], cts.Token, highPriority: true);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (isClosed || requestVersion != loadVersion)
             {
                 return;
             }

@@ -344,7 +344,7 @@ public sealed partial class OnlinePage
                 _ = LoadOnlineModsAsync(forceReload: false);
             }
             RefreshOnlinePaneV2();
-            _host.SaveShellConfig();
+            _host.SaveShellConfigDeferred();
         }
     }
 
@@ -369,7 +369,7 @@ public sealed partial class OnlinePage
         _pendingBrowsePosition = _activeBrowseSessionKey is not null && _services.Online.Preferences.BrowseSessions.TryGetValue(_activeBrowseSessionKey, out var savedPosition) ? savedPosition : new();
         _services.Online.Page.CardLayoutMode = layoutMode;
         _animateOnlineCardsOnNextRefresh = true;
-        _host.SaveShellConfig();
+        _host.SaveShellConfigDeferred();
         RefreshOnlinePaneV2();
     }
 
@@ -529,13 +529,72 @@ public sealed partial class OnlinePage
         OnlineModTileViewModel model = view.ViewModel;
         OnlineModCard mod = model.Mod;
         view.ContextFlyout = CreateOnlineCardMenu(mod);
-        if (model.HasPreview) _ = _services.Images.LoadCachedAsync(view.Preview, mod.PreviewUrl!);
+        if (model.HasPreview)
+        {
+            if (_services.Images.TryGetMemoryCachedBitmap(mod.PreviewUrl, decodePixelWidth: 640) is { } cached)
+            {
+                view.Preview.Source = cached;
+            }
+            else
+            {
+                CancellationTokenSource? previewCancellation = null;
+                void StartPreviewLoad()
+                {
+                    if (view.Preview.Source is not null || previewCancellation is not null)
+                    {
+                        return;
+                    }
+
+                    var cts = new CancellationTokenSource();
+                    previewCancellation = cts;
+                    _ = LoadOnlineTilePreviewAsync(view.Preview, mod.PreviewUrl!, cts, () =>
+                    {
+                        if (ReferenceEquals(previewCancellation, cts))
+                        {
+                            previewCancellation = null;
+                        }
+                    });
+                }
+
+                view.Loaded += (_, _) => StartPreviewLoad();
+                view.Unloaded += (_, _) =>
+                {
+                    CancellationTokenSource? active = previewCancellation;
+                    previewCancellation = null;
+                    if (active is null)
+                    {
+                        return;
+                    }
+
+                    try { active.Cancel(); }
+                    catch (ObjectDisposedException) { }
+                };
+                StartPreviewLoad();
+            }
+        }
         view.Author.Content = CreateOnlineAuthorLink(mod);
         view.PointerEntered += (_, _) => AnimateOnlineModCardHover(view.Card, true);
         view.PointerExited += (_, _) => AnimateOnlineModCardHover(view.Card, false);
         TrackOnlineCardMetrics(view, () => UpdateOnlineTileMetrics(model));
         TrackOnlineTileState(view, $"{T("OnlineCards.Updated")} {mod.UpdatedAt:yyyy-MM-dd}");
         return view;
+    }
+
+    private async Task LoadOnlineTilePreviewAsync(
+        Image preview,
+        string url,
+        CancellationTokenSource cancellation,
+        Action onCompleted)
+    {
+        try
+        {
+            await _services.Images.LoadCachedAsync(preview, url, cancellation.Token);
+        }
+        finally
+        {
+            onCompleted();
+            cancellation.Dispose();
+        }
     }
 
     private void UpdateOnlineTileMetrics(OnlineModTileViewModel model)

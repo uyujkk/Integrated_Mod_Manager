@@ -17,7 +17,14 @@ internal sealed class ConfigurationService(AppServices services)
     /// <summary>The game a new repository gets on an install from before the game choice.</summary>
     public const string DefaultGameName = "Arknights: Endfield";
 
+    private static readonly JsonSerializerOptions ShellJsonOptions = new() { WriteIndented = true };
+
     private readonly AppServices _services = services;
+    private readonly object _shellWriteSync = new();
+    private readonly object _shellPendingSync = new();
+    private string? _pendingDeferredShellJson;
+    private int _shellWriteGeneration;
+    private bool _deferredShellWorkerRunning;
     private Action<string, Exception> _log = (_, _) => { };
     private Action _beforeSave = () => { };
     private Action _applySelectedRepositoryToInputs = () => { };
@@ -306,8 +313,102 @@ internal sealed class ConfigurationService(AppServices services)
     {
         try
         {
-            _beforeSave();
-            var config = new BetaShellConfig
+            string json = SerializeShellConfig();
+            lock (_shellPendingSync)
+            {
+                _pendingDeferredShellJson = null;
+                ++_shellWriteGeneration;
+            }
+
+            lock (_shellWriteSync)
+            {
+                WriteConfigurationTextWithBackup(_services.ShellConfig.ShellConfigPath, json);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (throwOnError) throw;
+            _log("Save repository configuration", ex);
+            _services.Workspace.Status = T("Configuration.FailedToSaveRepositoryConfig");
+        }
+    }
+
+    /// <summary>
+    /// Saves high-frequency UI browse preferences off the UI thread, coalescing rapid updates
+    /// while letting any synchronous <see cref="SaveShell"/> supersede older pending writes.
+    /// </summary>
+    public void SaveShellDeferred()
+    {
+        try
+        {
+            string json = SerializeShellConfig();
+            bool startWorker = false;
+            lock (_shellPendingSync)
+            {
+                _pendingDeferredShellJson = json;
+                ++_shellWriteGeneration;
+                if (!_deferredShellWorkerRunning)
+                {
+                    _deferredShellWorkerRunning = true;
+                    startWorker = true;
+                }
+            }
+
+            if (startWorker)
+            {
+                _ = Task.Run(DrainDeferredShellWrites);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log("Save repository configuration", ex);
+        }
+    }
+
+    private void DrainDeferredShellWrites()
+    {
+        while (true)
+        {
+            string? json;
+            int generation;
+            lock (_shellPendingSync)
+            {
+                json = _pendingDeferredShellJson;
+                _pendingDeferredShellJson = null;
+                generation = _shellWriteGeneration;
+                if (json is null)
+                {
+                    _deferredShellWorkerRunning = false;
+                    return;
+                }
+            }
+
+            try
+            {
+                lock (_shellWriteSync)
+                {
+                    lock (_shellPendingSync)
+                    {
+                        if (generation != _shellWriteGeneration)
+                        {
+                            continue;
+                        }
+                    }
+
+                    WriteConfigurationTextWithBackup(_services.ShellConfig.ShellConfigPath, json);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log("Save repository configuration", ex);
+            }
+        }
+    }
+
+    private string SerializeShellConfig()
+    {
+        _beforeSave();
+        var config = new BetaShellConfig
             {
                 CurrentPrimarySection = Settings.CurrentSection.ToString().ToLowerInvariant(),
                 OnlinePreferences = _services.Online.Preferences,
@@ -380,18 +481,10 @@ internal sealed class ConfigurationService(AppServices services)
                 Repositories = [.. _services.Repositories.Items],
                 RepositoryGamesExplicit = true,
                 GettingStartedTipsPending = Settings.GettingStarted.IsPending,
-                ExtensionData = _services.ShellConfig.ExtensionData
-            };
+            ExtensionData = _services.ShellConfig.ExtensionData
+        };
 
-            string json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-            WriteConfigurationTextWithBackup(_services.ShellConfig.ShellConfigPath, json);
-        }
-        catch (Exception ex)
-        {
-            if (throwOnError) throw;
-            _log("Save repository configuration", ex);
-            _services.Workspace.Status = T("Configuration.FailedToSaveRepositoryConfig");
-        }
+        return JsonSerializer.Serialize(config, ShellJsonOptions);
     }
 
     public void LoadLegacy()

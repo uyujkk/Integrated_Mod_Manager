@@ -486,41 +486,55 @@ internal sealed partial class OnlineDownloadService
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            var downloadedImages = new List<(OnlinePreviewCandidate Candidate, byte[] Bytes)>();
-            for (int index = 0; index < candidateUrls.Count; index++)
-            {
-                (string imageUrl, bool isFallbackThumbnail) = candidateUrls[index];
-                if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? imageUri)
-                    || (imageUri.Scheme != Uri.UriSchemeHttps && imageUri.Scheme != Uri.UriSchemeHttp))
+            using var candidateGate = new SemaphoreSlim(3, 3);
+            Task<(OnlinePreviewCandidate Candidate, byte[] Bytes)?>[] candidateTasks = Enumerable.Range(0, candidateUrls.Count)
+                .Select(async index =>
                 {
-                    continue;
-                }
+                    (string imageUrl, bool isFallbackThumbnail) = candidateUrls[index];
+                    if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? imageUri)
+                        || (imageUri.Scheme != Uri.UriSchemeHttps && imageUri.Scheme != Uri.UriSchemeHttp))
+                    {
+                        return ((OnlinePreviewCandidate Candidate, byte[] Bytes)?)null;
+                    }
 
-                byte[]? imageBytes = await GetOnlinePreviewCandidateBytesAsync(
-                    imageUrl,
-                    imageUri,
-                    timeout.Token);
-                if (imageBytes is null || imageBytes.Length == 0 || imageBytes.Length > ImageService.MaxImageBytes)
-                {
-                    continue;
-                }
+                    await candidateGate.WaitAsync(timeout.Token);
+                    try
+                    {
+                        byte[]? imageBytes = await GetOnlinePreviewCandidateBytesAsync(
+                            imageUrl,
+                            imageUri,
+                            timeout.Token);
+                        if (imageBytes is null || imageBytes.Length == 0 || imageBytes.Length > ImageService.MaxImageBytes)
+                        {
+                            return null;
+                        }
 
-                (int width, int height) = await TryReadOnlineImageDimensionsAsync(imageBytes);
-                if (width <= 0 || height <= 0)
-                {
-                    continue;
-                }
+                        (int width, int height) = await TryReadOnlineImageDimensionsAsync(imageBytes);
+                        if (width <= 0 || height <= 0)
+                        {
+                            return null;
+                        }
 
-                downloadedImages.Add((new OnlinePreviewCandidate
-                {
-                    Url = imageUrl,
-                    PixelWidth = width,
-                    PixelHeight = height,
-                    FileSizeBytes = imageBytes.LongLength,
-                    IsFallbackThumbnail = isFallbackThumbnail,
-                    SourceOrder = index
-                }, imageBytes));
-            }
+                        return (new OnlinePreviewCandidate
+                        {
+                            Url = imageUrl,
+                            PixelWidth = width,
+                            PixelHeight = height,
+                            FileSizeBytes = imageBytes.LongLength,
+                            IsFallbackThumbnail = isFallbackThumbnail,
+                            SourceOrder = index
+                        }, imageBytes);
+                    }
+                    finally
+                    {
+                        candidateGate.Release();
+                    }
+                })
+                .ToArray();
+            var downloadedImages = (await Task.WhenAll(candidateTasks))
+                .Where(item => item is not null)
+                .Select(item => item!.Value)
+                .ToList();
 
             OnlinePreviewCandidate? selected = OnlinePreviewSelectionPolicy.SelectBest(
                 downloadedImages.Select(item => item.Candidate));
@@ -575,7 +589,7 @@ internal sealed partial class OnlineDownloadService
             }
         }
 
-        return await _services.Images.DownloadImageBytesWithRetryAsync(imageUri, cancellationToken);
+        return await _services.Images.DownloadImageBytesWithRetryAsync(imageUri, cancellationToken, highPriority: true);
     }
 
     internal static async Task<(int Width, int Height)> TryReadOnlineImageDimensionsAsync(byte[] imageBytes)

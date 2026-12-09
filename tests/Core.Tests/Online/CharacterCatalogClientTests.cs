@@ -247,6 +247,64 @@ public sealed class CharacterCatalogClientTests
         Assert.Equal(["无名"], unknown.Aliases);
     }
 
+    [Fact]
+    public void CarryOverCachedMetadata_PreservesEnglishNamesAliasesCategoryIdsAndAvatars()
+    {
+        var freshFurina = new OnlineCharacterOption
+        {
+            Key = "芙宁娜",
+            DisplayNameZh = "芙宁娜",
+            DisplayNameEn = "芙宁娜",
+            Aliases = ["芙宁娜"],
+            IsWikiCharacter = true
+        };
+        var freshBrandNew = new OnlineCharacterOption
+        {
+            Key = "新角色",
+            DisplayNameZh = "新角色",
+            DisplayNameEn = "新角色",
+            Aliases = ["新角色"],
+            IsWikiCharacter = true
+        };
+        var cachedFurina = new OnlineCharacterOption
+        {
+            Key = "芙宁娜",
+            DisplayNameZh = "芙宁娜",
+            DisplayNameEn = "Furina",
+            CategoryId = "27700",
+            AvatarUrl = "https://img/furina.png",
+            Aliases = ["芙宁娜", "Furina", "Focalors"],
+            IsWikiCharacter = true
+        };
+        var cachedNonWiki = new OnlineCharacterOption
+        {
+            Key = "Paimon",
+            DisplayNameZh = "Paimon",
+            DisplayNameEn = "Paimon",
+            CategoryId = "20975",
+            IsWikiCharacter = false
+        };
+
+        CharacterCatalogClient.CarryOverCachedMetadata([freshFurina, freshBrandNew], [cachedFurina, cachedNonWiki]);
+
+        Assert.Equal("Furina", freshFurina.DisplayNameEn);
+        Assert.Empty(freshFurina.CategoryId);
+        Assert.Equal("https://img/furina.png", freshFurina.AvatarUrl);
+        Assert.Contains("Furina", freshFurina.Aliases);
+        // Cached category-derived aliases are not copied on a normal refresh so cleared manual mappings stay cleared.
+        Assert.DoesNotContain("Focalors", freshFurina.Aliases);
+        Assert.Equal("新角色", freshBrandNew.DisplayNameEn);
+        Assert.Empty(freshBrandNew.CategoryId);
+
+        // When a GameBanana category refresh fails, preserveCategoryIds keeps cached ids and aliases.
+        CharacterCatalogClient.CarryOverCachedMetadata([freshFurina, freshBrandNew], [cachedFurina, cachedNonWiki], preserveCategoryIds: true);
+        Assert.Equal("27700", freshFurina.CategoryId);
+        Assert.Contains("Focalors", freshFurina.Aliases);
+
+        // Null cache is a safe no-op.
+        CharacterCatalogClient.CarryOverCachedMetadata([freshBrandNew], null);
+    }
+
     private static readonly EndfieldCharacterInfo[] BuiltInOperators =
     [
         new("Endministrator (M)", "管理员 (男)", "901", "https://img/m.png", "Endmin M"),

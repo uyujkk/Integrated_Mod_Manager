@@ -129,6 +129,8 @@ public sealed partial class OnlinePage
     internal int _onlineCharacterAvatarRequestVersion;
     internal string? _onlineCharacterStripSignature;
     internal int _onlineDetailAnimationVersion;
+    internal CancellationTokenSource? _onlineDetailHeroCancellation;
+    internal CancellationTokenSource? _onlineDetailImagesCancellation;
     internal int _onlineDetailImageIndex;
     internal readonly List<string> _onlineDetailImageUrls = [];
     internal static readonly string _onlineDetailsCachePath = Path.Combine(AppContext.BaseDirectory, "cache", "online-details");
@@ -137,6 +139,7 @@ public sealed partial class OnlinePage
     internal CancellationTokenSource? _onlineModListCancellation;
     internal int _onlineModRequestVersion;
     internal readonly string _onlinePageCachePath = Path.Combine(AppContext.BaseDirectory, "cache", "online-pages");
+    internal CancellationTokenSource? _onlinePrefetchCancellation;
     internal readonly RequestCooldown _onlineRateLimit = new();
     internal bool _useHorizontalOnlineCharacterRail;
 }

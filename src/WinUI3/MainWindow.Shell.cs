@@ -401,12 +401,13 @@ public sealed partial class MainWindow
         }
 
         _shell.CurrentSection = PrimarySection.Online;
-        ApplyShellState(refreshRepository: false);
         WorkspaceRepository? repository = GetSelectedRepository();
         if (repository is not null)
         {
             _ = _services.CharacterCatalog.EnsureAsync(repository, forceReload: false);
         }
+
+        ApplyShellState(refreshRepository: false);
     }
 
     private void OnUpdatesNavClicked(object sender, RoutedEventArgs e)
@@ -439,7 +440,7 @@ public sealed partial class MainWindow
                 onlinePage.UpdateOnlineWorkspaceWidthConstraint();
                 DispatcherQueue.TryEnqueue(onlinePage.UpdateOnlineWorkspaceWidthConstraint);
             }
-            _services.Images.TrimCache();
+            _ = Task.Run(_services.Images.TrimCache);
             _services.AppUpdates.DetectLocalUpdatePackage();
             await _services.Install.RefreshBackupListAsync();
 

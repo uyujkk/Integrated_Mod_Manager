@@ -98,7 +98,10 @@ internal sealed partial class OnlineDownloadService
     internal string GetOnlineCharacterDisplayName(string characterName)
     {
         OnlineCharacterOption? option = _services.Online.Page.CharacterOptions.FirstOrDefault(item =>
-            string.Equals(item.Key, characterName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(item.Key, characterName, StringComparison.OrdinalIgnoreCase))
+            ?? _services.Online.Page.CharacterOptions.FirstOrDefault(item =>
+                string.Equals(item.DisplayNameEn, characterName, StringComparison.OrdinalIgnoreCase)
+                || item.Aliases.Contains(characterName, StringComparer.OrdinalIgnoreCase));
         if (option is not null)
         {
             return GetOnlineCharacterDisplayName(option);

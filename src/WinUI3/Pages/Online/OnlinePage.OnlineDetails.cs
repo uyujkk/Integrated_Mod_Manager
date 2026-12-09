@@ -52,7 +52,9 @@ public sealed partial class OnlinePage
             ex => _services.OnlineDownloads.ReportOnlineActionErrorAsync(
                 T("OnlineDetails.FailedToOpenModDetails") + ex.Message,
                 T("OnlineDetails.DetailsLoadFailed"), ex),
-            () => !_services.IsClosing && ReferenceEquals(_activeOnlineDetailMod, mod)
+            () => !_services.IsClosing
+                && _activeOnlineDetailMod is { } active
+                && (ReferenceEquals(active, mod) || (mod.ItemId > 0 && active.ItemId == mod.ItemId))
                 && string.Equals(contextKey, GetOnlineDetailContextKey(), StringComparison.Ordinal),
             loading =>
             {
@@ -149,7 +151,7 @@ public sealed partial class OnlinePage
         visual.StartAnimation("Opacity", fade);
     }
 
-    private UIElement CreateOnlineDetailImage(string? imageUrl)
+    private UIElement CreateOnlineDetailImage(string? imageUrl, CancellationToken cancellationToken)
     {
         if (Uri.TryCreate(imageUrl, UriKind.Absolute, out _))
         {
@@ -157,7 +159,7 @@ public sealed partial class OnlinePage
             {
                 Stretch = Stretch.UniformToFill
             };
-            _ = _services.Images.LoadCachedAsync(image, imageUrl!);
+            _ = _services.Images.LoadCachedAsync(image, imageUrl!, cancellationToken);
             return image;
         }
 
@@ -364,6 +366,7 @@ public sealed partial class OnlinePage
 
     private void PopulateOnlineDetailImages(List<string> imageUrls)
     {
+        CancelAndDispose(ref _onlineDetailImagesCancellation);
         OnlineDetailThumbnailPanel.Children.Clear();
         List<string> usableImages = imageUrls
             .Where(url => !string.IsNullOrWhiteSpace(url))
@@ -378,6 +381,7 @@ public sealed partial class OnlinePage
         if (usableImages.Count == 0)
         {
             _onlineHeroImageRequestVersion++;
+            CancelAndDispose(ref _onlineDetailHeroCancellation);
             OnlineDetailHeroImage.Source = null;
             OnlineDetailHeroImage.Visibility = Visibility.Collapsed;
             OnlineDetailHeroPlaceholderTextBlock.Visibility = Visibility.Visible;
@@ -394,6 +398,8 @@ public sealed partial class OnlinePage
             return;
         }
 
+        var galleryCancellation = new CancellationTokenSource();
+        _onlineDetailImagesCancellation = galleryCancellation;
         OnlineDetailThumbnailScrollViewer.Visibility = Visibility.Visible;
         for (int index = 0; index < Math.Min(usableImages.Count, 10); index++)
         {
@@ -408,7 +414,7 @@ public sealed partial class OnlinePage
                 Content = new Border
                 {
                     Style = (Style)Application.Current.Resources["InsetBorderStyle"],
-                    Child = CreateOnlineDetailImage(imageUrl)
+                    Child = CreateOnlineDetailImage(imageUrl, galleryCancellation.Token)
                 }
             };
             thumbButton.Click += (_, _) => ShowOnlineDetailHeroImage(imageUrl, imageIndex);
@@ -426,13 +432,25 @@ public sealed partial class OnlinePage
                 0,
                 Math.Max(0, _onlineDetailImageUrls.Count - 1));
             int requestVersion = ++_onlineHeroImageRequestVersion;
+            CancelAndDispose(ref _onlineDetailHeroCancellation);
             if (Uri.TryCreate(imageUrl, UriKind.Absolute, out _))
             {
+                var heroCancellation = new CancellationTokenSource();
+                _onlineDetailHeroCancellation = heroCancellation;
                 OnlineDetailHeroImage.Source = null;
                 OnlineDetailHeroImage.Visibility = Visibility.Visible;
                 OnlineDetailHeroPlaceholderTextBlock.Visibility = Visibility.Visible;
                 OnlineDetailHeroPlaceholderTextBlock.Text = T("OnlineDetails.LoadingHighResolutionPreview");
-                BitmapImage? bitmap = await _services.Images.LoadOnlineBitmapAsync(imageUrl!);
+                BitmapImage? bitmap = null;
+                try
+                {
+                    bitmap = await _services.Images.LoadOnlineBitmapAsync(imageUrl!, heroCancellation.Token, highPriority: true);
+                }
+                catch (OperationCanceledException) when (heroCancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 if (requestVersion != _onlineHeroImageRequestVersion)
                 {
                     return;

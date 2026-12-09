@@ -20,8 +20,23 @@ public sealed class OnlineArchiveSizeException(long expected, long actual)
 /// <summary>Transport only. Caller owns destination choice, extraction, metadata and UI.
 /// The borrowed HttpClient is not disposed. Only the newly created partial file is cleaned up.
 /// Publication never overwrites an existing destination entry.</summary>
-public sealed class OnlineArchiveDownloadService(HttpClient client)
+public sealed class OnlineArchiveDownloadService
 {
+    public static readonly TimeSpan DefaultReadStallTimeout = TimeSpan.FromSeconds(45);
+
+    private readonly HttpClient _client;
+    private readonly TimeSpan _readStallTimeout;
+
+    public OnlineArchiveDownloadService(HttpClient client, TimeSpan? readStallTimeout = null)
+    {
+        _client = client ?? throw new ArgumentNullException(nameof(client));
+        _readStallTimeout = readStallTimeout ?? DefaultReadStallTimeout;
+        if (_readStallTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(readStallTimeout));
+        }
+    }
+
     public async Task<OnlineArchiveDownloadResult> DownloadAsync(OnlineArchiveDownloadRequest download,
         string destinationFolder, Action<OnlineArchiveDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -34,10 +49,11 @@ public sealed class OnlineArchiveDownloadService(HttpClient client)
         if (!Directory.Exists(destination)) throw new DirectoryNotFoundException("The download destination no longer exists.");
         cancellationToken.ThrowIfCancellationRequested();
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Options.Set(OnlineHttpClientFactory.DisableAutomaticDecompressionOption, true);
         request.Headers.Referrer = Uri.TryCreate(download.ProfileUrl, UriKind.Absolute, out Uri? referer)
             && referer.Scheme is "http" or "https" ? referer : new Uri("https://gamebanana.com/");
         request.Headers.TryAddWithoutValidation("Accept", "*/*");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         string name = OnlineDownloadFilePolicy.ResolveFileName(
             response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName,
@@ -58,9 +74,29 @@ public sealed class OnlineArchiveDownloadService(HttpClient client)
                 Report();
                 await using Stream remote = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 byte[] buffer = new byte[81920];
+                using var stallCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 int received;
-                while ((received = await remote.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                while (true)
                 {
+                    stallCancellation.CancelAfter(_readStallTimeout);
+                    try
+                    {
+                        received = await remote.ReadAsync(buffer, stallCancellation.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && stallCancellation.IsCancellationRequested)
+                    {
+                        throw new TimeoutException("The archive download stalled without receiving data.", ex);
+                    }
+                    finally
+                    {
+                        stallCancellation.CancelAfter(Timeout.InfiniteTimeSpan);
+                    }
+
+                    if (received == 0)
+                    {
+                        break;
+                    }
+
                     await local.WriteAsync(buffer.AsMemory(0, received), cancellationToken).ConfigureAwait(false);
                     read += received;
                     if (watch.Elapsed - lastDispatch >= TimeSpan.FromMilliseconds(125))

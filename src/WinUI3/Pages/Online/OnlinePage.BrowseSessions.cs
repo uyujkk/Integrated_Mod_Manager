@@ -102,9 +102,9 @@ public sealed partial class OnlinePage
     internal void InitializeBrowseSessionTracking()
     {
         _browseSaveTimer = DispatcherQueue.CreateTimer();
-        _browseSaveTimer.Interval = TimeSpan.FromMilliseconds(600);
+        _browseSaveTimer.Interval = TimeSpan.FromMilliseconds(1000);
         _browseSaveTimer.IsRepeating = false;
-        _browseSaveTimer.Tick += (_, _) => { if (!_services.IsClosing) _host.SaveShellConfig(); };
+        _browseSaveTimer.Tick += (_, _) => { if (!_services.IsClosing) _host.SaveShellConfigDeferred(); };
         foreach (ListViewBase list in new ListViewBase[] { OnlineVirtualizedListView, OnlineVirtualizedGridView })
             list.Loaded += (_, _) =>
             {

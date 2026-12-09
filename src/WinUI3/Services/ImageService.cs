@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using IntegratedModManager.Core.Infrastructure;
 using IntegratedModManager.Core.Online;
@@ -15,7 +16,14 @@ internal sealed class ImageService
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
     public const long MaxImageBytes = 20L * 1024 * 1024;
+    private const int MaxConcurrentRemoteDownloads = 6;
+    private const long MaxMemoryCacheBytes = 96L * 1024 * 1024;
     private readonly string _cachePath = Path.Combine(AppContext.BaseDirectory, "cache", "online-images");
+    private readonly OnlineImageMemoryCache<BitmapImage> _memoryCache = new(capacity: 240, maxBytes: MaxMemoryCacheBytes);
+    private readonly ConcurrentDictionary<string, byte> _touchedThisSession = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _remoteDownloadGate = new(MaxConcurrentRemoteDownloads, MaxConcurrentRemoteDownloads);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _priorityPromotions = new(StringComparer.Ordinal);
+    private volatile bool _cacheDirectoryEnsured;
     private Action<string, Exception> _log = (_, _) => { };
 
     private HttpClient Http { get; set; } = null!;
@@ -27,29 +35,113 @@ internal sealed class ImageService
         _log = log;
     }
 
+    private static string MemoryCacheKey(string url, int decodePixelWidth)
+        => $"{decodePixelWidth}|{url}";
+
+    /// <summary>Returns a bounded thumbnail bitmap already warm in memory, or null without touching disk.</summary>
+    public BitmapImage? TryGetMemoryCachedBitmap(string? imageUrl, int decodePixelWidth = 0)
+        => decodePixelWidth > 0
+            && !string.IsNullOrWhiteSpace(imageUrl)
+            && _memoryCache.TryGet(MemoryCacheKey(imageUrl, decodePixelWidth), out BitmapImage? cached)
+            ? cached
+            : null;
+
     /// <summary>Shows a cached online image in <paramref name="image"/>.</summary>
-    public async Task LoadCachedAsync(Image image, string url)
+    public async Task LoadCachedAsync(Image image, string url, CancellationToken cancellationToken = default)
     {
-        BitmapImage? bitmap = await LoadOnlineBitmapAsync(url, decodePixelWidth: 640);
-        if (bitmap is not null) image.Source = bitmap;
+        if (TryGetMemoryCachedBitmap(url, decodePixelWidth: 640) is { } cached)
+        {
+            if (!cancellationToken.IsCancellationRequested) image.Source = cached;
+            return;
+        }
+
+        try
+        {
+            BitmapImage? bitmap = await LoadOnlineBitmapAsync(url, cancellationToken, decodePixelWidth: 640);
+            if (bitmap is not null && !cancellationToken.IsCancellationRequested) image.Source = bitmap;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The view was unloaded or switched to another Mod before the image loaded.
+        }
     }
 
     private readonly OnlineImageLoadCoordinator _loads = new();
 
-    public Task<BitmapImage?> LoadOnlineBitmapAsync(
-        string imageUrl, CancellationToken cancellationToken = default, int decodePixelWidth = 0)
-        => _loads.RunAsync(imageUrl, () => OnlineImageLoadAdapter.LoadAsync(imageUrl,
-            (url, refresh, token) => GetCachedUriAsync(url, token, refresh),
-            async (source, token) =>
+    public async Task<BitmapImage?> LoadOnlineBitmapAsync(
+        string imageUrl, CancellationToken cancellationToken = default, int decodePixelWidth = 0, bool highPriority = false)
+    {
+        if (TryGetMemoryCachedBitmap(imageUrl, decodePixelWidth) is { } cached)
+        {
+            return cached;
+        }
+
+        TaskCompletionSource? createdPromotion = null;
+        if (highPriority)
+        {
+            if (_priorityPromotions.TryGetValue(imageUrl, out TaskCompletionSource? existing))
             {
-                token.ThrowIfCancellationRequested();
-                // .NET streams handle long/non-ASCII cache paths. SetSourceAsync
-                // reports decoding errors before the UI declares load success.
-                BitmapImage bitmap = await LoadLocalBitmapAsync(source.LocalPath, decodePixelWidth);
-                token.ThrowIfCancellationRequested();
+                existing.TrySetResult();
+            }
+            else
+            {
+                var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                pending.TrySetResult();
+                if (_priorityPromotions.TryAdd(imageUrl, pending))
+                {
+                    createdPromotion = pending;
+                }
+                else if (_priorityPromotions.TryGetValue(imageUrl, out TaskCompletionSource? raced))
+                {
+                    raced.TrySetResult();
+                }
+            }
+        }
+
+        string cacheKey = MemoryCacheKey(imageUrl, decodePixelWidth);
+        try
+        {
+            return await _loads.RunAsync(imageUrl, async () =>
+            {
+                if (TryGetMemoryCachedBitmap(imageUrl, decodePixelWidth) is { } warm)
+                {
+                    return warm;
+                }
+
+                BitmapImage? bitmap = await OnlineImageLoadAdapter.LoadAsync(imageUrl,
+                    (url, refresh, token) => GetCachedUriAsync(url, token, refresh, highPriority),
+                    async (source, token) =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        // .NET streams handle long/non-ASCII cache paths. SetSourceAsync
+                        // reports decoding errors before the UI declares load success.
+                        BitmapImage decoded = await LoadLocalBitmapAsync(source.LocalPath, decodePixelWidth);
+                        token.ThrowIfCancellationRequested();
+                        return decoded;
+                    },
+                    exception => _log("Online image decode", exception), cancellationToken);
+                if (bitmap is not null && decodePixelWidth > 0)
+                {
+                    _memoryCache.Set(cacheKey, bitmap, EstimateDecodedBytes(bitmap, decodePixelWidth));
+                }
                 return bitmap;
-            },
-            exception => _log("Online image decode", exception), cancellationToken), cancellationToken);
+            }, cancellationToken);
+        }
+        finally
+        {
+            if (createdPromotion is not null)
+            {
+                _priorityPromotions.TryRemove(new KeyValuePair<string, TaskCompletionSource>(imageUrl, createdPromotion));
+            }
+        }
+    }
+
+    private static long EstimateDecodedBytes(BitmapImage bitmap, int decodePixelWidth)
+    {
+        long width = bitmap.PixelWidth > 0 ? bitmap.PixelWidth : Math.Max(1, decodePixelWidth);
+        long height = bitmap.PixelHeight > 0 ? bitmap.PixelHeight : width;
+        return width * height * 4L;
+    }
 
     public static async Task<BitmapImage> LoadLocalBitmapAsync(string path, int decodePixelWidth = 0)
     {
@@ -101,7 +193,8 @@ internal sealed class ImageService
     public async Task<Uri?> GetCachedUriAsync(
         string imageUrl,
         CancellationToken cancellationToken = default,
-        bool forceRefresh = false)
+        bool forceRefresh = false,
+        bool highPriority = false)
     {
         if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? remoteUri)
             || (remoteUri.Scheme != Uri.UriSchemeHttp && remoteUri.Scheme != Uri.UriSchemeHttps))
@@ -111,12 +204,23 @@ internal sealed class ImageService
 
         try
         {
-            Directory.CreateDirectory(_cachePath);
             string cachePath = GetOnlineImageCacheFilePath(remoteUri, imageUrl);
-            if (forceRefresh || !File.Exists(cachePath)
-                || new FileInfo(cachePath).Length is <= 0 or > 26214400)
+            bool needsDownload = forceRefresh || await Task.Run(() =>
             {
-                byte[]? bytes = await DownloadImageBytesWithRetryAsync(remoteUri, cancellationToken);
+                if (!_cacheDirectoryEnsured)
+                {
+                    Directory.CreateDirectory(_cachePath);
+                    _cacheDirectoryEnsured = true;
+                }
+
+                if (!File.Exists(cachePath)) return true;
+                long length = new FileInfo(cachePath).Length;
+                return length is <= 0 or > 26214400;
+            }, cancellationToken);
+
+            if (needsDownload)
+            {
+                byte[]? bytes = await DownloadImageBytesWithRetryAsync(remoteUri, cancellationToken, highPriority);
                 if (bytes is null)
                 {
                     return null;
@@ -127,22 +231,48 @@ internal sealed class ImageService
                     return null;
                 }
 
+                if (!_cacheDirectoryEnsured)
+                {
+                    await Task.Run(() =>
+                    {
+                        Directory.CreateDirectory(_cachePath);
+                        _cacheDirectoryEnsured = true;
+                    }, cancellationToken);
+                }
+
                 string temporaryPath = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                await File.WriteAllBytesAsync(temporaryPath, bytes, cancellationToken);
+                bool moved = false;
                 try
                 {
-                    File.Move(temporaryPath, cachePath, true);
+                    await File.WriteAllBytesAsync(temporaryPath, bytes, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await Task.Run(() => File.Move(temporaryPath, cachePath, true), CancellationToken.None);
+                    moved = true;
                 }
                 finally
                 {
-                    if (File.Exists(temporaryPath))
+                    if (!moved)
                     {
-                        File.Delete(temporaryPath);
+                        string pathToDelete = temporaryPath;
+                        _ = Task.Run(() =>
+                        {
+                            try
+                            {
+                                if (File.Exists(pathToDelete))
+                                {
+                                    File.Delete(pathToDelete);
+                                }
+                            }
+                            catch
+                            {
+                                // Best-effort cleanup of abandoned temporary files.
+                            }
+                        });
                     }
                 }
             }
 
-            File.SetLastAccessTimeUtc(cachePath, DateTime.UtcNow);
+            TouchCacheAccessOnceAsync(cachePath);
             return new Uri(cachePath);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -157,19 +287,98 @@ internal sealed class ImageService
         }
     }
 
+    private void TouchCacheAccessOnceAsync(string cachePath)
+    {
+        if (!_touchedThisSession.TryAdd(cachePath, 0))
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                File.SetLastAccessTimeUtc(cachePath, DateTime.UtcNow);
+            }
+            catch
+            {
+                // Best-effort LRU timestamp update; never fail or block image display.
+            }
+        });
+    }
+
     public async Task<byte[]?> DownloadImageBytesWithRetryAsync(
         Uri remoteUri,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool highPriority = false)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(RequestTimeout);
-        OnlineImageDownload download = await OnlineImageDownloader.DownloadAsync(Http, remoteUri, timeout.Token);
-        if (download.FailedStatus is { } status)
+        string urlKey = remoteUri.OriginalString;
+        bool acquiredGate = false;
+        bool isPromoted = highPriority;
+        if (!isPromoted && _priorityPromotions.TryGetValue(urlKey, out TaskCompletionSource? existingPromotion)
+            && existingPromotion.Task.IsCompleted)
         {
-            _log("Online image download",
-                new HttpRequestException($"Image server returned HTTP {(int)status}.", null, status));
+            isPromoted = true;
+            _priorityPromotions.TryRemove(new KeyValuePair<string, TaskCompletionSource>(urlKey, existingPromotion));
         }
-        return download.Bytes;
+
+        if (isPromoted)
+        {
+            _priorityPromotions.TryRemove(urlKey, out _);
+        }
+        else
+        {
+            TaskCompletionSource promotion = _priorityPromotions.GetOrAdd(
+                urlKey,
+                _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            if (promotion.Task.IsCompleted)
+            {
+                _priorityPromotions.TryRemove(new KeyValuePair<string, TaskCompletionSource>(urlKey, promotion));
+            }
+            else
+            {
+                using var gateWaitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                _ = promotion.Task.ContinueWith(_ =>
+                {
+                    try { gateWaitCts.Cancel(); }
+                    catch (ObjectDisposedException) { }
+                }, TaskScheduler.Default);
+
+                try
+                {
+                    await _remoteDownloadGate.WaitAsync(gateWaitCts.Token);
+                    acquiredGate = true;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && promotion.Task.IsCompleted)
+                {
+                    // Promoted by a foreground preview request for the same URL.
+                }
+                finally
+                {
+                    _priorityPromotions.TryRemove(new KeyValuePair<string, TaskCompletionSource>(urlKey, promotion));
+                }
+            }
+        }
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(RequestTimeout);
+            OnlineImageDownload download = await OnlineImageDownloader.DownloadAsync(Http, remoteUri, timeout.Token);
+            if (download.FailedStatus is { } status)
+            {
+                _log("Online image download",
+                    new HttpRequestException($"Image server returned HTTP {(int)status}.", null, status));
+            }
+            return download.Bytes;
+        }
+        finally
+        {
+            if (acquiredGate)
+            {
+                _remoteDownloadGate.Release();
+            }
+        }
     }
 
     public void TrimCache()
@@ -181,10 +390,31 @@ internal sealed class ImageService
                 return;
             }
 
-            FileInfo[] files = new DirectoryInfo(_cachePath)
-                .EnumerateFiles()
-                .OrderBy(file => file.LastAccessTimeUtc)
-                .ToArray();
+            DateTime staleTempCutoff = DateTime.UtcNow - TimeSpan.FromMinutes(10);
+            var files = new List<FileInfo>();
+            foreach (FileInfo file in new DirectoryInfo(_cachePath).EnumerateFiles())
+            {
+                if (file.Extension.Equals(".tmp", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (file.LastWriteTimeUtc < staleTempCutoff)
+                    {
+                        try
+                        {
+                            file.Delete();
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // Skip temp files still owned by an active download.
+                        }
+                    }
+
+                    continue;
+                }
+
+                files.Add(file);
+            }
+
+            files.Sort(static (left, right) => left.LastAccessTimeUtc.CompareTo(right.LastAccessTimeUtc));
             long totalBytes = files.Sum(file => file.Length);
             const long trimThreshold = 250L * 1024 * 1024;
             const long targetSize = 200L * 1024 * 1024;
@@ -195,8 +425,17 @@ internal sealed class ImageService
 
             foreach (FileInfo file in files)
             {
-                file.Delete();
-                totalBytes -= file.Length;
+                try
+                {
+                    long length = file.Length;
+                    file.Delete();
+                    totalBytes -= length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Skip files actively read by the UI and continue trimming older entries.
+                }
+
                 if (totalBytes <= targetSize)
                 {
                     break;

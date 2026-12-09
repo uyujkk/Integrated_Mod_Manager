@@ -311,6 +311,37 @@ public sealed class OnlineArchiveDownloadServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(_root));
     }
 
+    [Fact]
+    public async Task StalledResponseStreamTimesOutAndCleansPartialFile()
+    {
+        using var handler = new FakeHandler(_ => Response(new StreamContent(new StallingStream())));
+        using var client = new HttpClient(handler);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OnlineArchiveDownloadService(client, TimeSpan.Zero));
+
+        var service = new OnlineArchiveDownloadService(client, readStallTimeout: TimeSpan.FromMilliseconds(80));
+        await Assert.ThrowsAsync<TimeoutException>(() => service.DownloadAsync(Request(), _root));
+        Assert.Empty(Directory.GetFiles(_root));
+    }
+
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+            return 0;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     [Theory]
     [InlineData(" \"good.zip\" ", "good.zip")]
     [InlineData("COM9.txt", "_COM9.txt")]
