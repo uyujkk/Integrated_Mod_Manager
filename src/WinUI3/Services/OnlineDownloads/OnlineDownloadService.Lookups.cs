@@ -595,6 +595,38 @@ internal sealed partial class OnlineDownloadService
             .Select(outcome => outcome.Text)
             .ToArray();
 
+    internal async Task<Dictionary<int, GameBananaModUpdateSnapshot>> FetchGameBananaModUpdatesBatchAsync(
+        IReadOnlyList<int> itemIds,
+        Action<IReadOnlyList<int>, Exception>? onBatchFailed = null,
+        CancellationToken cancellationToken = default)
+    {
+        // Preserve offline sample workflows where fixtures.json maps the single-item card URL.
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(OnlineHttpClientFactory.FixturesVariable)))
+        {
+            var snapshots = new Dictionary<int, GameBananaModUpdateSnapshot>();
+            foreach (int itemId in itemIds.Where(id => id > 0).Distinct())
+            {
+                try
+                {
+                    OnlineModCard? card = await FetchGameBananaModCardAsyncV2(itemId, cancellationToken: cancellationToken);
+                    if (card is not null)
+                    {
+                        snapshots[itemId] = new GameBananaModUpdateSnapshot(
+                            itemId, card.Title, card.UpdatedAt, card.PreviewUrl, card.ProfileUrl);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    onBatchFailed?.Invoke([itemId], ex);
+                }
+            }
+
+            return snapshots;
+        }
+
+        return await GameBananaUpdateChecker.FetchAllAsync(_host.Http, itemIds, onBatchFailed, cancellationToken);
+    }
+
     internal async Task<OnlineModCard?> FetchGameBananaModCardAsyncV2(
         int itemId, bool useEndfieldMetadata = false, CancellationToken cancellationToken = default)
     {
