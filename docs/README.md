@@ -4,7 +4,7 @@
 
 This directory contains the usage, release, development, and research documentation for Integrated Mod Manager. The repository root is reserved for GitHub-recognized files, build entry points, and source-code entry points.
 
-当前正式版 / Current stable: **[v4.8.10](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.8.10)**。最新公开版本请以 [GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) 为准。历史发布报告与实验记录保留原版本事实。Historical reports retain their original context; screenshot/documentation updates do not replace the published package.
+当前正式版 / Current stable: **[v4.8.11](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.8.11)**。最新公开版本请以 [GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) 为准。历史发布报告与实验记录保留原版本事实。Historical reports retain their original context; screenshot/documentation updates do not replace the published package.
 
 ## 使用指南 / Guides
 
@@ -25,6 +25,7 @@ This directory contains the usage, release, development, and research documentat
 
 ## 发布记录 / Releases
 
+- [v4.8.11 更流畅的在线页、下载时可用的仓库页和终末地兼容性检查 / Smoother Online Page, Usable Repositories During Downloads and Endfield Compatibility Check](./releases/v4.8.11.md)
 - [v4.8.10 网络代理设置 / Network Proxy Setting](./releases/v4.8.10.md)
 - [v4.8.9 在线排序、角色列表和 A–Z / Online Sort, Character Lists and A–Z](./releases/v4.8.9.md)
 - [v4.8.8 安装版、更小的 ZIP 和柔和的边缘 / Installer, Smaller ZIP and Soft Edges](./releases/v4.8.8.md)
@@ -75,6 +76,7 @@ This directory contains the usage, release, development, and research documentat
 
 验证记录与历史文档 / Verification records and history:
 
+- [v4.8.11 正式版验证 / Stable Release Verification](./verification/v4.8.11.md)
 - [v4.8.10 正式版验证 / Stable Release Verification](./verification/v4.8.10.md)
 - [v4.8.9 正式版验证 / Stable Release Verification](./verification/v4.8.9.md)
 - [v4.8.8 正式版验证 / Stable Release Verification](./verification/v4.8.8.md)

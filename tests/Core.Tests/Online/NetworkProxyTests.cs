@@ -258,6 +258,101 @@ public sealed class NetworkProxyTests
         Assert.Equal(3, keepAliveProxy.AcceptedConnections);
     }
 
+    // A proxy change retires the connection pool as soon as no request is waiting for headers, but an archive download
+    // is still reading its body then. Retiring must only stop reuse: the body that is already arriving has to finish.
+    [Fact]
+    public async Task TheAppClient_FinishesAResponseBodyThatIsArrivingWhenTheProxyChanges()
+    {
+        await using var slowProxy = new SlowBodyProxy();
+        var proxy = new SwitchableWebProxy(() => null);
+        using HttpClient client = OnlineHttpClientFactory.Create("IntegratedModManager/test", fixturesFolder: null, proxy: proxy);
+        client.Timeout = TimeSpan.FromSeconds(20);
+        proxy.Configure(NetworkProxyMode.Manual, slowProxy.Address);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://imm-proxy-test.invalid/archive.zip");
+        request.Options.Set(OnlineHttpClientFactory.DisableAutomaticDecompressionOption, true);
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        await using Stream body = await response.Content.ReadAsStreamAsync();
+        var received = new MemoryStream();
+        var buffer = new byte[SlowBodyProxy.PartLength];
+        int first = 0;
+        while (first < SlowBodyProxy.PartLength)
+        {
+            int read = await body.ReadAsync(buffer.AsMemory(first));
+            Assert.NotEqual(0, read);
+            first += read;
+        }
+
+        received.Write(buffer, 0, first);
+        proxy.Configure(NetworkProxyMode.None, null);
+        await Task.Delay(200);
+        slowProxy.SendTheRest();
+        await body.CopyToAsync(received);
+
+        Assert.Equal(SlowBodyProxy.Body, received.ToArray());
+    }
+
+    // Sends the headers and the first half of a body, then the second half only when the test asks for it.
+    private sealed class SlowBodyProxy : IAsyncDisposable
+    {
+        public const int PartLength = 64 * 1024;
+        public static readonly byte[] Body = Enumerable.Range(0, PartLength * 2).Select(index => (byte)(index * 7)).ToArray();
+
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly TaskCompletionSource _rest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Task _loop;
+
+        public SlowBodyProxy()
+        {
+            _listener.Start();
+            _loop = Task.Run(ServeAsync);
+        }
+
+        public Uri Address => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
+
+        public void SendTheRest() => _rest.TrySetResult();
+
+        private async Task ServeAsync()
+        {
+            TcpClient client;
+            try { client = await _listener.AcceptTcpClientAsync(_stop.Token); }
+            catch (OperationCanceledException) { return; }
+            catch (SocketException) { return; }
+            using (client)
+            {
+                NetworkStream stream = client.GetStream();
+                var request = new StringBuilder();
+                var buffer = new byte[4096];
+                while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+                {
+                    int read = await stream.ReadAsync(buffer, _stop.Token);
+                    if (read == 0) return;
+                    request.Append(Encoding.ASCII.GetString(buffer, 0, read));
+                }
+
+                byte[] headers = Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {Body.Length}\r\nConnection: keep-alive\r\n\r\n");
+                await stream.WriteAsync(headers, _stop.Token);
+                await stream.WriteAsync(Body.AsMemory(0, PartLength), _stop.Token);
+                await stream.FlushAsync(_stop.Token);
+                await _rest.Task.WaitAsync(_stop.Token);
+                await stream.WriteAsync(Body.AsMemory(PartLength), _stop.Token);
+                await stream.FlushAsync(_stop.Token);
+                try { await Task.Delay(Timeout.Infinite, _stop.Token); }
+                catch (OperationCanceledException) { }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _stop.Cancel();
+            _listener.Stop();
+            try { await _loop; } catch (Exception) { }
+            _stop.Dispose();
+        }
+    }
+
     private sealed class KeepAliveGzipProxy : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
