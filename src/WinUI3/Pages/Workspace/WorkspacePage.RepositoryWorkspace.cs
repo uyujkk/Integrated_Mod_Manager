@@ -49,6 +49,8 @@ public sealed partial class WorkspacePage
     private Border? _repositoryPreviewCaptionHost;
     private Button? _repositoryPreviousPreviewButton;
     private Button? _repositoryNextPreviewButton;
+    private Button? _repositorySetCoverPreviewButton;
+    private TextBlock? _repositorySetCoverPreviewLabel;
     private string? _repositoryShownPreviewPath;
     private Button? _repositoryFetchOnlinePreviewButton;
     private readonly HashSet<string> _fetchingOnlinePreviews = new(StringComparer.OrdinalIgnoreCase);
@@ -386,15 +388,58 @@ public sealed partial class WorkspacePage
         PreviewDropBorder.Height = 198;
         if (PreviewDropBorder.Child is Grid previewFrame)
         {
-            _repositoryPreviewCaption = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
+            _repositoryPreviewCaption = new TextBlock
+            {
+                FontSize = 11,
+                MaxLines = 1,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = new SolidColorBrush(Microsoft.UI.Colors.White)
+            };
             _repositoryPreviewCaptionHost = new Border
             {
-                Margin = new Thickness(10), Padding = new Thickness(6, 2, 6, 2), CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 2, 6, 2), CornerRadius = new CornerRadius(4),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x73, 0, 0, 0)), Child = _repositoryPreviewCaption,
                 Visibility = Visibility.Collapsed
             };
-            previewFrame.Children.Add(_repositoryPreviewCaptionHost);
+            _repositorySetCoverPreviewLabel = new TextBlock { FontSize = 11 };
+            var setCoverContent = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            setCoverContent.Children.Add(new FontIcon { Glyph = "\uE734", FontSize = 11 });
+            setCoverContent.Children.Add(_repositorySetCoverPreviewLabel);
+            _repositorySetCoverPreviewButton = new Button
+            {
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(8, 3, 8, 3),
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x99, 0, 0, 0)),
+                Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+                Content = setCoverContent,
+                Visibility = Visibility.Collapsed
+            };
+            _repositorySetCoverPreviewButton.Click += OnSetShownPreviewAsCoverClicked;
+
+            var previewFooter = new Grid
+            {
+                Margin = new Thickness(10),
+                ColumnSpacing = 8,
+                VerticalAlignment = VerticalAlignment.Bottom
+            };
+            previewFooter.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            previewFooter.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(_repositoryPreviewCaptionHost, 0);
+            Grid.SetColumn(_repositorySetCoverPreviewButton, 1);
+            previewFooter.Children.Add(_repositoryPreviewCaptionHost);
+            previewFooter.Children.Add(_repositorySetCoverPreviewButton);
+            previewFrame.Children.Add(previewFooter);
 
             _repositoryPreviousPreviewButton = CreatePreviewNavigationButton("\uE76B", HorizontalAlignment.Left, -1);
             _repositoryNextPreviewButton = CreatePreviewNavigationButton("\uE76C", HorizontalAlignment.Right, 1);
@@ -1324,7 +1369,6 @@ public sealed partial class WorkspacePage
                 string? previewPath = FindPreviewImageForMod(modPath, targetMod.Files);
                 if (!string.IsNullOrWhiteSpace(previewPath) && File.Exists(previewPath))
                 {
-                    RememberLocalPreviewFile(modPath, Path.GetFileName(previewPath));
                     targetMod.CoverImageSource = await ImageService.LoadLocalBitmapAsync(previewPath, decodePixelWidth: 420);
                 }
 
@@ -1387,6 +1431,47 @@ public sealed partial class WorkspacePage
             ToolTipService.SetToolTip(_repositoryNextPreviewButton, nextLabel);
             AutomationProperties.SetName(_repositoryNextPreviewButton, nextLabel);
         }
+
+        if (_repositorySetCoverPreviewButton is not null && _repositorySetCoverPreviewLabel is not null)
+        {
+            string setCoverLabel = T("LocalLibrary.SetAsCover");
+            _repositorySetCoverPreviewLabel.Text = setCoverLabel;
+            ToolTipService.SetToolTip(_repositorySetCoverPreviewButton, setCoverLabel);
+            AutomationProperties.SetName(_repositorySetCoverPreviewButton, setCoverLabel);
+        }
+    }
+
+    private async void OnSetShownPreviewAsCoverClicked(object sender, RoutedEventArgs e)
+    {
+        await _host.RunUiActionAsync("OnSetShownPreviewAsCoverClicked", async () =>
+        {
+            SecondLevelFolderItem? mod = GetSelectedSecondLevelItem();
+            if (mod is null || _repositoryWorkspaceBusy || string.IsNullOrWhiteSpace(_repositoryShownPreviewPath))
+            {
+                return;
+            }
+
+            IReadOnlyList<string> candidates = GetPreviewCandidatesForMod(mod.Path, mod.Files);
+            string? shown = candidates.FirstOrDefault(
+                image => string.Equals(image, _repositoryShownPreviewPath, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrWhiteSpace(shown) || !File.Exists(shown))
+            {
+                return;
+            }
+
+            string? preferredFileName = candidates.Count > 0
+                && string.Equals(shown, candidates[0], StringComparison.OrdinalIgnoreCase)
+                ? null
+                : Path.GetFileName(shown);
+            RememberLocalPreviewFile(mod.Path, preferredFileName);
+            mod.CoverImageSource = PreviewImage.Source
+                ?? await ImageService.LoadLocalBitmapAsync(shown, decodePixelWidth: 420);
+            if (string.Equals(GetSelectedSecondLevelItem()?.Path, mod.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateRepositoryPreviewCaption(mod);
+            }
+            _services.Status.Notify(T("LocalLibrary.PreviewUpdated", mod.Name));
+        });
     }
 
     internal IReadOnlySet<string>? TryGetCachedModIniReferencedImages(string? modPath)
@@ -1481,7 +1566,7 @@ public sealed partial class WorkspacePage
                     break;
                 }
 
-                bool loaded = await SetPreviewImageAsync(next, requestVersion);
+                bool loaded = await SetPreviewImageAsync(next, requestVersion, updateCoverImage: false);
                 if (requestVersion != _previewImageRequestVersion
                     || !string.Equals(GetSelectedSecondLevelItem()?.Path, mod.Path, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1490,7 +1575,6 @@ public sealed partial class WorkspacePage
 
                 if (loaded)
                 {
-                    RememberLocalPreviewFile(mod.Path, Path.GetFileName(next));
                     return;
                 }
 
@@ -1528,7 +1612,8 @@ public sealed partial class WorkspacePage
             shown = images.FirstOrDefault(image => string.Equals(image, _repositoryShownPreviewPath, StringComparison.OrdinalIgnoreCase));
         }
 
-        shown ??= mod is null ? null : FindPreviewImageForMod(mod.Path, mod.Files);
+        string? cover = mod is null ? null : FindPreviewImageForMod(mod.Path, mod.Files);
+        shown ??= cover;
         bool hasMultiple = shown is not null && images.Count > 1;
         if (_repositoryPreviousPreviewButton is not null)
         {
@@ -1540,6 +1625,15 @@ public sealed partial class WorkspacePage
         {
             _repositoryNextPreviewButton.Visibility = hasMultiple ? Visibility.Visible : Visibility.Collapsed;
             _repositoryNextPreviewButton.IsEnabled = hasMultiple && !_repositoryWorkspaceBusy;
+        }
+
+        if (_repositorySetCoverPreviewButton is not null)
+        {
+            bool canSetAsCover = hasMultiple
+                && shown is not null
+                && !string.Equals(shown, cover, StringComparison.OrdinalIgnoreCase);
+            _repositorySetCoverPreviewButton.Visibility = canSetAsCover ? Visibility.Visible : Visibility.Collapsed;
+            _repositorySetCoverPreviewButton.IsEnabled = canSetAsCover && !_repositoryWorkspaceBusy;
         }
 
         if (shown is null)

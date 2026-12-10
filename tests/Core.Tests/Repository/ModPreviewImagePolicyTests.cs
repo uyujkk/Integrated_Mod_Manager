@@ -235,6 +235,16 @@ public sealed class ModPreviewImagePolicyTests : IDisposable
         Assert.Equal(
             [@"C:\Mod\preview.jpg", @"C:\Mod\preview-2.jpg", @"C:\Mod\preview-3.jpg", @"C:\Mod\preview-10.jpg"],
             ModPreviewImagePolicy.GetPreviewCandidates(multiOnline, Extensions));
+
+        string[] numberedScreenshots =
+        [
+            @"C:\Mod\Screenshot 10.png",
+            @"C:\Mod\Screenshot 2.png"
+        ];
+        IReadOnlyList<string> screenshotCandidates = ModPreviewImagePolicy.GetPreviewCandidates(numberedScreenshots, Extensions);
+        Assert.Equal([@"C:\Mod\Screenshot 2.png", @"C:\Mod\Screenshot 10.png"], screenshotCandidates);
+        Assert.Equal(screenshotCandidates[0], ModPreviewImagePolicy.SelectPreviewImage(numberedScreenshots, Extensions));
+        Assert.Equal(screenshotCandidates[0], ModPreviewImagePolicy.SelectPreviewImage(numberedScreenshots, Extensions, preferredFileName: null));
     }
 
     [Fact]

@@ -680,6 +680,7 @@
   "LocalLibrary.SelectAFirstLevelFolderFirst": "Сначала выберите папку первого уровня.",
   "LocalLibrary.SelectASecondLevelModBefore": "Выберите мод второго уровня, прежде чем перетаскивать изображение.",
   "LocalLibrary.SetAValidModStorageFolder": "Сначала задайте корректную папку хранилища модов.",
+  "LocalLibrary.SetAsCover": "Сделать обложкой",
   "LocalLibrary.ShortcutsWereDetectedFromTheMod": "Горячие клавиши найдены в INI-файлах мода; их можно изменить справа.",
   "LocalLibrary.SourceFolder": "исходная папка",
   "LocalLibrary.SwitchSameCharacterMod": "Смена мода того же персонажа: {0}",

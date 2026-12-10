@@ -680,6 +680,7 @@
   "LocalLibrary.SelectAFirstLevelFolderFirst": "Select a first-level folder first.",
   "LocalLibrary.SelectASecondLevelModBefore": "Select a second-level mod before dropping an image.",
   "LocalLibrary.SetAValidModStorageFolder": "Set a valid mod storage folder first.",
+  "LocalLibrary.SetAsCover": "Set as cover",
   "LocalLibrary.ShortcutsWereDetectedFromTheMod": "Shortcuts were detected from the Mod INI files and can be adjusted on the right.",
   "LocalLibrary.SourceFolder": "source folder",
   "LocalLibrary.SwitchSameCharacterMod": "Switch same-character mod: {0}",

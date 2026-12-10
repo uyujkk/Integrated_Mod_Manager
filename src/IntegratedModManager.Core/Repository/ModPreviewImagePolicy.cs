@@ -141,11 +141,15 @@ public static class ModPreviewImagePolicy
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(imageExtensions);
 
-        IReadOnlyList<string> fileList = files as IReadOnlyList<string> ?? files.ToList();
+        IReadOnlyList<string> candidates = GetPreviewCandidates(files, imageExtensions, iniReferencedPaths);
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
         if (!string.IsNullOrWhiteSpace(preferredFileName))
         {
             string trimmedPreference = preferredFileName.Trim();
-            IReadOnlyList<string> candidates = GetPreviewCandidates(fileList, imageExtensions, iniReferencedPaths);
             foreach (string candidate in candidates)
             {
                 if (string.Equals(Path.GetFileName(candidate), trimmedPreference, StringComparison.OrdinalIgnoreCase))
@@ -155,7 +159,7 @@ public static class ModPreviewImagePolicy
             }
         }
 
-        return SelectPreviewImage(fileList, imageExtensions, iniReferencedPaths);
+        return candidates[0];
     }
 
     /// <summary>
@@ -199,38 +203,7 @@ public static class ModPreviewImagePolicy
         IEnumerable<string> files,
         IReadOnlyCollection<string> imageExtensions,
         IReadOnlySet<string>? iniReferencedPaths = null)
-    {
-        ArgumentNullException.ThrowIfNull(files);
-        ArgumentNullException.ThrowIfNull(imageExtensions);
-
-        var extensions = new HashSet<string>(imageExtensions, StringComparer.OrdinalIgnoreCase);
-        if (extensions.Count == 0)
-        {
-            return null;
-        }
-
-        string? bestPath = null;
-        int bestPriority = int.MaxValue;
-
-        foreach (string file in files)
-        {
-            if (!TryGetPreviewCandidateStem(file, extensions, iniReferencedPaths, out string stem))
-            {
-                continue;
-            }
-
-            int priority = GetPreviewPriority(stem);
-            if (bestPath is null
-                || priority < bestPriority
-                || (priority == bestPriority && StringComparer.CurrentCultureIgnoreCase.Compare(file, bestPath) < 0))
-            {
-                bestPath = file;
-                bestPriority = priority;
-            }
-        }
-
-        return bestPath;
-    }
+        => GetPreviewCandidates(files, imageExtensions, iniReferencedPaths).FirstOrDefault();
 
     private static bool TryGetPreviewCandidateStem(
         string file,

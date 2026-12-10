@@ -148,11 +148,5 @@ public sealed class WorkspaceProductivityTests
         restored.Normalize();
         Assert.Null(restored.PreviewFileFor("Bad/Path"));
         Assert.Equal("preview.jpg", restored.PreviewFileFor("good/path"));
-
-        // Remapping follows a cover renamed by ModUpdateReplacement (.before-update).
-        Assert.False(restored.RemapPreviewFile("good/path", null));
-        Assert.False(restored.RemapPreviewFile("good/path", new Dictionary<string, string> { ["other.png"] = "other.before-update.png" }));
-        Assert.True(restored.RemapPreviewFile("good/path", new Dictionary<string, string> { ["PREVIEW.JPG"] = "preview.before-update.jpg" }));
-        Assert.Equal("preview.before-update.jpg", restored.PreviewFileFor("good/path"));
     }
 }

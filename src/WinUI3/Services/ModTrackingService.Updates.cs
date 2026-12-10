@@ -2,7 +2,6 @@ using System.Text.Json;
 using IntegratedModManager.Core.Archives;
 using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Online;
-using IntegratedModManager.Core.Repository;
 using IntegratedModManager.Core.Updates;
 
 namespace ModFolderCopier.WinUI;
@@ -126,14 +125,6 @@ internal sealed partial class ModTrackingService
             ModUpdateReplacementResult replaced = await Task.Run(() => ModUpdateReplacement.Replace(snapshot, payload, backupRoot,
                 JsonSerializer.Serialize(origin), task.Cancellation.Token));
             committed = true;
-            if (replaced.RenamedImages is { Count: > 0 }
-                && _services.Workspace.LocalLibraries.TryGetValue(
-                    WorkspaceIdentity.Library(repositoryId, repositoryPath),
-                    out LocalLibraryState? localLibrary))
-            {
-                string relativeModPath = WorkspaceIdentity.Relative(repositoryPath, result.Path);
-                localLibrary.RemapPreviewFile(relativeModPath, replaced.RenamedImages);
-            }
             origin.LastKnownUpdatedAt = mod.UpdatedAt;
             origin.DownloadFileId = selected.FileId;
             origin.DownloadFileName = selected.FileName;

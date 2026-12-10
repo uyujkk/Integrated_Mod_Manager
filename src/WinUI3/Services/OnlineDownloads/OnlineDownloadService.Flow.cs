@@ -482,9 +482,11 @@ internal sealed partial class OnlineDownloadService
 
         string? savedUrl = await SaveOnlinePreviewImageAsync(modFolder, mod, details, cancellationToken);
         if (!string.IsNullOrWhiteSpace(savedUrl)
-            && _services.Tracking.Origins.TryGetValue(modFolder, out TrackedModOrigin? origin))
+            && _services.Tracking.Origins.TryGetValue(modFolder, out TrackedModOrigin? origin)
+            && !string.Equals(origin.PreviewUrl, savedUrl, StringComparison.Ordinal))
         {
             origin.PreviewUrl = savedUrl;
+            _host.SaveShellConfig();
         }
 
         return savedUrl;

@@ -6,12 +6,7 @@ namespace IntegratedModManager.Core.Updates;
 
 public sealed record ModUpdateSnapshot(string Repository, string ModPath, string Fingerprint);
 /// <param name="PreservedImages">Top-level preview images carried over from the old folder (file names in the new folder).</param>
-/// <param name="RenamedImages">Original top-level preview filenames renamed during carry-over (old name -> new name).</param>
-public sealed record ModUpdateReplacementResult(
-    string ModPath,
-    string BackupPath,
-    IReadOnlyList<string> PreservedImages,
-    IReadOnlyDictionary<string, string>? RenamedImages = null);
+public sealed record ModUpdateReplacementResult(string ModPath, string BackupPath, IReadOnlyList<string> PreservedImages);
 
 /// <summary>Stage a complete replacement, retain the original, and refuse stale or linked inputs.</summary>
 public static class ModUpdateReplacement
@@ -67,8 +62,7 @@ public static class ModUpdateReplacement
             if (Capture(snapshot.Repository, snapshot.ModPath).Fingerprint != snapshot.Fingerprint)
                 throw new IOException("The original Mod changed after the update was confirmed. Check your edits and retry.");
             // Previews (downloaded or user-chosen) live beside the Mod files; most update archives carry none.
-            (IReadOnlyList<string> preserved, IReadOnlyDictionary<string, string> renamed) =
-                CarryOverPreviewImages(snapshot.ModPath, stage, cancellationToken);
+            IReadOnlyList<string> preserved = CarryOverPreviewImages(snapshot.ModPath, stage, cancellationToken);
             Directory.CreateDirectory(backup);
             File.WriteAllText(Path.Combine(backup, "update.json"), JsonSerializer.Serialize(new
             {
@@ -85,7 +79,7 @@ public static class ModUpdateReplacement
                 Directory.Move(originalBackup, snapshot.ModPath);
                 throw;
             }
-            return new(snapshot.ModPath, originalBackup, preserved, renamed);
+            return new(snapshot.ModPath, originalBackup, preserved);
         }
         finally
         {
@@ -108,11 +102,9 @@ public static class ModUpdateReplacement
     /// copied as is; a same-named image with different content keeps the update's file and the old one
     /// is saved as "name.before-update.ext". Subfolders (textures) are never touched.
     /// </summary>
-    private static (IReadOnlyList<string> Preserved, IReadOnlyDictionary<string, string> Renamed) CarryOverPreviewImages(
-        string original, string stage, CancellationToken cancellationToken)
+    private static IReadOnlyList<string> CarryOverPreviewImages(string original, string stage, CancellationToken cancellationToken)
     {
         var preserved = new List<string>();
-        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string source in Directory.EnumerateFiles(original).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -129,9 +121,8 @@ public static class ModUpdateReplacement
             string kept = UniqueName(stage, Path.GetFileNameWithoutExtension(name) + ".before-update", Path.GetExtension(name));
             File.Copy(source, Path.Combine(stage, kept));
             preserved.Add(kept);
-            renamed[name] = kept;
         }
-        return (preserved, renamed);
+        return preserved;
     }
 
     private static string UniqueName(string directory, string stem, string extension)

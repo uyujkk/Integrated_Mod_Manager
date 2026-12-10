@@ -1385,7 +1385,7 @@ public sealed partial class WorkspacePage
         }
     }
 
-    private async Task<bool> SetPreviewImageAsync(string? imagePath, int requestVersion)
+    private async Task<bool> SetPreviewImageAsync(string? imagePath, int requestVersion, bool updateCoverImage = true)
     {
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
         {
@@ -1408,7 +1408,7 @@ public sealed partial class WorkspacePage
 
         _repositoryShownPreviewPath = imagePath;
         PreviewImage.Source = bitmap;
-        if (GetSelectedSecondLevelItem() is { } selected) selected.CoverImageSource = bitmap;
+        if (updateCoverImage && GetSelectedSecondLevelItem() is { } selected) selected.CoverImageSource = bitmap;
         PreviewHintTextBlock.Visibility = Visibility.Collapsed;
         UpdateRepositoryPreviewCaption(GetSelectedSecondLevelItem());
         return true;

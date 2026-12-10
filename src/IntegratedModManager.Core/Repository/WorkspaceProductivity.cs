@@ -90,30 +90,6 @@ public sealed class LocalLibraryState
         return true;
     }
 
-    public bool RemapPreviewFile(string relativePath, IReadOnlyDictionary<string, string>? renamedFiles)
-    {
-        if (string.IsNullOrWhiteSpace(relativePath) || renamedFiles is null || renamedFiles.Count == 0)
-        {
-            return false;
-        }
-
-        string? current = PreviewFileFor(relativePath);
-        if (string.IsNullOrWhiteSpace(current))
-        {
-            return false;
-        }
-
-        foreach (KeyValuePair<string, string> pair in renamedFiles)
-        {
-            if (string.Equals(pair.Key, current, StringComparison.OrdinalIgnoreCase))
-            {
-                return SetPreviewFile(relativePath, pair.Value);
-            }
-        }
-
-        return false;
-    }
-
     public static string? NormalizePreviewFileName(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName))
