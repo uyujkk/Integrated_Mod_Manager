@@ -61,7 +61,53 @@ public enum TagEditMode { Add, Remove, Replace }
 public sealed class LocalLibraryState
 {
     public Dictionary<string, List<string>> ModTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> ModPreviewFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<LocalModFilter> Filters { get; set; } = [];
+
+    public string? PreviewFileFor(string relativePath)
+        => ModPreviewFiles.TryGetValue(relativePath, out string? fileName) ? NormalizePreviewFileName(fileName) : null;
+
+    public bool SetPreviewFile(string relativePath, string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return false;
+        }
+
+        string? normalized = NormalizePreviewFileName(fileName);
+        if (normalized is null)
+        {
+            return ModPreviewFiles.Remove(relativePath);
+        }
+
+        if (ModPreviewFiles.TryGetValue(relativePath, out string? existing)
+            && string.Equals(existing, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        ModPreviewFiles[relativePath] = normalized;
+        return true;
+    }
+
+    public static string? NormalizePreviewFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        string trimmed = fileName.Trim();
+        if (trimmed.Length > 260
+            || trimmed.IndexOfAny(['/', '\\', ':']) >= 0
+            || trimmed is "." or ".."
+            || trimmed.Any(char.IsControl))
+        {
+            return null;
+        }
+
+        return trimmed;
+    }
 
     public string[] TagsFor(string relativePath)
         => ModTags.TryGetValue(relativePath, out var tags) ? NormalizeTags(tags) : [];
@@ -109,6 +155,11 @@ public sealed class LocalLibraryState
             ModTags[newRelative.TrimEnd('/') + "/" + key[prefix.Length..]] = ModTags[key];
             ModTags.Remove(key);
         }
+        foreach (string key in ModPreviewFiles.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            ModPreviewFiles[newRelative.TrimEnd('/') + "/" + key[prefix.Length..]] = ModPreviewFiles[key];
+            ModPreviewFiles.Remove(key);
+        }
         foreach (var filter in Filters.Where(item => item.Character.Equals(oldRelative, StringComparison.OrdinalIgnoreCase)))
             filter.Character = newRelative;
     }
@@ -117,6 +168,11 @@ public sealed class LocalLibraryState
     {
         ModTags = (ModTags ?? []).GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => NormalizeTags(group.Last().Value).ToList(), StringComparer.OrdinalIgnoreCase);
+        ModPreviewFiles = (ModPreviewFiles ?? [])
+            .Select(pair => (pair.Key, Value: NormalizePreviewFileName(pair.Value)))
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Value is not null)
+            .GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Last().Value!, StringComparer.OrdinalIgnoreCase);
         Filters = (Filters ?? []).Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Name))
             .GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Select(group => group.First()).Take(50).ToList();
         foreach (var filter in Filters)
