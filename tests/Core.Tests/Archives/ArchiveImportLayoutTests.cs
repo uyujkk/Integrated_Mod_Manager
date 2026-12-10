@@ -166,6 +166,132 @@ public sealed class ArchiveImportLayoutTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(empty, "Only")));
     }
 
+    [Fact]
+    public void HoistUnwrapsNestedSingleFolderWrappersUpToDepthCap()
+    {
+        string nestedSameName = Extracted("hoist-nested",
+            Path.Combine("Mualani", "Mualani", "mod.ini"),
+            Path.Combine("Mualani", "Mualani", "preview.jpg"),
+            Path.Combine("Mualani", "Mualani", "res", "a.dds"));
+
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolder(nestedSameName));
+        Assert.True(File.Exists(Path.Combine(nestedSameName, "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(nestedSameName, "preview.jpg")));
+        Assert.True(File.Exists(Path.Combine(nestedSameName, "res", "a.dds")));
+        Assert.False(Directory.Exists(Path.Combine(nestedSameName, "Mualani")));
+
+        string deep = Extracted("hoist-deep",
+            Path.Combine("L1", "L2", "L3", "L4", "L5", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolder(deep));
+        // Capped at 4 hoisted levels, leaving only L5\mod.ini.
+        Assert.True(File.Exists(Path.Combine(deep, "L5", "mod.ini")));
+
+        string disabledNested = Extracted("hoist-disabled",
+            Path.Combine("Wrapper", "DISABLED Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolder(disabledNested));
+        // Wrapper is hoisted once, then hoisting stops at the DISABLED folder so it stays disabled.
+        Assert.True(File.Exists(Path.Combine(disabledNested, "DISABLED Variant", "mod.ini")));
+        Assert.False(File.Exists(Path.Combine(disabledNested, "mod.ini")));
+
+        string singlePass = Extracted("hoist-single-pass",
+            Path.Combine("Wrapper", "Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolder(singlePass, maxDepth: 1));
+        Assert.True(File.Exists(Path.Combine(singlePass, "Variant", "mod.ini")));
+        Assert.False(ArchiveImportLayout.HoistSingleTopFolder(singlePass, maxDepth: 0));
+    }
+
+    [Fact]
+    public void HoistForReplacementMatchesInstalledRelativeIniPathsAcrossSingleAndMultiLayerLayouts()
+    {
+        // Case 1: Legacy 1-pass install left Variant/mod.ini; replacement archive has Wrapper/Variant/mod.ini.
+        string legacyInstalled = Extracted("replace-legacy-installed", Path.Combine("Variant", "mod.ini"));
+        string legacyPayload = Extracted("replace-legacy-payload", Path.Combine("Wrapper", "Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(legacyPayload, legacyInstalled));
+        Assert.True(File.Exists(Path.Combine(legacyPayload, "Variant", "mod.ini")));
+        Assert.False(File.Exists(Path.Combine(legacyPayload, "mod.ini")));
+
+        // Case 2: Fresh multi-pass install hoisted Outer/Inner to Variant/mod.ini + README.txt;
+        // replacement with the same Outer/Inner/Variant/mod.ini layout must also hoist 2 levels.
+        string multiInstalled = Extracted("replace-multi-installed",
+            "README.txt",
+            Path.Combine("Variant", "mod.ini"));
+        string multiPayload = Extracted("replace-multi-payload",
+            Path.Combine("Outer", "Inner", "README.txt"),
+            Path.Combine("Outer", "Inner", "Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(multiPayload, multiInstalled));
+        Assert.True(File.Exists(Path.Combine(multiPayload, "README.txt")));
+        Assert.True(File.Exists(Path.Combine(multiPayload, "Variant", "mod.ini")));
+        Assert.False(Directory.Exists(Path.Combine(multiPayload, "Inner")));
+
+        // Case 3: Refactored archive with no overlapping INI paths falls back to standard full hoist.
+        string refactoredInstalled = Extracted("replace-old-ini", Path.Combine("OldDir", "old.ini"));
+        string refactoredPayload = Extracted("replace-new-ini", Path.Combine("Outer", "Inner", "new.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(refactoredPayload, refactoredInstalled));
+        Assert.True(File.Exists(Path.Combine(refactoredPayload, "new.ini")));
+
+        // Case 4: Missing or INI-less installed directory falls back to standard full hoist.
+        string missingPayload = Extracted("replace-missing-existing", Path.Combine("Outer", "Inner", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(missingPayload, Path.Combine(_root, "does-not-exist")));
+        Assert.True(File.Exists(Path.Combine(missingPayload, "mod.ini")));
+
+        string noIniInstalled = Extracted("replace-no-ini-installed", "readme.txt");
+        string noIniPayload = Extracted("replace-no-ini-payload", Path.Combine("Outer", "Inner", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(noIniPayload, noIniInstalled));
+        Assert.True(File.Exists(Path.Combine(noIniPayload, "mod.ini")));
+
+        // Case 5: OS clutter (desktop.ini) is excluded from replacement INI matching so Variant/mod.ini is preserved.
+        string desktopIniInstalled = Extracted("replace-desktop-installed",
+            "desktop.ini",
+            Path.Combine("Variant", "mod.ini"));
+        string desktopIniPayload = Extracted("replace-desktop-payload",
+            Path.Combine("Wrapper", "Variant", "desktop.ini"),
+            Path.Combine("Wrapper", "Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(desktopIniPayload, desktopIniInstalled));
+        Assert.True(File.Exists(Path.Combine(desktopIniPayload, "Variant", "mod.ini")));
+        Assert.False(File.Exists(Path.Combine(desktopIniPayload, "mod.ini")));
+
+        // Case 6: Retained root clutter blocks unreachable deeper hoists so a reachable shallower match is chosen.
+        string clutterInstalled = Extracted("replace-clutter-installed",
+            Path.Combine("B", "C", "mod.ini"));
+        string clutterPayload = Extracted("replace-clutter-payload",
+            "Thumbs.db",
+            Path.Combine("Wrapper", "B", "C", "Thumbs.db"),
+            Path.Combine("Wrapper", "B", "C", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(clutterPayload, clutterInstalled));
+        Assert.True(File.Exists(Path.Combine(clutterPayload, "B", "C", "mod.ini")));
+    }
+
+    [Fact]
+    public void PlanUnwrapsNestedSingleFolderWrappersWhilePreservingOuterNameAndDisabledLeaves()
+    {
+        string extracted = Extracted("plan-nested",
+            Path.Combine("Outer", "Inner", "mod.ini"),
+            Path.Combine("Outer", "Inner", "preview.jpg"),
+            Path.Combine("Outer", "Thumbs.db"));
+        string character = CharacterFolder("Char");
+
+        ArchiveImportPlan plan = ArchiveImportLayout.Plan(extracted, "Pack.zip", Extensions);
+        string installed = ArchiveImportLayout.Install(plan, character);
+
+        Assert.Equal(ArchiveLayoutKind.SingleFolder, plan.Kind);
+        Assert.Equal(Path.Combine(character, "Outer"), installed);
+        Assert.True(File.Exists(Path.Combine(installed, "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(installed, "preview.jpg")));
+
+        string disabledExtracted = Extracted("plan-disabled",
+            Path.Combine("ModA", "DISABLED Option", "mod.ini"));
+        ArchiveImportPlan disabledPlan = ArchiveImportLayout.Plan(disabledExtracted, "ModA.zip", Extensions);
+        string disabledInstalled = ArchiveImportLayout.Install(disabledPlan, character);
+        Assert.Equal(Path.Combine(character, "ModA"), disabledInstalled);
+        Assert.True(File.Exists(Path.Combine(disabledInstalled, "DISABLED Option", "mod.ini")));
+
+        string emptyLeaf = Path.Combine(_root, "plan-empty-leaf");
+        Directory.CreateDirectory(Path.Combine(emptyLeaf, "Outer", "EmptyInner"));
+        ArchiveImportPlan emptyPlan = ArchiveImportLayout.Plan(emptyLeaf, "Pack.zip", Extensions);
+        Assert.Equal(ArchiveLayoutKind.SingleFolder, emptyPlan.Kind);
+        Assert.Equal("Outer", emptyPlan.ModFolderName);
+    }
+
     private string Extracted(string name, params string[] files)
     {
         string root = Path.Combine(_root, "extracted-" + name);
