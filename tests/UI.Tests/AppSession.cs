@@ -246,6 +246,32 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(600);
     }
 
+    /// <summary>
+    /// Finds an element by name and invokes it, finding it again while it can't be clicked. A character in the list is
+    /// only text to UI Automation, so it gets a mouse click; right after a start the startup scan may be refilling the
+    /// list, and the text found a moment ago can be off the screen (NoClickablePointException) or gone.
+    /// </summary>
+    public void InvokeByName(string name, TimeSpan? timeout = null)
+    {
+        TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            AutomationElement element = FindByName(name, limit);
+            try
+            {
+                Invoke(element);
+                return;
+            }
+            catch (Exception ex) when ((ex is FlaUI.Core.Exceptions.NoClickablePointException
+                or FlaUI.Core.Exceptions.ElementNotAvailableException or System.Runtime.InteropServices.COMException)
+                && watch.Elapsed < limit)
+            {
+                Thread.Sleep(250);
+            }
+        }
+    }
+
     public JsonNode ShellConfig() => JsonNode.Parse(File.ReadAllText(Path.Combine(AppFolder, "beta-shell.json")))!;
 
     // The app saves its settings just after a change, so a test reads the file while it may be being written (#121).
