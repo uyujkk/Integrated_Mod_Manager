@@ -22,7 +22,7 @@ public sealed class VisibleEntryPointTests
     {
         using AppSession app = AppSession.Configured((shell, _) => shell["CurrentPrimarySection"] = "repository").Start();
         app.Resize(1400, 900);
-        AppSession.Invoke(app.FindByName("TestCharacter", TimeSpan.FromSeconds(15)));
+        app.InvokeByName("TestCharacter", TimeSpan.FromSeconds(15));
 
         ShownButton(app, "OpenCharacterFolderButton");
         Assert.Equal(string.Format(app.Text("CharacterSelection.OpenCharacterFolder"), "TestCharacter"), app.Find("OpenCharacterFolderButton").Name);
