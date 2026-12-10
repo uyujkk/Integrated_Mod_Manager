@@ -17,7 +17,7 @@ public sealed partial class MainWindow
         int selectedIndex = 0)
     {
         List<string> navigationImages = imageUrls?
-            .Where(url => Uri.TryCreate(url, UriKind.Absolute, out _))
+            .Where(IsNavigableImageSource)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList() ?? [];
         if (source is null && navigationImages.Count == 0)
@@ -171,7 +171,7 @@ public sealed partial class MainWindow
             BitmapImage? cachedImage = null;
             try
             {
-                cachedImage = await _services.Images.LoadOnlineBitmapAsync(navigationImages[currentIndex], cts.Token, highPriority: true);
+                cachedImage = await LoadImageViewerBitmapAsync(navigationImages[currentIndex], cts.Token);
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
             {
@@ -222,6 +222,42 @@ public sealed partial class MainWindow
         overlay.Loaded += (_, _) => overlay.Focus(FocusState.Programmatic);
         await DisplayImageAsync(currentIndex);
         await completion.Task;
+    }
+
+    private static bool IsWebImageUrl(string? value)
+        => !string.IsNullOrWhiteSpace(value)
+            && Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    private static bool IsNavigableImageSource(string? value)
+        => IsWebImageUrl(value) || (!string.IsNullOrWhiteSpace(value) && File.Exists(value));
+
+    private async Task<BitmapImage?> LoadImageViewerBitmapAsync(string sourcePathOrUrl, CancellationToken cancellationToken)
+    {
+        if (IsWebImageUrl(sourcePathOrUrl))
+        {
+            return await _services.Images.LoadOnlineBitmapAsync(sourcePathOrUrl, cancellationToken, highPriority: true);
+        }
+
+        if (!File.Exists(sourcePathOrUrl))
+        {
+            return null;
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return await ImageService.LoadLocalBitmapAsync(sourcePathOrUrl);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogApplicationIssue("Local image viewer load", ex);
+            return null;
+        }
     }
 
     private Button CreateImageViewerNavigationButton(string glyph, string tooltip)

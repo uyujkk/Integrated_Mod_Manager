@@ -66,6 +66,24 @@ public sealed class GameBananaWebTests : IDisposable
     public void TheModPageIsRebuiltOnlyForThatModsOwnPage(int itemId, string? profileUrl, string? expected)
         => Assert.Equal(expected, GameBananaWeb.ModPage(itemId, profileUrl)?.AbsoluteUri);
 
+    [Theory]
+    [InlineData("https://gamebanana.com/mods/654321", true, 654321)]
+    [InlineData("https://www.gamebanana.com/mods/654321/", true, 654321)]
+    [InlineData("https://gamebanana.com/Mods/42?tab=files#top", true, 42)]
+    [InlineData("http://gamebanana.com/mods/42", false, 0)]
+    [InlineData("https://gamebanana.com/mods/42/download", false, 0)]
+    [InlineData("https://gamebanana.com/wips/42", false, 0)]
+    [InlineData("https://gamebanana.com/mods/0", false, 0)]
+    [InlineData("https://gamebanana.com/mods/abc", false, 0)]
+    [InlineData("https://example.com/mods/42", false, 0)]
+    [InlineData("", false, 0)]
+    [InlineData(null, false, 0)]
+    public void TryParseModIdAcceptsOnlyValidGameBananaModUrls(string? url, bool expectedOk, int expectedId)
+    {
+        Assert.Equal(expectedOk, GameBananaWeb.TryParseModId(url, out int itemId));
+        Assert.Equal(expectedId, itemId);
+    }
+
     [Fact]
     public void TheProfileIsInTheCacheFolder()
         => Assert.Equal(Path.Combine(@"C:\IMM\WinUI3", "cache", "gamebanana-webview2"), GameBananaWeb.ProfileFolder(@"C:\IMM\WinUI3"));

@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using IntegratedModManager.Core.Configuration;
+using IntegratedModManager.Core.Online;
 using IntegratedModManager.Core.Repository;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml;
@@ -46,6 +47,12 @@ public sealed partial class WorkspacePage
     private TextBlock? _repositoryLinkEditorTitle;
     private TextBlock? _repositoryPreviewCaption;
     private Border? _repositoryPreviewCaptionHost;
+    private Button? _repositoryPreviousPreviewButton;
+    private Button? _repositoryNextPreviewButton;
+    private string? _repositoryShownPreviewPath;
+    private Button? _repositoryFetchOnlinePreviewButton;
+    private readonly HashSet<string> _fetchingOnlinePreviews = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> _modIniReferencedImagesCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<SecondLevelFolderItem, Task<long?>> _modSizeTasks = [];
     private TextBlock? _repositoryTargetStatus;
     private int _repositorySizeRevision;
@@ -317,20 +324,35 @@ public sealed partial class WorkspacePage
         // Parent is not reliable before load; go through the owning controls instead.
         if (PreviewDropBorder.Child is Grid previewHost && previewHost.Children.Contains(PreviewHintTextBlock))
         {
-            var previewIcon = new FontIcon { Glyph = "\uEB9F", FontSize = 28, Opacity = 0.6 };
+            var previewIcon = new FontIcon { Glyph = "\uEB9F", FontSize = 28, Opacity = 0.6, IsHitTestVisible = false };
+            _repositoryFetchOnlinePreviewButton = new Button
+            {
+                Style = (Style)Application.Current.Resources["SecondaryButtonStyle"],
+                Margin = new Thickness(0, 6, 0, 0),
+                Padding = new Thickness(12, 6, 12, 6),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            _repositoryFetchOnlinePreviewButton.Click += OnFetchOnlinePreviewClicked;
             var previewEmpty = new StackPanel
             {
-                Spacing = 4, IsHitTestVisible = false,
+                Spacing = 4,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
             previewHost.Children.Remove(PreviewHintTextBlock);
             PreviewHintTextBlock.Margin = new Thickness(18, 0, 18, 0);
+            PreviewHintTextBlock.IsHitTestVisible = false;
             previewEmpty.Children.Add(previewIcon);
             previewEmpty.Children.Add(PreviewHintTextBlock);
+            previewEmpty.Children.Add(_repositoryFetchOnlinePreviewButton);
             previewHost.Children.Add(previewEmpty);
-            void UpdatePreviewIcon() => previewIcon.Visibility =
-                PreviewHintTextBlock.Visibility == Visibility.Visible && PreviewDropBorder.ActualHeight >= 120
-                    ? Visibility.Visible : Visibility.Collapsed;
+            void UpdatePreviewIcon()
+            {
+                previewIcon.Visibility =
+                    PreviewHintTextBlock.Visibility == Visibility.Visible && PreviewDropBorder.ActualHeight >= 150
+                        ? Visibility.Visible : Visibility.Collapsed;
+                UpdateFetchOnlinePreviewButton();
+            }
             UpdatePreviewIcon();
             PreviewHintTextBlock.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdatePreviewIcon());
             PreviewDropBorder.SizeChanged += (_, _) => UpdatePreviewIcon();
@@ -373,6 +395,11 @@ public sealed partial class WorkspacePage
                 Visibility = Visibility.Collapsed
             };
             previewFrame.Children.Add(_repositoryPreviewCaptionHost);
+
+            _repositoryPreviousPreviewButton = CreatePreviewNavigationButton("\uE76B", HorizontalAlignment.Left, -1);
+            _repositoryNextPreviewButton = CreatePreviewNavigationButton("\uE76C", HorizontalAlignment.Right, 1);
+            previewFrame.Children.Add(_repositoryPreviousPreviewButton);
+            previewFrame.Children.Add(_repositoryNextPreviewButton);
         }
         if (PreviewTab.Content is UIElement previewContent)
         {
@@ -390,6 +417,8 @@ public sealed partial class WorkspacePage
         ShortcutSectionSubtitleTextBlock.Visibility = Visibility.Collapsed;
         ShortcutHintTextBlock.Visibility = Visibility.Collapsed;
         PreviewTab.Header = T("RepositoryWorkspace.Preview");
+        UpdatePreviewNavigationButtonLabels();
+        UpdateFetchOnlinePreviewButton();
     }
 
     // A 16:9 frame at the column width, but never more than about a quarter of the workspace
@@ -601,6 +630,8 @@ public sealed partial class WorkspacePage
         ToolTipService.SetToolTip(_repositoryCopyModPath!, T("RepositoryWorkspace.CopyPath"));
         AutomationProperties.SetName(_repositoryCopyModPath, T("RepositoryWorkspace.CopyPath"));
         PreviewTab.Header = T("RepositoryWorkspace.Preview");
+        UpdatePreviewNavigationButtonLabels();
+        UpdateFetchOnlinePreviewButton();
         SelectionEyebrowTextBlock.Text = T("RepositoryWorkspace.CURRENTMOD");
         CurrentFolderTextBlock.Foreground = GetAppThemeBrush("AppNavDefaultForegroundBrush");
         DeploymentStateLabelTextBlock.Visibility = Visibility.Collapsed;
@@ -1120,7 +1151,13 @@ public sealed partial class WorkspacePage
             if (mod.CoverImageSource is not null || !_repositoryCoversLoading.Add(mod)) return;
             try
             {
-                string? path = FindPreviewImage(mod.Files);
+                if (ModPreviewImagePolicy.GetPreviewCandidates(mod.Files, _host.ImageExtensions).Count == 0) return;
+                IReadOnlySet<string>? iniReferenced = await EnsureModIniReferencedImagesAsync(mod.Path, mod.Files);
+                string? path = ModPreviewImagePolicy.SelectPreviewImage(
+                    mod.Files,
+                    _host.ImageExtensions,
+                    PreferredLocalPreviewFile(mod.Path),
+                    iniReferenced);
                 if (path is null || !File.Exists(path) || new FileInfo(path).Length > ImageService.MaxImageBytes) return;
                 BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(path, decodePixelWidth: 420);
                 mod.CoverImageSource = bitmap;
@@ -1159,6 +1196,7 @@ public sealed partial class WorkspacePage
         _repositoryInfoNoTags!.Visibility = tags.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _ = UpdateRepositoryInfoSizeAsync(mod);
         UpdateRepositoryPreviewCaption(mod);
+        UpdateFetchOnlinePreviewButton();
         int shortcuts = mod is null ? 0 : ModShortcutCount(mod);
         if (ShortcutTab is not null) ShortcutTab.Header = shortcuts > 0 ? T("Common.Shortcuts") + " · " + shortcuts : T("Common.Shortcuts");
         // With links, deploying replaces the character's deployed Mod (unless it keeps several); say which one.
@@ -1194,20 +1232,331 @@ public sealed partial class WorkspacePage
         ToolTipService.SetToolTip(_repositoryInfoSource, link.Length == 0 ? null : link);
         _repositoryInfoSource.Visibility = link.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _repositoryInfoSourceEmpty!.Visibility = link.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateFetchOnlinePreviewButton();
+    }
+
+    private (int ItemId, string? FallbackPreviewUrl) ResolveGameBananaPreviewSource(SecondLevelFolderItem? mod)
+    {
+        if (mod is null)
+        {
+            return (0, null);
+        }
+
+        if (_services.Tracking.Origins.TryGetValue(mod.Path, out TrackedModOrigin? origin) && origin.ItemId > 0)
+        {
+            return (origin.ItemId, origin.PreviewUrl);
+        }
+
+        string currentLink = (ModLinkTextBox.Text ?? string.Empty).Trim();
+        if (GameBananaWeb.TryParseModId(currentLink, out int boxItemId))
+        {
+            return (boxItemId, null);
+        }
+
+        if (_services.ShortcutBindings.Links.TryGetValue(mod.Path, out string? savedLink)
+            && GameBananaWeb.TryParseModId(savedLink, out int savedItemId))
+        {
+            return (savedItemId, null);
+        }
+
+        return (0, null);
+    }
+
+    private void UpdateFetchOnlinePreviewButton()
+    {
+        if (_repositoryFetchOnlinePreviewButton is null)
+        {
+            return;
+        }
+
+        SecondLevelFolderItem? mod = GetSelectedSecondLevelItem();
+        (int itemId, _) = ResolveGameBananaPreviewSource(mod);
+        bool show = PreviewHintTextBlock.Visibility == Visibility.Visible
+            && mod is not null
+            && itemId > 0
+            && string.IsNullOrWhiteSpace(FindPreviewImageForMod(mod.Path, mod.Files));
+        _repositoryFetchOnlinePreviewButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            return;
+        }
+
+        bool isFetching = _fetchingOnlinePreviews.Contains(mod!.Path);
+        _repositoryFetchOnlinePreviewButton.IsEnabled = !isFetching && !_repositoryWorkspaceBusy;
+        _repositoryFetchOnlinePreviewButton.Content = RepositoryIconLabel(
+            "\uE896",
+            T(isFetching ? "LocalLibrary.FetchingOnlinePreview" : "LocalLibrary.FetchOnlinePreview"));
+    }
+
+    private async void OnFetchOnlinePreviewClicked(object sender, RoutedEventArgs e)
+    {
+        await _host.RunUiActionAsync("OnFetchOnlinePreviewClicked", async () =>
+        {
+            SecondLevelFolderItem? mod = GetSelectedSecondLevelItem();
+            (int itemId, string? fallbackPreviewUrl) = ResolveGameBananaPreviewSource(mod);
+            if (mod is null || itemId <= 0 || !_fetchingOnlinePreviews.Add(mod.Path))
+            {
+                return;
+            }
+
+            string modPath = mod.Path;
+            UpdateFetchOnlinePreviewButton();
+            try
+            {
+                string? savedUrl = await _services.OnlineDownloads.FetchAndSaveLocalModPreviewAsync(
+                    modPath,
+                    itemId,
+                    fallbackPreviewUrl);
+                if (string.IsNullOrWhiteSpace(savedUrl))
+                {
+                    _services.Status.Notify(T("LocalLibrary.OnlinePreviewUnavailable"), InfoBarSeverity.Warning);
+                    return;
+                }
+
+                SecondLevelFolderItem targetMod = _services.Workspace.SecondLevelItems.FirstOrDefault(
+                    item => string.Equals(item.Path, modPath, StringComparison.OrdinalIgnoreCase)) ?? mod;
+                List<string> liveFiles = Directory.Exists(modPath) ? GetFiles(modPath) : targetMod.Files;
+                targetMod.Files.Clear();
+                targetMod.Files.AddRange(liveFiles);
+
+                _modIniReferencedImagesCache.Remove(modPath);
+                await EnsureModIniReferencedImagesAsync(modPath, targetMod.Files, forceRefresh: true);
+                string? previewPath = FindPreviewImageForMod(modPath, targetMod.Files);
+                if (!string.IsNullOrWhiteSpace(previewPath) && File.Exists(previewPath))
+                {
+                    RememberLocalPreviewFile(modPath, Path.GetFileName(previewPath));
+                    targetMod.CoverImageSource = await ImageService.LoadLocalBitmapAsync(previewPath, decodePixelWidth: 420);
+                }
+
+                if (string.Equals(GetSelectedSecondLevelItem()?.Path, modPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    UpdatePreviewForDirectory(modPath, targetMod.Files);
+                    UpdateRepositoryPreviewCaption(targetMod);
+                }
+
+                _services.Status.Notify(T("LocalLibrary.OnlinePreviewFetched"));
+            }
+            catch (Exception ex)
+            {
+                _host.LogApplicationIssue("Fetch local Mod preview", ex);
+                _services.Status.Notify(T("LocalLibrary.OnlinePreviewFetchFailed") + ex.Message, InfoBarSeverity.Error);
+            }
+            finally
+            {
+                _fetchingOnlinePreviews.Remove(modPath);
+                UpdateFetchOnlinePreviewButton();
+            }
+        });
+    }
+
+    private Button CreatePreviewNavigationButton(string glyph, HorizontalAlignment alignment, int delta)
+    {
+        var button = new Button
+        {
+            Width = 30,
+            Height = 30,
+            MinWidth = 30,
+            MinHeight = 30,
+            Padding = new Thickness(0),
+            Margin = new Thickness(8, 0, 8, 0),
+            CornerRadius = new CornerRadius(15),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = alignment,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x73, 0, 0, 0)),
+            Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+            Content = new FontIcon { Glyph = glyph, FontSize = 13 },
+            Visibility = Visibility.Collapsed
+        };
+        button.Click += async (_, _) => await _host.RunUiActionAsync("StepSelectedPreviewImageAsync", () => StepSelectedPreviewImageAsync(delta));
+        return button;
+    }
+
+    private void UpdatePreviewNavigationButtonLabels()
+    {
+        if (_repositoryPreviousPreviewButton is not null)
+        {
+            string prevLabel = T("Dialogs.PreviousImage");
+            ToolTipService.SetToolTip(_repositoryPreviousPreviewButton, prevLabel);
+            AutomationProperties.SetName(_repositoryPreviousPreviewButton, prevLabel);
+        }
+
+        if (_repositoryNextPreviewButton is not null)
+        {
+            string nextLabel = T("Dialogs.NextImage");
+            ToolTipService.SetToolTip(_repositoryNextPreviewButton, nextLabel);
+            AutomationProperties.SetName(_repositoryNextPreviewButton, nextLabel);
+        }
+    }
+
+    internal IReadOnlySet<string>? TryGetCachedModIniReferencedImages(string? modPath)
+        => !string.IsNullOrWhiteSpace(modPath) && _modIniReferencedImagesCache.TryGetValue(modPath, out HashSet<string>? cached)
+            ? cached
+            : null;
+
+    internal async Task<IReadOnlySet<string>?> EnsureModIniReferencedImagesAsync(
+        string? modPath,
+        IReadOnlyList<string> files,
+        bool forceRefresh = false)
+    {
+        if (string.IsNullOrWhiteSpace(modPath)
+            || ModPreviewImagePolicy.GetPreviewCandidates(files, _host.ImageExtensions).Count == 0)
+        {
+            return null;
+        }
+
+        if (!forceRefresh && _modIniReferencedImagesCache.TryGetValue(modPath, out HashSet<string>? cached))
+        {
+            return cached;
+        }
+
+        string[] extensions = _host.ImageExtensions;
+        HashSet<string> collected = await Task.Run(() => Directory.Exists(modPath)
+            ? ModPreviewImagePolicy.CollectIniReferencedImagePaths(modPath, extensions)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        _modIniReferencedImagesCache[modPath] = collected;
+        return collected;
+    }
+
+    internal string? PreferredLocalPreviewFile(string? modPath)
+        => !string.IsNullOrWhiteSpace(modPath) && LocalModRelativePath(modPath) is { } relativePath
+            ? SelectedLocalLibrary()?.PreviewFileFor(relativePath)
+            : null;
+
+    internal void RememberLocalPreviewFile(string? modPath, string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(modPath)
+            || LocalModRelativePath(modPath) is not { } relativePath
+            || SelectedLocalLibrary() is not { } library)
+        {
+            return;
+        }
+
+        if (library.SetPreviewFile(relativePath, fileName))
+        {
+            _host.SaveShellConfig();
+        }
+    }
+
+    private async Task StepSelectedPreviewImageAsync(int delta)
+    {
+        SecondLevelFolderItem? mod = GetSelectedSecondLevelItem();
+        if (mod is null || _repositoryWorkspaceBusy)
+        {
+            return;
+        }
+
+        List<string> liveFiles = await Task.Run(() => Directory.Exists(mod.Path)
+            ? GetFiles(mod.Path)
+            : mod.Files.Where(File.Exists).ToList());
+        if (liveFiles.Count > 0)
+        {
+            mod.Files.Clear();
+            mod.Files.AddRange(liveFiles);
+        }
+
+        await EnsureModIniReferencedImagesAsync(mod.Path, mod.Files, forceRefresh: true);
+        if (!string.Equals(GetSelectedSecondLevelItem()?.Path, mod.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        IReadOnlyList<string> candidates = GetPreviewCandidatesForMod(mod.Path, mod.Files);
+        string? current = !string.IsNullOrWhiteSpace(_repositoryShownPreviewPath)
+            && candidates.Any(path => string.Equals(path, _repositoryShownPreviewPath, StringComparison.OrdinalIgnoreCase))
+            ? _repositoryShownPreviewPath
+            : FindPreviewImageForMod(mod.Path, mod.Files);
+        string? cursor = current;
+        int maxAttempts = Math.Max(0, candidates.Count - 1);
+        int requestVersion = ++_previewImageRequestVersion;
+        bool anyFailed = false;
+        try
+        {
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                string? next = ModPreviewImagePolicy.StepPreviewCandidate(candidates, cursor, delta);
+                if (string.IsNullOrWhiteSpace(next)
+                    || string.Equals(next, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                bool loaded = await SetPreviewImageAsync(next, requestVersion);
+                if (requestVersion != _previewImageRequestVersion
+                    || !string.Equals(GetSelectedSecondLevelItem()?.Path, mod.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (loaded)
+                {
+                    RememberLocalPreviewFile(mod.Path, Path.GetFileName(next));
+                    return;
+                }
+
+                anyFailed = true;
+                cursor = next;
+            }
+
+            if (anyFailed)
+            {
+                UpdateRepositoryPreviewCaption(mod);
+                _services.Status.Notify(T("LocalLibrary.TheImageCouldNotBeLoaded"), InfoBarSeverity.Warning);
+            }
+            else
+            {
+                UpdateRepositoryPreviewCaption(mod);
+            }
+        }
+        catch (Exception ex)
+        {
+            _host.LogApplicationIssue("Step local Mod preview", ex);
+            _services.Status.Notify(T("LocalLibrary.TheImageCouldNotBeLoaded"), InfoBarSeverity.Warning);
+        }
     }
 
     // The preview frame names the shown image and where it sits among the Mod's images.
     private void UpdateRepositoryPreviewCaption(SecondLevelFolderItem? mod)
     {
         if (_repositoryPreviewCaption is null || _repositoryPreviewCaptionHost is not { } caption) return;
-        string? shown = mod is null ? null : FindPreviewImage(mod.Files);
+        IReadOnlyList<string> images = mod is null
+            ? []
+            : GetPreviewCandidatesForMod(mod.Path, mod.Files);
+        string? shown = null;
+        if (!string.IsNullOrWhiteSpace(_repositoryShownPreviewPath))
+        {
+            shown = images.FirstOrDefault(image => string.Equals(image, _repositoryShownPreviewPath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        shown ??= mod is null ? null : FindPreviewImageForMod(mod.Path, mod.Files);
+        bool hasMultiple = shown is not null && images.Count > 1;
+        if (_repositoryPreviousPreviewButton is not null)
+        {
+            _repositoryPreviousPreviewButton.Visibility = hasMultiple ? Visibility.Visible : Visibility.Collapsed;
+            _repositoryPreviousPreviewButton.IsEnabled = hasMultiple && !_repositoryWorkspaceBusy;
+        }
+
+        if (_repositoryNextPreviewButton is not null)
+        {
+            _repositoryNextPreviewButton.Visibility = hasMultiple ? Visibility.Visible : Visibility.Collapsed;
+            _repositoryNextPreviewButton.IsEnabled = hasMultiple && !_repositoryWorkspaceBusy;
+        }
+
         if (shown is null)
         {
             caption.Visibility = Visibility.Collapsed;
             return;
         }
-        List<string> images = mod!.Files.Where(IsImageFile).ToList();
-        int index = images.FindIndex(image => string.Equals(image, shown, StringComparison.OrdinalIgnoreCase));
+
+        int index = -1;
+        for (int i = 0; i < images.Count; i++)
+        {
+            if (string.Equals(images[i], shown, StringComparison.OrdinalIgnoreCase))
+            {
+                index = i;
+                break;
+            }
+        }
         _repositoryPreviewCaption.Text = $"{Path.GetFileName(shown)} · {Math.Max(index, 0) + 1} / {Math.Max(images.Count, 1)}";
         caption.Visibility = Visibility.Visible;
     }

@@ -32,6 +32,26 @@ public static class GameBananaWeb
     }
 
     /// <summary>
+    /// Extracts the positive GameBanana Mod ID from a Mod page URL (such as
+    /// <c>https://gamebanana.com/mods/123456</c>), returning false for any other host or path.
+    /// </summary>
+    public static bool TryParseModId(string? url, out int itemId)
+    {
+        itemId = 0;
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri? uri)
+            || !IsGameBanana(uri))
+        {
+            return false;
+        }
+
+        string[] segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length == 2
+            && segments[0].Equals("mods", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[1], NumberStyles.None, CultureInfo.InvariantCulture, out itemId)
+            && itemId > 0;
+    }
+
+    /// <summary>
     /// Whether the embedded page may go to this address at the top level. GameBanana's sign-in (checked 2026-11-16 on
     /// /members/account/login and /members/account/signup) is a user name, a password, an optional two-factor code and
     /// a Cloudflare Turnstile check that loads in a frame; it offers no sign-in with other sites and never leaves

@@ -31,6 +31,7 @@ internal sealed partial class WorkspaceService
         if (LocalLibraries.TryGetValue(WorkspaceIdentity.Library(repository.Id, repository.SourcePath), out LocalLibraryState? tags))
         {
             log.Rekey(tags.ModTags, plan.MapRelative);
+            log.Rekey(tags.ModPreviewFiles, plan.MapRelative);
             foreach (LocalModFilter filter in tags.Filters)
                 log.Rewrite(() => filter.Character, value => filter.Character = value, plan.MapRelative);
         }

@@ -115,6 +115,44 @@ public sealed class WorkspaceProductivityTests
         Assert.Equal(50, library.Filters.Count); Assert.Equal("59", library.Filters[0].Name);
         library.Filters.Add(new LocalModFilter { Name = "59" }); library.Filters.Add(new LocalModFilter());
         library.Normalize(); Assert.Equal(50, library.Filters.Count);
-        new LocalLibraryState { ModTags = null!, Filters = null! }.Normalize();
+        new LocalLibraryState { ModTags = null!, ModPreviewFiles = null!, Filters = null! }.Normalize();
+    }
+
+    [Fact]
+    public void PreferredPreviewFiles_PersistNormalizeSanitizeAndFollowCharacterRename()
+    {
+        var library = new LocalLibraryState();
+        Assert.False(library.SetPreviewFile(" ", "1.png"));
+        Assert.True(library.SetPreviewFile("Old/ModA", " 0cover2.png "));
+        Assert.False(library.SetPreviewFile("old/moda", "0COVER2.PNG"));
+        Assert.Equal("0cover2.png", library.PreviewFileFor("Old/ModA"));
+
+        Assert.True(library.SetPreviewFile("Older/ModB", "2.png"));
+        library.RenameCharacter("Old", "New");
+        Assert.Null(library.PreviewFileFor("Old/ModA"));
+        Assert.Equal("0cover2.png", library.PreviewFileFor("New/ModA"));
+        Assert.Equal("2.png", library.PreviewFileFor("Older/ModB"));
+
+        // Invalid path-traversal / control characters are rejected and cleared.
+        Assert.Null(LocalLibraryState.NormalizePreviewFileName("../evil.png"));
+        Assert.Null(LocalLibraryState.NormalizePreviewFileName(@"sub\file.png"));
+        Assert.Null(LocalLibraryState.NormalizePreviewFileName("C:file.png"));
+        Assert.Null(LocalLibraryState.NormalizePreviewFileName("bad\nname.png"));
+        Assert.Null(LocalLibraryState.NormalizePreviewFileName(".."));
+        Assert.True(library.SetPreviewFile("New/ModA", null));
+        Assert.Null(library.PreviewFileFor("New/ModA"));
+
+        library.ModPreviewFiles["Bad/Path"] = "../escape.png";
+        library.ModPreviewFiles["Good/Path"] = " preview.jpg ";
+        var restored = JsonSerializer.Deserialize<LocalLibraryState>(JsonSerializer.Serialize(library))!;
+        restored.Normalize();
+        Assert.Null(restored.PreviewFileFor("Bad/Path"));
+        Assert.Equal("preview.jpg", restored.PreviewFileFor("good/path"));
+
+        // Remapping follows a cover renamed by ModUpdateReplacement (.before-update).
+        Assert.False(restored.RemapPreviewFile("good/path", null));
+        Assert.False(restored.RemapPreviewFile("good/path", new Dictionary<string, string> { ["other.png"] = "other.before-update.png" }));
+        Assert.True(restored.RemapPreviewFile("good/path", new Dictionary<string, string> { ["PREVIEW.JPG"] = "preview.before-update.jpg" }));
+        Assert.Equal("preview.before-update.jpg", restored.PreviewFileFor("good/path"));
     }
 }

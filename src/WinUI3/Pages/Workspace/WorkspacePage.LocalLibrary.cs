@@ -42,7 +42,28 @@ public sealed partial class WorkspacePage
     {
         try
         {
-            await _host.ShowImageViewerAsync(PreviewImage.Source, T("LocalLibrary.ModPreview"));
+            SecondLevelFolderItem? mod = GetSelectedSecondLevelItem();
+            IReadOnlyList<string> candidates = mod is null
+                ? []
+                : GetPreviewCandidatesForMod(mod.Path, mod.Files);
+            int selectedIndex = 0;
+            if (!string.IsNullOrWhiteSpace(_repositoryShownPreviewPath))
+            {
+                for (int index = 0; index < candidates.Count; index++)
+                {
+                    if (string.Equals(candidates[index], _repositoryShownPreviewPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selectedIndex = index;
+                        break;
+                    }
+                }
+            }
+
+            await _host.ShowImageViewerAsync(
+                PreviewImage.Source,
+                mod?.Name ?? T("LocalLibrary.ModPreview"),
+                candidates.Count > 1 ? candidates : null,
+                selectedIndex);
         }
         catch (Exception ex)
         {
@@ -656,6 +677,7 @@ public sealed partial class WorkspacePage
             FindDescendantScrollViewer(FirstLevelListView)?.VerticalOffset ?? 0);
         string? previousMod = _services.Workspace.CurrentModPath;
         string? previousCategory = (_services.Workspace.Characters.Selected)?.Path;
+        _modIniReferencedImagesCache.Clear();
         WorkspaceScanResult? result = await _services.Workspace.ScanAsync(
             cleared: () =>
             {
@@ -1012,11 +1034,18 @@ public sealed partial class WorkspacePage
             }
 
             string extension = Path.GetExtension(imagePath).ToLowerInvariant();
+            string savedFileName = "preview" + extension;
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(item.Path);
+                HashSet<string> iniReferenced = ModPreviewImagePolicy.CollectIniReferencedImagePaths(item.Path, MainWindow.ImageExtensions);
                 foreach (string existingFile in Directory.GetFiles(item.Path))
                 {
+                    if (ModPreviewImagePolicy.IsIniReferencedPath(existingFile, iniReferenced))
+                    {
+                        continue;
+                    }
+
                     string baseName = Path.GetFileNameWithoutExtension(existingFile).ToLowerInvariant();
                     if (IsImageFile(existingFile) && (baseName == "preview" || baseName == "cover" || baseName == "thumbnail" || baseName == "image"))
                     {
@@ -1024,10 +1053,12 @@ public sealed partial class WorkspacePage
                     }
                 }
 
-                string targetPath = Path.Combine(item.Path, "preview" + extension);
+                string targetPath = ModPreviewImagePolicy.ChooseImportPreviewFilePath(item.Path, extension, iniReferenced);
                 File.Copy(imagePath, targetPath, true);
+                savedFileName = Path.GetFileName(targetPath);
             });
 
+            RememberLocalPreviewFile(item.Path, savedFileName);
             _services.Workspace.Status = item.Name + T("LocalLibrary.SPreviewImageWasUpdated");
             ShowAppNotification(T("LocalLibrary.PreviewUpdated", item.Name));
             previewUpdated = true;
@@ -1314,19 +1345,37 @@ public sealed partial class WorkspacePage
             int requestVersion = ++_previewImageRequestVersion;
             try
             {
-                List<string> liveFiles = Directory.Exists(directoryPath)
+                List<string> liveFiles = await Task.Run(() => Directory.Exists(directoryPath)
                     ? GetFiles(directoryPath)
-                    : files.Where(File.Exists).ToList();
-                await SetPreviewImageAsync(FindPreviewImage(liveFiles), requestVersion);
+                    : files.Where(File.Exists).ToList());
+                IReadOnlySet<string>? iniReferenced = await EnsureModIniReferencedImagesAsync(directoryPath, liveFiles);
+                if (requestVersion != _previewImageRequestVersion)
+                {
+                    return;
+                }
+
+                string? previewPath = ModPreviewImagePolicy.SelectPreviewImage(
+                    liveFiles,
+                    _host.ImageExtensions,
+                    PreferredLocalPreviewFile(directoryPath),
+                    iniReferenced);
+                await SetPreviewImageAsync(previewPath, requestVersion);
+                if (requestVersion == _previewImageRequestVersion)
+                {
+                    UpdateFetchOnlinePreviewButton();
+                }
             }
             catch (Exception ex)
             {
                 _host.LogApplicationIssue("Mod preview selection", ex);
                 if (requestVersion == _previewImageRequestVersion)
                 {
+                    _repositoryShownPreviewPath = null;
                     PreviewImage.Source = null;
                     PreviewHintTextBlock.Text = T("LocalLibrary.TheImageCouldNotBeLoaded");
                     PreviewHintTextBlock.Visibility = Visibility.Visible;
+                    UpdateRepositoryPreviewCaption(GetSelectedSecondLevelItem());
+                    UpdateFetchOnlinePreviewButton();
                 }
             }
         }
@@ -1336,63 +1385,62 @@ public sealed partial class WorkspacePage
         }
     }
 
-    private async Task SetPreviewImageAsync(string? imagePath, int requestVersion)
+    private async Task<bool> SetPreviewImageAsync(string? imagePath, int requestVersion)
     {
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
         {
             if (requestVersion == _previewImageRequestVersion)
             {
+                _repositoryShownPreviewPath = null;
                 PreviewImage.Source = null;
                 PreviewHintTextBlock.Text = T("LocalLibrary.NoPreviewImageWasFoundFor");
                 PreviewHintTextBlock.Visibility = Visibility.Visible;
+                UpdateRepositoryPreviewCaption(GetSelectedSecondLevelItem());
             }
-            return;
+            return false;
         }
 
         BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(imagePath);
-        if (requestVersion == _previewImageRequestVersion)
+        if (requestVersion != _previewImageRequestVersion)
         {
-            PreviewImage.Source = bitmap;
-            if (GetSelectedSecondLevelItem() is { } selected) selected.CoverImageSource = bitmap;
-            PreviewHintTextBlock.Visibility = Visibility.Collapsed;
+            return false;
         }
+
+        _repositoryShownPreviewPath = imagePath;
+        PreviewImage.Source = bitmap;
+        if (GetSelectedSecondLevelItem() is { } selected) selected.CoverImageSource = bitmap;
+        PreviewHintTextBlock.Visibility = Visibility.Collapsed;
+        UpdateRepositoryPreviewCaption(GetSelectedSecondLevelItem());
+        return true;
     }
 
     internal void ClearPreview()
     {
         _previewImageRequestVersion++;
+        _repositoryShownPreviewPath = null;
         PreviewImage.Source = null;
         PreviewHintTextBlock.Text = T("LocalLibrary.NoPreviewImageWasFoundFor");
         PreviewHintTextBlock.Visibility = Visibility.Visible;
+        UpdateRepositoryPreviewCaption(null);
     }
 
     internal string? FindPreviewImage(List<string> files) => FindPreviewImage(files, _host.ImageExtensions);
 
+    internal string? FindPreviewImageForMod(string? modPath, List<string> files)
+        => ModPreviewImagePolicy.SelectPreviewImage(
+            files,
+            _host.ImageExtensions,
+            PreferredLocalPreviewFile(modPath),
+            TryGetCachedModIniReferencedImages(modPath));
+
+    internal IReadOnlyList<string> GetPreviewCandidatesForMod(string? modPath, List<string> files)
+        => ModPreviewImagePolicy.GetPreviewCandidates(
+            files,
+            _host.ImageExtensions,
+            TryGetCachedModIniReferencedImages(modPath));
+
     internal static string? FindPreviewImage(List<string> files, IReadOnlyCollection<string> imageExtensions)
-    {
-        bool IsImageFile(string path)
-        {
-            string extension = Path.GetExtension(path);
-            return !string.IsNullOrEmpty(extension) && imageExtensions.Contains(extension.ToLowerInvariant());
-        }
-
-        string? namedPreview = files.FirstOrDefault(file =>
-        {
-            string name = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
-            return IsImageFile(file) && (name == "preview" || name == "cover" || name == "thumbnail" || name == "image");
-        });
-
-        if (!string.IsNullOrEmpty(namedPreview))
-        {
-            return namedPreview;
-        }
-
-        string[] images = files
-            .Where(IsImageFile)
-            .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
-        return images.FirstOrDefault();
-    }
+        => ModPreviewImagePolicy.SelectPreviewImage(files, imageExtensions);
 
     private bool IsImageFile(string path)
     {
