@@ -110,13 +110,14 @@ public sealed partial class OnlinePage
         RefreshOnlineCharacterAvatarStrip();
         UpdateOnlineResponsiveLayout(OnlineDetailsHost.ActualWidth);
         // A remembered category is only known once the categories are: load its list now if the characters were asked for.
-        if ((OnlineScopeCategoryId() ?? string.Empty) != _requestedOnlineScope)
+        if (!_isPreloadingOnlineMetadata && (OnlineScopeCategoryId() ?? string.Empty) != _requestedOnlineScope)
         {
             _lastLoadedOnlineConfigKey = null;
             _ = LoadOnlineModsAsync(forceReload: false);
         }
     }
 
+    private bool _isPreloadingOnlineMetadata;
     // Whether the categories are known and worth showing (more than one top-level category, or subcategories).
     private bool _onlineCategoryBarAvailable;
     private bool _onlineSubcategoriesShown;

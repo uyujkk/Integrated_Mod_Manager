@@ -37,6 +37,22 @@ public sealed partial class OnlinePage
     {
         _onlineDetailState.Invalidate();
         _onlineHeroImageRequestVersion++;
+        CancelAndDispose(ref _onlineDetailImagesCancellation);
+        CancelAndDispose(ref _onlineDetailHeroCancellation);
+    }
+
+    internal static void CancelAndDispose(ref CancellationTokenSource? field)
+    {
+        CancellationTokenSource? current = field;
+        field = null;
+        if (current is null)
+        {
+            return;
+        }
+
+        try { current.Cancel(); }
+        catch (ObjectDisposedException) { }
+        current.Dispose();
     }
 
     private async Task RunOnlineCardDownloadAsync(OnlineModCard mod, Microsoft.UI.Xaml.Controls.Button button)

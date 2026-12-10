@@ -231,6 +231,7 @@ public sealed partial class OnlinePage
         // Invalidate even when the next load exits before creating a new request.
         _onlineModRequestVersion++;
         _isLoadingOnlineMods = false;
+        CancelAndDispose(ref _onlinePrefetchCancellation);
         CancellationTokenSource? cancellation = _onlineModListCancellation;
         _onlineModListCancellation = null;
         if (cancellation is null)
@@ -307,7 +308,7 @@ public sealed partial class OnlinePage
     internal async Task LoadOnlineModsAsync(bool forceReload)
     {
         EnsureOnlineBrowseSession();
-        _host.SaveShellConfig();
+        _host.SaveShellConfigDeferred();
         CancelOnlineModListRequest();
         WorkspaceRepository? repository = _services.Repositories.Selected;
         if (repository is null)
@@ -318,7 +319,6 @@ public sealed partial class OnlinePage
         EnsureOnlineCharacterOptionsForRepository(repository);
         string source = _services.OnlineSource.Source(repository);
         string baseCategoryId = _services.OnlineSource.CategoryId(repository);
-        string categoryId = GetOnlineRequestCategoryId(repository);
         bool useEndfieldMetadata = _services.OnlineSource.IsEndfield(repository);
         if (!_services.OnlineSource.IsGameBanana(source) || string.IsNullOrWhiteSpace(baseCategoryId))
         {
@@ -327,7 +327,77 @@ public sealed partial class OnlinePage
             return;
         }
 
-        _ = EnsureOnlineCategoriesAsync();
+        // Wait for character name mapping (on cold cache) and any remembered non-default category tree
+        // before resolving filters or rendering cards so startup never flashes English names or wrong scopes.
+        bool awaitCharacterCatalog = !_services.Online.Page.CharacterOptions.Any(character => character.IsWikiCharacter)
+            && _services.CharacterCatalog.ShouldAwaitInitialLoad(repository);
+        bool awaitRememberedCategories = _services.OnlineDownloads.CurrentOnlineCategories() is null
+            && (!string.IsNullOrWhiteSpace(_services.Online.Page.CategoryTopId)
+                || !string.IsNullOrWhiteSpace(_services.Online.Page.CategorySubId));
+        if (awaitCharacterCatalog || awaitRememberedCategories)
+        {
+            var preloadCancellation = new CancellationTokenSource();
+            _onlineModListCancellation = preloadCancellation;
+            int preloadRequestVersion = ++_onlineModRequestVersion;
+            _isPreloadingOnlineMetadata = true;
+            _isLoadingOnlineMods = true;
+            RefreshOnlineButtonTextBlock.Text = T("Common.Loading");
+            RefreshOnlineButton.IsEnabled = false;
+            try
+            {
+                using var preloadBudget = CancellationTokenSource.CreateLinkedTokenSource(preloadCancellation.Token);
+                preloadBudget.CancelAfter(TimeSpan.FromSeconds(8));
+                var preloadTasks = new List<Task>(2);
+                if (awaitCharacterCatalog)
+                {
+                    preloadTasks.Add(_services.CharacterCatalog.EnsureAsync(repository, forceReload: false, preloadBudget.Token));
+                }
+
+                if (awaitRememberedCategories)
+                {
+                    preloadTasks.Add(EnsureOnlineCategoriesAsync().WaitAsync(preloadBudget.Token));
+                }
+
+                await Task.WhenAll(preloadTasks);
+            }
+            catch (OperationCanceledException) when (preloadCancellation.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                // Bounded preload deadline elapsed; continue rendering the feed while metadata finishes in the background.
+            }
+            finally
+            {
+                _isPreloadingOnlineMetadata = false;
+                if (ReferenceEquals(_onlineModListCancellation, preloadCancellation))
+                {
+                    _onlineModListCancellation = null;
+                }
+
+                preloadCancellation.Dispose();
+                if (preloadRequestVersion == _onlineModRequestVersion)
+                {
+                    _isLoadingOnlineMods = false;
+                    RefreshOnlineButtonTextBlock.Text = T("Settings.RefreshOnlineList");
+                    RefreshOnlineButton.IsEnabled = true;
+                }
+            }
+
+            if (preloadRequestVersion != _onlineModRequestVersion
+                || !ReferenceEquals(_services.Repositories.Selected, repository))
+            {
+                return;
+            }
+        }
+
+        string categoryId = GetOnlineRequestCategoryId(repository);
+
+        if (!awaitRememberedCategories)
+        {
+            _ = EnsureOnlineCategoriesAsync();
+        }
         int authorId = _services.Online.Page.AuthorId;
         // Issue #129: likes, downloads and update time come sorted from the site, so the sort is part of the request.
         string? serverSort = OnlineBrowseOrder.ServerSort(_services.Online.Page.SortMode);
@@ -462,10 +532,12 @@ public sealed partial class OnlinePage
                     loadedAfterTimeout = true;
                 }
             }
-            // Download counts arrive before the page is shown (one batch request, ~300 ms), so the list
-            // renders once, already sorted, instead of refreshing as counts trickle in.
+            // Download counts arrive inline only when local hotness sorting needs them;
+            // server-sorted and view-sorted pages render immediately while background enrichment fills counts in place.
             int countsFilled = 0;
-            if (!loadedDuringRateLimit && !loadedAfterTimeout && pageResult.Mods.Any(mod => mod.Downloads <= 0))
+            if (!loadedDuringRateLimit && !loadedAfterTimeout
+                && OnlineBrowseOrder.NeedsInlineDownloadCounts(_services.Online.Page.SortMode)
+                && pageResult.Mods.Any(mod => mod.Downloads <= 0))
             {
                 using CancellationTokenSource countBudget = CancellationTokenSource.CreateLinkedTokenSource(requestCancellation.Token);
                 countBudget.CancelAfter(OnlineDownloadCountInlineBudget);
@@ -541,7 +613,10 @@ public sealed partial class OnlinePage
             // cache hit, so paging forward stays instant). Never while throttled or after a timeout.
             if (!needsCharacterFallback && !loadedDuringRateLimit && !loadedAfterTimeout && _services.Online.Page.CurrentPage < _services.Online.Page.TotalPages)
             {
-                _ = PrefetchNextOnlinePageAsync(categoryId, _services.Online.Page.CurrentPage + 1, useEndfieldMetadata, authorId, cacheCategoryKey, configKey, serverSort);
+                CancelAndDispose(ref _onlinePrefetchCancellation);
+                var prefetchCancellation = new CancellationTokenSource();
+                _onlinePrefetchCancellation = prefetchCancellation;
+                _ = PrefetchNextOnlinePageAsync(categoryId, _services.Online.Page.CurrentPage + 1, useEndfieldMetadata, authorId, cacheCategoryKey, configKey, serverSort, prefetchCancellation.Token);
             }
 
             OnlineCharacterOption? selectedCharacter = _services.Online.Page.CharacterOptions.FirstOrDefault(character =>
@@ -628,22 +703,26 @@ public sealed partial class OnlinePage
 
     /// <summary>Best-effort single request so "Next page" opens from cache. Never shows errors.</summary>
     private async Task PrefetchNextOnlinePageAsync(
-        string categoryId, int nextPage, bool useEndfieldMetadata, int authorId, string cacheCategoryKey, string configKey, string? serverSort)
+        string categoryId, int nextPage, bool useEndfieldMetadata, int authorId, string cacheCategoryKey, string configKey, string? serverSort,
+        CancellationToken cancellationToken)
     {
         try
         {
             // Let the visible page's images and download counts go first.
-            await Task.Delay(800);
-            if (!string.Equals(configKey, _lastLoadedOnlineConfigKey, StringComparison.Ordinal)
+            await Task.Delay(1500, cancellationToken);
+            if (cancellationToken.IsCancellationRequested
+                || !string.Equals(configKey, _lastLoadedOnlineConfigKey, StringComparison.Ordinal)
                 || TryGetOnlineRateLimitDelay(out _)
                 || await TryReadOnlineCategoryPageCacheAsync(cacheCategoryKey, nextPage) is not null) return;
-            using var timeout = new CancellationTokenSource(OnlineModListRequestTimeout);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(OnlineModListRequestTimeout);
             OnlineCategoryPageResult next = await FetchGameBananaCategoryPageAsync(
                 categoryId, nextPage, useEndfieldMetadata: useEndfieldMetadata, cancellationToken: timeout.Token, authorId: authorId, serverSort: serverSort);
-            if (next.Mods.Count == 0) return;
+            if (next.Mods.Count == 0 || cancellationToken.IsCancellationRequested) return;
             // Cache the page complete with download counts, so opening it needs no request at all.
             try { await FillOnlineDownloadCountsAsync(next.Mods, timeout.Token); }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or OperationCanceledException) { } // Cached without counts; they load when the page opens.
+            if (cancellationToken.IsCancellationRequested) return;
             await WriteOnlineCategoryPageCacheAsync(cacheCategoryKey, next);
         }
         catch (OnlineRateLimitException ex)
@@ -760,13 +839,17 @@ public sealed partial class OnlinePage
     {
         try
         {
-            Directory.CreateDirectory(_onlineDetailsCachePath);
             var entry = new GameBananaDownloadMetricCacheEntry
             {
                 CachedAtUtc = DateTimeOffset.UtcNow,
                 DownloadCount = Math.Max(0, downloadCount)
             };
-            _host.DataStore.WriteCache("download-metric", itemId.ToString(CultureInfo.InvariantCulture), entry);
+            if (_host.DataStore.TryWriteCache("download-metric", itemId.ToString(CultureInfo.InvariantCulture), entry))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(_onlineDetailsCachePath);
             await File.WriteAllTextAsync(
                 GetGameBananaDownloadMetricCacheFile(itemId),
                 JsonSerializer.Serialize(entry));
@@ -824,7 +907,7 @@ public sealed partial class OnlinePage
     {
         try
         {
-            await Task.Delay(1500);
+            await Task.Delay(300);
             bool Current() => enrichmentVersion == _onlineDownloadEnrichmentVersion
                 && string.Equals(configKey, _lastLoadedOnlineConfigKey, StringComparison.Ordinal);
             if (!Current() || TryGetOnlineRateLimitDelay(out _)) return;

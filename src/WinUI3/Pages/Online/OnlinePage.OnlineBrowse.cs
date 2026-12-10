@@ -143,8 +143,21 @@ public sealed partial class OnlinePage
             model.DownloadGlyph = state.Glyph;
             ApplyOnlineSavedState(model);
         }
-        view.Loaded += (_, _) => { _onlineCardRefreshers.Add(Refresh); Refresh(true); };
-        view.Unloaded += (_, _) => _onlineCardRefreshers.Remove(Refresh);
+        bool needsRefreshOnLoad = false;
+        view.Loaded += (_, _) =>
+        {
+            _onlineCardRefreshers.Add(Refresh);
+            if (needsRefreshOnLoad)
+            {
+                needsRefreshOnLoad = false;
+                Refresh(true);
+            }
+        };
+        view.Unloaded += (_, _) =>
+        {
+            _onlineCardRefreshers.Remove(Refresh);
+            needsRefreshOnLoad = true;
+        };
         Refresh(true);
     }
 

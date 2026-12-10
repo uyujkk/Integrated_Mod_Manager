@@ -46,7 +46,7 @@ internal sealed partial class WorkspaceService
 
             if (!fresh && !cancellationToken.IsCancellationRequested && _avatarCatalogRefreshRequested.Add(repository.Id))
             {
-                await _services.CharacterCatalog.EnsureAsync(repository, forceReload: false);
+                await _services.CharacterCatalog.EnsureAsync(repository, forceReload: false, cancellationToken, awaitRefresh: true);
                 if (!cancellationToken.IsCancellationRequested && ReferenceEquals(_services.Repositories.Selected, repository))
                 {
                     await RefreshCharacterFolderAvatarsAsync();

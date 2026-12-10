@@ -109,12 +109,22 @@ public sealed class SwitchableWebProxy : IWebProxy
 
     public Uri? Address => _setting.Address;
 
+    /// <summary>Raised when the active proxy mode or address changes so pooled connections can be refreshed.</summary>
+    public event Action? Changed;
+
     /// <summary>Uses <paramref name="mode"/> from the next request; a manual proxy needs its address.</summary>
     public void Configure(NetworkProxyMode mode, Uri? address)
     {
         if (mode == NetworkProxyMode.Manual && address is null)
             throw new ArgumentNullException(nameof(address), "A manual proxy needs an address.");
-        _setting = new Setting(mode, mode == NetworkProxyMode.Manual ? address : null);
+        var next = new Setting(mode, mode == NetworkProxyMode.Manual ? address : null);
+        if (next == _setting)
+        {
+            return;
+        }
+
+        _setting = next;
+        Changed?.Invoke();
     }
 
     /// <summary>The system proxy's credentials in the system mode (as before); none for a manual proxy.</summary>

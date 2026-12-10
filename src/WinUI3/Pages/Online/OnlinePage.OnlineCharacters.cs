@@ -82,64 +82,106 @@ public sealed partial class OnlinePage
         _host.SaveShellConfig();
     }
 
+    private sealed record OnlineCharacterButtonParts(
+        string CharacterKey,
+        Button Button,
+        Border AvatarHost,
+        Border Outline,
+        TextBlock NameTextBlock,
+        TextBlock CountTextBlock);
+
+    private readonly List<OnlineCharacterButtonParts> _onlineCharacterButtons = [];
+
     internal void RefreshOnlineCharacterAvatarStrip()
     {
         EnsureOnlineCharacterOptionsForRepository(_services.Repositories.Selected);
         IReadOnlyList<OnlineCharacterOption> visibleCharacters = GetVisibleOnlineCharacterOptions();
-        string characterSignature = string.Join(";", visibleCharacters.Select(item => $"{item.Key}:{item.DisplayNameZh}:{item.DisplayNameEn}:{item.CategoryId}:{item.AvatarUrl}"));
-        bool showsAllSkins = ShowsAllOfCharacterTop();
-        string signature = $"{_services.Language.Current}|{_services.Appearance.IsDark}|{_isLoadingOnlineMods}|{_services.Online.Page.CharacterFilter}|{_services.Online.Page.TotalCount}|horizontal={_useHorizontalOnlineCharacterRail}|{characterSignature}"
-            + $"|allTop={showsAllSkins}";
-        if (string.Equals(signature, _onlineCharacterStripSignature, StringComparison.Ordinal))
+        string characterSignature = string.Join(";", visibleCharacters.Select(item => $"{item.Key}:{item.DisplayNameZh}:{item.DisplayNameEn}:{item.CategoryId}:{item.AvatarUrl}:{_host.IsFavoriteCharacter(item.Key)}"));
+        string structureSignature = $"{_services.Language.Current}|{_services.Appearance.IsDark}|horizontal={_useHorizontalOnlineCharacterRail}|{characterSignature}";
+        if (!string.Equals(structureSignature, _onlineCharacterStripSignature, StringComparison.Ordinal))
         {
-            return;
-        }
+            _onlineCharacterStripSignature = structureSignature;
+            _onlineCharacterAvatarCancellation.Cancel();
+            _onlineCharacterAvatarCancellation.Dispose();
+            _onlineCharacterAvatarCancellation = new CancellationTokenSource();
+            CancellationToken avatarCancellationToken = _onlineCharacterAvatarCancellation.Token;
+            int avatarRequestVersion = ++_onlineCharacterAvatarRequestVersion;
+            OnlineCharacterAvatarPanel.Children.Clear();
+            _onlineCharacterButtons.Clear();
 
-        _onlineCharacterStripSignature = signature;
-        _onlineCharacterAvatarCancellation.Cancel();
-        _onlineCharacterAvatarCancellation.Dispose();
-        _onlineCharacterAvatarCancellation = new CancellationTokenSource();
-        CancellationToken avatarCancellationToken = _onlineCharacterAvatarCancellation.Token;
-        int avatarRequestVersion = ++_onlineCharacterAvatarRequestVersion;
-        OnlineCharacterAvatarPanel.Children.Clear();
-
-        OnlineCharacterAvatarPanel.Children.Add(CreateOnlineCharacterButton(
-            string.Empty,
-            T("OnlineCharacters.All"),
-            null,
-            string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter) && !showsAllSkins ? _services.Online.Page.TotalCount : null,
-            avatarRequestVersion,
-            avatarCancellationToken));
-
-        foreach (OnlineCharacterOption character in visibleCharacters)
-        {
-            int? characterModCount = string.Equals(_services.Online.Page.CharacterFilter, character.Key, StringComparison.OrdinalIgnoreCase)
-                ? _services.Online.Page.TotalCount
-                : null;
             OnlineCharacterAvatarPanel.Children.Add(CreateOnlineCharacterButton(
-                character.Key,
-                _services.OnlineDownloads.GetOnlineCharacterDisplayName(character),
-                character.AvatarUrl,
-                characterModCount,
+                string.Empty,
+                T("OnlineCharacters.All"),
+                null,
                 avatarRequestVersion,
                 avatarCancellationToken));
+
+            foreach (OnlineCharacterOption character in visibleCharacters)
+            {
+                OnlineCharacterAvatarPanel.Children.Add(CreateOnlineCharacterButton(
+                    character.Key,
+                    _services.OnlineDownloads.GetOnlineCharacterDisplayName(character),
+                    character.AvatarUrl,
+                    avatarRequestVersion,
+                    avatarCancellationToken));
+            }
         }
 
-        string currentRole = string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter)
+        UpdateOnlineCharacterAvatarStripState(visibleCharacters.Count);
+    }
+
+    private void UpdateOnlineCharacterAvatarStripState(int visibleCharacterCount)
+    {
+        bool showsAllSkins = ShowsAllOfCharacterTop();
+        string activeFilter = _services.Online.Page.CharacterFilter;
+        int totalCount = _services.Online.Page.TotalCount;
+        bool isHorizontal = _useHorizontalOnlineCharacterRail;
+        Brush selectedBorder = GetAppThemeBrush("AppNavSelectedBorderBrush");
+        Brush defaultBorder = GetAppThemeBrush("AppCardBorderBrush");
+        Brush selectedBg = GetAppThemeBrush("AppSecondarySelectedBrush");
+        Brush defaultBg = GetAppThemeBrush("AppSecondaryDefaultBrush");
+        Brush selectedFg = GetAppThemeBrush("AppSecondarySelectedForegroundBrush");
+        Brush defaultFg = GetAppThemeBrush("AppSecondaryDefaultForegroundBrush");
+
+        foreach (OnlineCharacterButtonParts parts in _onlineCharacterButtons)
+        {
+            bool isSelected = !showsAllSkins && string.Equals(parts.CharacterKey, activeFilter, StringComparison.OrdinalIgnoreCase);
+            bool showCount = string.IsNullOrEmpty(parts.CharacterKey)
+                ? string.IsNullOrWhiteSpace(activeFilter) && !showsAllSkins
+                : string.Equals(activeFilter, parts.CharacterKey, StringComparison.OrdinalIgnoreCase);
+
+            parts.AvatarHost.BorderThickness = new Thickness(isSelected ? 2 : 1);
+            parts.AvatarHost.BorderBrush = isSelected ? selectedBorder : defaultBorder;
+            parts.NameTextBlock.FontWeight = isSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            if (showCount)
+            {
+                parts.CountTextBlock.Text = isHorizontal ? T("OnlineCharacters.Mods", totalCount) : T("OnlineCharacters.Mods2", totalCount);
+                parts.CountTextBlock.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                parts.CountTextBlock.Visibility = Visibility.Collapsed;
+            }
+
+            parts.Button.IsEnabled = !_isLoadingOnlineMods;
+            parts.Button.Background = isSelected ? selectedBg : defaultBg;
+            parts.Button.Foreground = isSelected ? selectedFg : defaultFg;
+            parts.Outline.BorderBrush = isSelected ? selectedBorder : defaultBorder;
+        }
+
+        string currentRole = string.IsNullOrWhiteSpace(activeFilter)
             ? T("OnlineCharacters.All")
-            : _services.OnlineDownloads.GetOnlineCharacterDisplayName(_services.Online.Page.CharacterFilter);
-        OnlineCharacterRailHintTextBlock.Text = T("OnlineCharacters.CategoriesCurrent", visibleCharacters.Count, currentRole);
+            : _services.OnlineDownloads.GetOnlineCharacterDisplayName(activeFilter);
+        OnlineCharacterRailHintTextBlock.Text = T("OnlineCharacters.CategoriesCurrent", visibleCharacterCount, currentRole);
     }
 
     private FrameworkElement CreateOnlineCharacterButton(
         string character,
         string label,
         string? avatarUrl,
-        int? modCount,
         int avatarRequestVersion,
         CancellationToken avatarCancellationToken)
     {
-        bool isSelected = !ShowsAllOfCharacterTop() && string.Equals(character, _services.Online.Page.CharacterFilter, StringComparison.OrdinalIgnoreCase);
         double avatarSize = _useHorizontalOnlineCharacterRail ? 46 : 42;
         var avatarHost = new Border
         {
@@ -148,8 +190,8 @@ public sealed partial class OnlinePage
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(avatarSize / 2),
-            BorderThickness = new Thickness(isSelected ? 2 : 1),
-            BorderBrush = GetAppThemeBrush(isSelected ? "AppNavSelectedBorderBrush" : "AppCardBorderBrush"),
+            BorderThickness = new Thickness(1),
+            BorderBrush = GetAppThemeBrush("AppCardBorderBrush"),
             Background = GetAppThemeBrush("AppInsetBackgroundBrush")
         };
 
@@ -173,20 +215,30 @@ public sealed partial class OnlinePage
             avatarLayer.Children.Add(avatar);
             avatarHost.Child = avatarLayer;
 
-            _ = SetCachedOnlineCharacterAvatarAsync(
-                avatar, avatarUrl, avatarRequestVersion, avatarCancellationToken);
+            if (_services.Images.TryGetMemoryCachedBitmap(avatarUrl, 128) is { } cachedAvatar)
+            {
+                avatar.Source = cachedAvatar;
+                avatar.Opacity = 1;
+            }
+            else
+            {
+                _ = SetCachedOnlineCharacterAvatarAsync(
+                    avatar, avatarUrl, avatarRequestVersion, avatarCancellationToken);
+            }
         }
         else
         {
             avatarHost.Child = new FontIcon
             {
-                Glyph = string.IsNullOrWhiteSpace(character) ? "\uE77B" : "\uE77B",
+                Glyph = "\uE77B",
                 FontSize = 22,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
         }
 
+        TextBlock nameTextBlock;
+        TextBlock countTextBlock;
         FrameworkElement content;
         if (_useHorizontalOnlineCharacterRail)
         {
@@ -197,25 +249,23 @@ public sealed partial class OnlinePage
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             compactCard.Children.Add(avatarHost);
-            compactCard.Children.Add(new TextBlock
+            nameTextBlock = new TextBlock
             {
                 Text = label,
                 MaxWidth = 82,
                 TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                FontSize = 12,
-                FontWeight = isSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal
-            });
-            if (modCount.HasValue)
+                FontSize = 12
+            };
+            compactCard.Children.Add(nameTextBlock);
+            countTextBlock = new TextBlock
             {
-                compactCard.Children.Add(new TextBlock
-                {
-                    Text = T("OnlineCharacters.Mods", modCount.Value),
-                    MaxWidth = 82,
-                    TextAlignment = TextAlignment.Center,
-                    Style = (Style)Application.Current.Resources["CaptionTextStyle"]
-                });
-            }
+                MaxWidth = 82,
+                TextAlignment = TextAlignment.Center,
+                Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+                Visibility = Visibility.Collapsed
+            };
+            compactCard.Children.Add(countTextBlock);
 
             content = compactCard;
         }
@@ -243,24 +293,22 @@ public sealed partial class OnlinePage
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(textPanel, 1);
-            textPanel.Children.Add(new TextBlock
+            nameTextBlock = new TextBlock
             {
                 Text = label,
                 FontSize = 13,
-                FontWeight = isSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 TextWrapping = TextWrapping.NoWrap
-            });
-            if (modCount.HasValue)
+            };
+            textPanel.Children.Add(nameTextBlock);
+            countTextBlock = new TextBlock
             {
-                textPanel.Children.Add(new TextBlock
-                {
-                    Text = T("OnlineCharacters.Mods2", modCount.Value),
-                    Style = (Style)Application.Current.Resources["CaptionTextStyle"],
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    TextWrapping = TextWrapping.NoWrap
-                });
-            }
+                Style = (Style)Application.Current.Resources["CaptionTextStyle"],
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                Visibility = Visibility.Collapsed
+            };
+            textPanel.Children.Add(countTextBlock);
 
             compactRow.Children.Add(textPanel);
             content = compactRow;
@@ -281,8 +329,8 @@ public sealed partial class OnlinePage
             HorizontalContentAlignment = _useHorizontalOnlineCharacterRail
                 ? HorizontalAlignment.Center
                 : HorizontalAlignment.Stretch,
-            Background = GetAppThemeBrush(isSelected ? "AppSecondarySelectedBrush" : "AppSecondaryDefaultBrush"),
-            Foreground = GetAppThemeBrush(isSelected ? "AppSecondarySelectedForegroundBrush" : "AppSecondaryDefaultForegroundBrush")
+            Background = GetAppThemeBrush("AppSecondaryDefaultBrush"),
+            Foreground = GetAppThemeBrush("AppSecondaryDefaultForegroundBrush")
         };
         OnlineCharacterOption? characterOption = _services.Online.Page.CharacterOptions.FirstOrDefault(item =>
             string.Equals(item.Key, character, StringComparison.OrdinalIgnoreCase));
@@ -297,9 +345,10 @@ public sealed partial class OnlinePage
         {
             CornerRadius = button.CornerRadius,
             BorderThickness = new Thickness(1),
-            BorderBrush = GetAppThemeBrush(isSelected ? "AppNavSelectedBorderBrush" : "AppCardBorderBrush"),
+            BorderBrush = GetAppThemeBrush("AppCardBorderBrush"),
             IsHitTestVisible = false
         };
+        _onlineCharacterButtons.Add(new OnlineCharacterButtonParts(character, button, avatarHost, outline, nameTextBlock, countTextBlock));
         if (card is Grid host)
         {
             // Over the button, under the favorite star.

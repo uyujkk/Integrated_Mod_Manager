@@ -24,7 +24,9 @@ internal sealed class CharacterCatalogLoadedEventArgs(string key, List<OnlineCha
 internal sealed class CharacterCatalogService(OnlineSourceService source)
 {
     private readonly string _cachePath = Path.Combine(AppContext.BaseDirectory, "cache", "online-characters");
-    private readonly HashSet<string> _loadingKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task> _inFlightRefreshes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _failedEmptyRefreshes = new(StringComparer.Ordinal);
+    private static readonly TimeSpan FailedRefreshCooldown = TimeSpan.FromMinutes(2);
     private HttpClient _http = null!;
     private AppDataStore _store = null!;
     private Action<string, Exception> _log = (_, _) => { };
@@ -181,6 +183,20 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
         => RequestCharacterCatalogAsync("Load GameBanana character categories",
             token => CharacterCatalogClient.FetchGameBananaCharactersAsync(_http, categoryId, token));
 
+    private async Task<(List<OnlineCharacterOption> Characters, bool Succeeded)> FetchGameBananaCharacterCatalogSafelyAsync(string categoryId)
+    {
+        try
+        {
+            return (await FetchGameBananaCharacterCatalogAsync(categoryId), true);
+        }
+        catch (Exception ex)
+        {
+            // Wiki names remain usable if the optional category mapping request fails.
+            _log("Load GameBanana character categories", ex);
+            return ([], false);
+        }
+    }
+
     private async Task ApplyOfficialHoYoWikiEnglishNamesAsync(
         WorkspaceRepository repository,
         List<OnlineCharacterOption> characters)
@@ -195,12 +211,12 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
 
         try
         {
-            // Fetch sequentially to keep the monthly Wiki refresh gentle and separate from mod loading.
-            List<HoYoWikiLocalizedCharacter> chineseCharacters = await RequestCharacterCatalogAsync("Load HoYoWiki names",
+            Task<List<HoYoWikiLocalizedCharacter>> chineseTask = RequestCharacterCatalogAsync("Load HoYoWiki names",
                 token => CharacterCatalogClient.FetchHoYoWikiNamesAsync(_http, descriptor, "zh-cn", token));
-            List<HoYoWikiLocalizedCharacter> englishCharacters = await RequestCharacterCatalogAsync("Load HoYoWiki names",
+            Task<List<HoYoWikiLocalizedCharacter>> englishTask = RequestCharacterCatalogAsync("Load HoYoWiki names",
                 token => CharacterCatalogClient.FetchHoYoWikiNamesAsync(_http, descriptor, "en-us", token));
-            CharacterCatalogClient.ApplyEnglishNames(characters, chineseCharacters, englishCharacters);
+            await Task.WhenAll(chineseTask, englishTask);
+            CharacterCatalogClient.ApplyEnglishNames(characters, chineseTask.Result, englishTask.Result);
         }
         catch (Exception ex)
         {
@@ -280,63 +296,128 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
         return translatedNames;
     }
 
-    public async Task EnsureAsync(WorkspaceRepository repository, bool forceReload)
+    public bool ShouldAwaitInitialLoad(WorkspaceRepository repository)
+    {
+        if (GetWikiCatalogDescriptor(repository) is null && !source.IsEndfield(repository))
+        {
+            return false;
+        }
+
+        string catalogKey = CatalogKey(repository);
+        if (string.IsNullOrWhiteSpace(catalogKey))
+        {
+            return false;
+        }
+
+        if (_inFlightRefreshes.ContainsKey(catalogKey))
+        {
+            return true;
+        }
+
+        if (_failedEmptyRefreshes.TryGetValue(catalogKey, out DateTimeOffset failedAt)
+            && DateTimeOffset.UtcNow - failedAt < FailedRefreshCooldown)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public Task EnsureAsync(
+        WorkspaceRepository repository,
+        bool forceReload,
+        CancellationToken cancellationToken = default,
+        bool awaitRefresh = false)
+        => EnsureCoreAsync(repository, forceReload, cancellationToken, awaitRefresh);
+
+    private async Task EnsureCoreAsync(
+        WorkspaceRepository repository,
+        bool forceReload,
+        CancellationToken cancellationToken,
+        bool awaitRefresh)
     {
         string catalogKey = CatalogKey(repository);
-        if (string.IsNullOrWhiteSpace(catalogKey) || !_loadingKeys.Add(catalogKey))
+        if (string.IsNullOrWhiteSpace(catalogKey))
         {
             return;
         }
 
+        if (forceReload)
+        {
+            _failedEmptyRefreshes.Remove(catalogKey);
+        }
+
+        OnlineCharacterCatalogCacheSnapshot? cachedCatalog = await TryReadCacheAsync(catalogKey);
+        List<OnlineCharacterOption>? cachedCharacters = null;
+        bool requiresWikiCatalog = GetWikiCatalogDescriptor(repository) is not null
+            || source.IsEndfield(repository);
+        if (cachedCatalog is not null
+            && (!requiresWikiCatalog || cachedCatalog.Characters.Any(character => character.IsWikiCharacter)))
+        {
+            // Operators added to the built-in list since the cache was written show at once.
+            cachedCharacters = source.IsEndfield(repository)
+                ? CharacterCatalogClient.WithBuiltInEndfieldOperators(cachedCatalog.Characters, EndfieldCharacterCatalog.BuiltIn, EndfieldWikiUrl(repository))
+                : cachedCatalog.Characters;
+            OnlineCharacterCatalogMatcher.ApplyManualMappings(repository.CharacterCategoryMappings, cachedCharacters);
+            Loaded?.Invoke(this, new CharacterCatalogLoadedEventArgs(catalogKey, cachedCharacters));
+            if (!forceReload && cachedCatalog.IsFresh)
+            {
+                return;
+            }
+        }
+
+        Task refreshTask;
+        if (_inFlightRefreshes.TryGetValue(catalogKey, out Task? existingRefresh) && !existingRefresh.IsCompleted)
+        {
+            refreshTask = existingRefresh;
+        }
+        else
+        {
+            refreshTask = RefreshFromNetworkAsync(repository, catalogKey, cachedCharacters);
+            if (!refreshTask.IsCompleted)
+            {
+                _inFlightRefreshes[catalogKey] = refreshTask;
+            }
+        }
+
+        // When a mapped cached catalog is already displayed, refresh silently in the background unless the caller
+        // explicitly needs the updated catalog (such as avatar refresh). On cold start, await the full load so
+        // the UI never displays English-only names.
+        if (cachedCharacters is null || awaitRefresh)
+        {
+            await refreshTask.WaitAsync(cancellationToken);
+        }
+    }
+
+    private async Task RefreshFromNetworkAsync(
+        WorkspaceRepository repository,
+        string catalogKey,
+        List<OnlineCharacterOption>? cachedCharacters)
+    {
         try
         {
-            if (!forceReload)
-            {
-                OnlineCharacterCatalogCacheSnapshot? cachedCatalog = await TryReadCacheAsync(catalogKey);
-                if (cachedCatalog is not null)
-                {
-                    bool requiresWikiCatalog = GetWikiCatalogDescriptor(repository) is not null
-                        || source.IsEndfield(repository);
-                    if (!requiresWikiCatalog || cachedCatalog.Characters.Any(character => character.IsWikiCharacter))
-                    {
-                        // Operators added to the built-in list since the cache was written show at once.
-                        List<OnlineCharacterOption> cachedCharacters = source.IsEndfield(repository)
-                            ? CharacterCatalogClient.WithBuiltInEndfieldOperators(cachedCatalog.Characters, EndfieldCharacterCatalog.BuiltIn, EndfieldWikiUrl(repository))
-                            : cachedCatalog.Characters;
-                        OnlineCharacterCatalogMatcher.ApplyManualMappings(repository.CharacterCategoryMappings, cachedCharacters);
-                        Loaded?.Invoke(this, new CharacterCatalogLoadedEventArgs(catalogKey, cachedCharacters));
-                        if (cachedCatalog.IsFresh)
-                        {
-                            return;
-                        }
-                    }
-                }
-            }
-
             List<OnlineCharacterOption> wikiCharacters = await FetchWikiCharacterCatalogAsync(repository);
             if ((GetWikiCatalogDescriptor(repository) is not null || source.IsEndfield(repository))
                 && wikiCharacters.Count == 0)
             {
+                _failedEmptyRefreshes[catalogKey] = DateTimeOffset.UtcNow;
                 return;
             }
 
             if (wikiCharacters.Count > 0)
             {
-                OnlineCharacterCatalogMatcher.ApplyManualMappings(repository.CharacterCategoryMappings, wikiCharacters);
-                Loaded?.Invoke(this, new CharacterCatalogLoadedEventArgs(catalogKey, wikiCharacters));
-                await ApplyOfficialHoYoWikiEnglishNamesAsync(repository, wikiCharacters);
+                _failedEmptyRefreshes.Remove(catalogKey);
+                CharacterCatalogClient.CarryOverCachedMetadata(wikiCharacters, cachedCharacters, preserveCategoryIds: false);
+                Task hoyoWikiTask = ApplyOfficialHoYoWikiEnglishNamesAsync(repository, wikiCharacters);
+                Task<(List<OnlineCharacterOption> Characters, bool Succeeded)> gameBananaTask =
+                    FetchGameBananaCharacterCatalogSafelyAsync(source.CategoryId(repository));
+                await Task.WhenAll(hoyoWikiTask, gameBananaTask);
                 await TranslateWikiCharacterOptionsAsync(wikiCharacters);
 
-                List<OnlineCharacterOption> gameBananaCharacters = [];
-                try
+                (List<OnlineCharacterOption> gameBananaCharacters, bool gameBananaSucceeded) = gameBananaTask.Result;
+                if (!gameBananaSucceeded)
                 {
-                    gameBananaCharacters = await FetchGameBananaCharacterCatalogAsync(
-                        source.CategoryId(repository));
-                }
-                catch (Exception ex)
-                {
-                    // Wiki names remain usable if the optional category mapping request fails.
-                    _log("Load GameBanana character categories", ex);
+                    CharacterCatalogClient.CarryOverCachedMetadata(wikiCharacters, cachedCharacters, preserveCategoryIds: true);
                 }
 
                 List<OnlineCharacterOption> mergedCharacters = OnlineCharacterCatalogMatcher.Merge(
@@ -350,12 +431,13 @@ internal sealed class CharacterCatalogService(OnlineSourceService source)
         }
         catch (Exception ex)
         {
+            _failedEmptyRefreshes[catalogKey] = DateTimeOffset.UtcNow;
             // The current page still supplies a usable partial character list; the log says why the catalog did not load.
             _log("Load online character catalog", ex);
         }
         finally
         {
-            _loadingKeys.Remove(catalogKey);
+            _inFlightRefreshes.Remove(catalogKey);
         }
     }
 }

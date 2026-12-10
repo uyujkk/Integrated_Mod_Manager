@@ -427,6 +427,102 @@ public static class CharacterCatalogClient
         }
     }
 
+    /// <summary>
+    /// Seeds freshly fetched wiki characters with already-known English names, aliases, avatars and
+    /// optionally GameBanana category ids from a prior cached catalog. Category ids are carried over
+    /// only when a GameBanana category refresh fails, so removed categories or cleared manual mappings
+    /// are never re-introduced on a successful refresh.
+    /// </summary>
+    public static void CarryOverCachedMetadata(
+        IEnumerable<OnlineCharacterOption> freshCharacters,
+        IEnumerable<OnlineCharacterOption>? cachedCharacters,
+        bool preserveCategoryIds = false)
+    {
+        if (cachedCharacters is null)
+        {
+            return;
+        }
+
+        var cachedByName = new Dictionary<string, OnlineCharacterOption>(StringComparer.OrdinalIgnoreCase);
+        foreach (OnlineCharacterOption cached in cachedCharacters)
+        {
+            if (!cached.IsWikiCharacter)
+            {
+                continue;
+            }
+
+            foreach (string rawName in new[] { cached.Key, cached.DisplayNameZh })
+            {
+                string normalized = OnlineCharacterCatalogMatcher.NormalizeLookup(rawName);
+                if (!string.IsNullOrWhiteSpace(normalized))
+                {
+                    cachedByName.TryAdd(normalized, cached);
+                }
+            }
+        }
+
+        if (cachedByName.Count == 0)
+        {
+            return;
+        }
+
+        foreach (OnlineCharacterOption character in freshCharacters)
+        {
+            OnlineCharacterOption? cached = new[] { character.Key, character.DisplayNameZh }
+                .Select(OnlineCharacterCatalogMatcher.NormalizeLookup)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => cachedByName.TryGetValue(name, out OnlineCharacterOption? hit) ? hit : null)
+                .FirstOrDefault(hit => hit is not null);
+            if (cached is null)
+            {
+                continue;
+            }
+
+            bool hasDistinctFreshEnglish = !string.IsNullOrWhiteSpace(character.DisplayNameEn)
+                && !string.Equals(
+                    OnlineCharacterCatalogMatcher.NormalizeLookup(character.DisplayNameEn),
+                    OnlineCharacterCatalogMatcher.NormalizeLookup(character.DisplayNameZh),
+                    StringComparison.Ordinal);
+            bool hasDistinctCachedEnglish = !string.IsNullOrWhiteSpace(cached.DisplayNameEn)
+                && !string.Equals(
+                    OnlineCharacterCatalogMatcher.NormalizeLookup(cached.DisplayNameEn),
+                    OnlineCharacterCatalogMatcher.NormalizeLookup(cached.DisplayNameZh),
+                    StringComparison.Ordinal);
+            if (!hasDistinctFreshEnglish && hasDistinctCachedEnglish)
+            {
+                character.DisplayNameEn = cached.DisplayNameEn.Trim();
+            }
+
+            // On a successful GameBanana refresh (preserveCategoryIds == false), do not copy arbitrary cached aliases
+            // because previous merges record matched/manually-mapped GameBanana category names as aliases, which would
+            // silently re-match a cleared manual mapping. Only carry over the cached English name itself.
+            IEnumerable<string> aliasesToCarry = preserveCategoryIds
+                ? cached.Aliases.Append(cached.DisplayNameEn)
+                : hasDistinctCachedEnglish
+                    ? [cached.DisplayNameEn]
+                    : [];
+            foreach (string alias in aliasesToCarry)
+            {
+                string trimmed = alias?.Trim() ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(trimmed)
+                    && !character.Aliases.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                {
+                    character.Aliases.Add(trimmed);
+                }
+            }
+
+            if (preserveCategoryIds && string.IsNullOrWhiteSpace(character.CategoryId) && !string.IsNullOrWhiteSpace(cached.CategoryId))
+            {
+                character.CategoryId = cached.CategoryId;
+            }
+
+            if (string.IsNullOrWhiteSpace(character.AvatarUrl) && !string.IsNullOrWhiteSpace(cached.AvatarUrl))
+            {
+                character.AvatarUrl = cached.AvatarUrl;
+            }
+        }
+    }
+
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string url, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await client.GetAsync(url, cancellationToken);

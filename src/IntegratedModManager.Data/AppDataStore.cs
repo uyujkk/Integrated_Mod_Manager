@@ -128,10 +128,13 @@ public sealed class AppDataStore
     }
 
     public void WriteCache<T>(string kind, string key, T value, DateTimeOffset? cachedAt = null)
+        => TryWriteCache(kind, key, value, cachedAt);
+
+    public bool TryWriteCache<T>(string kind, string key, T value, DateTimeOffset? cachedAt = null)
     {
         if (!_available)
         {
-            return;
+            return false;
         }
 
         lock (_sync)
@@ -152,11 +155,13 @@ public sealed class AppDataStore
                 command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(value));
                 command.Parameters.AddWithValue("$cachedAt", (cachedAt ?? DateTimeOffset.UtcNow).ToString("O"));
                 command.ExecuteNonQuery();
+                return true;
             }
             catch (Exception ex)
             {
                 // File caches remain available as a compatibility fallback.
                 RecordFailure("Write cache", ex);
+                return false;
             }
         }
     }

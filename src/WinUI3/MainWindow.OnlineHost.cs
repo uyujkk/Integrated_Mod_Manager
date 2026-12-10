@@ -35,6 +35,7 @@ public sealed partial class MainWindow : IOnlineHost
     Task IOnlineHost.RunUiActionAsync(string operation, Func<Task> action) => RunUiActionAsync(operation, action);
 
     void IOnlineHost.SaveShellConfig(bool throwOnError) => SaveShellConfig(throwOnError);
+    void IOnlineHost.SaveShellConfigDeferred() => _services.Configuration.SaveShellDeferred();
     bool IOnlineHost.SaveConfig() => SaveConfig();
 
     Task IOnlineHost.RefreshListsAsync() => RefreshListsAsync();

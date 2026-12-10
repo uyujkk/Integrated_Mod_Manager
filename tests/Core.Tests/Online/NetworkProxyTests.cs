@@ -180,6 +180,180 @@ public sealed class NetworkProxyTests
     }
 
     [Fact]
+    public async Task TheAppClient_NegotiatesCompressionAndDropsPooledKeepAliveConnectionsOnProxyChange()
+    {
+        await using var keepAliveProxy = new KeepAliveGzipProxy();
+        var proxy = new SwitchableWebProxy(() => null);
+        int changes = 0;
+        proxy.Changed += () => changes++;
+
+        using HttpClient client = OnlineHttpClientFactory.Create("IntegratedModManager/test", fixturesFolder: null, proxy: proxy);
+        client.Timeout = TimeSpan.FromSeconds(20);
+
+        proxy.Configure(NetworkProxyMode.Manual, keepAliveProxy.Address);
+        proxy.Configure(NetworkProxyMode.Manual, keepAliveProxy.Address); // No-op does not fire Changed again.
+        Assert.Equal(1, changes);
+
+        string body = await client.GetStringAsync("http://imm-proxy-test.invalid/compressed");
+        Assert.Equal("compressed-payload", body);
+        Assert.Contains("gzip", keepAliveProxy.LastAcceptEncoding ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        // Archive downloads opt out of automatic decompression so .tar.gz responses keep their raw gzip bytes.
+        using var rawRequest = new HttpRequestMessage(HttpMethod.Get, "http://imm-proxy-test.invalid/archive.tar.gz");
+        rawRequest.Options.Set(OnlineHttpClientFactory.DisableAutomaticDecompressionOption, true);
+        using HttpResponseMessage rawResponse = await client.SendAsync(rawRequest);
+        byte[] rawBytes = await rawResponse.Content.ReadAsByteArrayAsync();
+        Assert.True(rawBytes.Length >= 2 && rawBytes[0] == 0x1F && rawBytes[1] == 0x8B);
+
+        // Switching to None must rotate the underlying SocketsHttpHandler so the idle keep-alive proxy socket is not reused.
+        proxy.Configure(NetworkProxyMode.None, null);
+        Assert.Equal(2, changes);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetStringAsync("http://imm-proxy-test.invalid/compressed"));
+        Assert.Equal(2, keepAliveProxy.RequestCount);
+    }
+
+    [Fact]
+    public async Task TheAppClient_RotatesIsolatedConnectionPoolAfterHttp429WithoutDisturbingMainPool()
+    {
+        await using var keepAliveProxy = new KeepAliveGzipProxy();
+        var proxy = new SwitchableWebProxy(() => null);
+        using HttpClient client = OnlineHttpClientFactory.Create("IntegratedModManager/test", fixturesFolder: null, proxy: proxy);
+        client.Timeout = TimeSpan.FromSeconds(20);
+        proxy.Configure(NetworkProxyMode.Manual, keepAliveProxy.Address);
+
+        // Main pool opens connection #1.
+        Assert.Equal("compressed-payload", await client.GetStringAsync("http://imm-proxy-test.invalid/compressed"));
+        Assert.Equal(1, keepAliveProxy.AcceptedConnections);
+
+        // Rate-limit-sensitive requests share isolated connection #2 while healthy.
+        for (int i = 0; i < 2; i++)
+        {
+            using var okRequest = new HttpRequestMessage(HttpMethod.Get, "http://imm-proxy-test.invalid/compressed");
+            okRequest.Options.Set(OnlineHttpClientFactory.RotateConnectionOnRateLimitOption, true);
+            using HttpResponseMessage okResponse = await client.SendAsync(okRequest);
+            Assert.Equal(HttpStatusCode.OK, okResponse.StatusCode);
+        }
+
+        Assert.Equal(2, keepAliveProxy.AcceptedConnections);
+
+        // An HTTP 429 response retires the isolated pool so the next request opens connection #3.
+        using (var rateLimitedRequest = new HttpRequestMessage(HttpMethod.Get, "http://imm-proxy-test.invalid/rate-limit"))
+        {
+            rateLimitedRequest.Options.Set(OnlineHttpClientFactory.RotateConnectionOnRateLimitOption, true);
+            using HttpResponseMessage rateLimitedResponse = await client.SendAsync(rateLimitedRequest);
+            Assert.Equal(HttpStatusCode.TooManyRequests, rateLimitedResponse.StatusCode);
+        }
+
+        using (var freshRequest = new HttpRequestMessage(HttpMethod.Get, "http://imm-proxy-test.invalid/compressed"))
+        {
+            freshRequest.Options.Set(OnlineHttpClientFactory.RotateConnectionOnRateLimitOption, true);
+            using HttpResponseMessage freshResponse = await client.SendAsync(freshRequest);
+            Assert.Equal(HttpStatusCode.OK, freshResponse.StatusCode);
+        }
+
+        Assert.Equal(3, keepAliveProxy.AcceptedConnections);
+
+        // Main pool connection #1 remains untouched and reused.
+        Assert.Equal("compressed-payload", await client.GetStringAsync("http://imm-proxy-test.invalid/compressed"));
+        Assert.Equal(3, keepAliveProxy.AcceptedConnections);
+    }
+
+    private sealed class KeepAliveGzipProxy : IAsyncDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Task _loop;
+
+        public KeepAliveGzipProxy()
+        {
+            _listener.Start();
+            _loop = Task.Run(ServeAsync);
+        }
+
+        public Uri Address => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
+        public int AcceptedConnections => Volatile.Read(ref _acceptedConnections);
+        public int RequestCount { get; private set; }
+        public string? LastAcceptEncoding { get; private set; }
+        private int _acceptedConnections;
+
+        private async Task ServeAsync()
+        {
+            while (!_stop.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_stop.Token); }
+                catch (OperationCanceledException) { return; }
+                catch (SocketException) { return; }
+
+                Interlocked.Increment(ref _acceptedConnections);
+                _ = Task.Run(async () =>
+                {
+                    using (client)
+                    {
+                        NetworkStream stream = client.GetStream();
+                        var buffer = new byte[4096];
+                        while (!_stop.IsCancellationRequested)
+                        {
+                            var request = new StringBuilder();
+                            while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+                            {
+                                int read;
+                                try { read = await stream.ReadAsync(buffer, _stop.Token); }
+                                catch { return; }
+                                if (read == 0) return;
+                                request.Append(Encoding.ASCII.GetString(buffer, 0, read));
+                            }
+
+                            RequestCount++;
+                            string requestText = request.ToString();
+                            string requestLine = requestText.Split("\r\n")[0];
+                            foreach (string line in requestText.Split("\r\n"))
+                            {
+                                if (line.StartsWith("Accept-Encoding:", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    LastAcceptEncoding = line["Accept-Encoding:".Length..].Trim();
+                                }
+                            }
+
+                            if (requestLine.Contains("/rate-limit", StringComparison.OrdinalIgnoreCase))
+                            {
+                                byte[] rateLimited = Encoding.ASCII.GetBytes(
+                                    "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n");
+                                await stream.WriteAsync(rateLimited, _stop.Token);
+                                continue;
+                            }
+
+                            byte[] gzPayload;
+                            using (var ms = new MemoryStream())
+                            {
+                                using (var gzip = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, leaveOpen: true))
+                                {
+                                    byte[] raw = Encoding.UTF8.GetBytes("compressed-payload");
+                                    gzip.Write(raw, 0, raw.Length);
+                                }
+                                gzPayload = ms.ToArray();
+                            }
+
+                            byte[] headers = Encoding.ASCII.GetBytes(
+                                $"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {gzPayload.Length}\r\nConnection: keep-alive\r\n\r\n");
+                            await stream.WriteAsync(headers, _stop.Token);
+                            await stream.WriteAsync(gzPayload, _stop.Token);
+                        }
+                    }
+                });
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _stop.Cancel();
+            _listener.Stop();
+            try { await _loop; } catch (Exception) { }
+            _stop.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Reachability_CountsAnyAnswerAndReportsAFailure()
     {
         await using var fake = new FakeHttpProxy();

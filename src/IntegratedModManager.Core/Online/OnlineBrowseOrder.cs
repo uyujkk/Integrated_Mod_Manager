@@ -28,6 +28,13 @@ public static class OnlineBrowseOrder
     };
 
     /// <summary>
+    /// Locally sorted modes (hotness and views, whose tie-breaker uses hotness) need download counts
+    /// before first render; server-sorted modes can display immediately while background enrichment fills counts.
+    /// </summary>
+    public static bool NeedsInlineDownloadCounts(OnlineSortMode mode)
+        => ServerSort(mode) is null;
+
+    /// <summary>
     /// The order a page is shown in: as the server sent it when the server sorted it (re-sorting would undo that,
     /// for example by download counts that are still being filled in), otherwise sorted here.
     /// </summary>

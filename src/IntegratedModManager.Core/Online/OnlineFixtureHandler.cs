@@ -14,6 +14,18 @@ public static class OnlineHttpClientFactory
     /// <summary>Test fixture mode, for screenshots and UI tests only: the folder of synthetic online samples.</summary>
     public const string FixturesVariable = "IMM_ONLINE_FIXTURES";
 
+    /// <summary>
+    /// Request option that disables automatic HTTP content decompression so binary archive downloads
+    /// (for example <c>.tar.gz</c> served with <c>Content-Encoding: gzip</c>) preserve their original bytes.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<bool> DisableAutomaticDecompressionOption = new("IMM.DisableAutomaticDecompression");
+
+    /// <summary>
+    /// Request option that routes the request through an isolated connection pool which is rotated immediately
+    /// after an HTTP 429 response, so the next request opens a fresh connection without disturbing other pools.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<bool> RotateConnectionOnRateLimitOption = new("IMM.RotateConnectionOnRateLimit");
+
     /// <summary>The fixture handler for <paramref name="fixturesFolder"/>, or null (the normal HTTP stack) when it is not set.</summary>
     public static OnlineFixtureHandler? FixtureHandler(string? fixturesFolder, Action<string>? log = null)
         => string.IsNullOrWhiteSpace(fixturesFolder) ? null : new OnlineFixtureHandler(fixturesFolder, log);
@@ -23,11 +35,214 @@ public static class OnlineHttpClientFactory
     public static HttpClient Create(string userAgent, string? fixturesFolder, Action<string>? log = null, IWebProxy? proxy = null)
     {
         OnlineFixtureHandler? fixtures = FixtureHandler(fixturesFolder, log);
-        var client = fixtures is not null ? new HttpClient(fixtures)
-            : proxy is null ? new HttpClient()
-            : new HttpClient(new HttpClientHandler { Proxy = proxy, UseProxy = true });
+        HttpMessageHandler handler = fixtures is not null
+            ? fixtures
+            : new SwitchableHttpHandler(proxy);
+        var client = new HttpClient(handler);
         client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
         return client;
+    }
+}
+
+/// <summary>
+/// Wraps <see cref="SocketsHttpHandler"/> with automatic HTTP compression, bounded connection lifetimes,
+/// connect timeouts, and immediate connection-pool rotation when <see cref="SwitchableWebProxy"/> changes.
+/// </summary>
+internal sealed class SwitchableHttpHandler : HttpMessageHandler
+{
+    private readonly IWebProxy? _proxy;
+    private readonly SwitchableWebProxy? _switchableProxy;
+    private readonly object _sync = new();
+    private PooledInvoker? _current;
+    private PooledInvoker? _rateLimitSensitive;
+    private bool _disposed;
+
+    public SwitchableHttpHandler(IWebProxy? proxy)
+    {
+        _proxy = proxy;
+        _switchableProxy = proxy as SwitchableWebProxy;
+        if (_switchableProxy is not null)
+        {
+            _switchableProxy.Changed += OnProxyChanged;
+        }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        bool disableDecompression = request.Options.TryGetValue(OnlineHttpClientFactory.DisableAutomaticDecompressionOption, out bool disabled) && disabled;
+        bool rotateOnRateLimit = request.Options.TryGetValue(OnlineHttpClientFactory.RotateConnectionOnRateLimitOption, out bool rotate) && rotate;
+        PooledInvoker lease = AcquireInvoker(rotateOnRateLimit);
+        try
+        {
+            HttpMessageInvoker invoker = lease.GetInvoker(disableDecompression, _proxy);
+            HttpResponseMessage response = await invoker.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (rotateOnRateLimit && response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                RetirePool(rotateOnRateLimit: true, expected: lease);
+            }
+
+            return response;
+        }
+        finally
+        {
+            ReleaseInvoker(lease);
+        }
+    }
+
+    private PooledInvoker AcquireInvoker(bool rateLimitSensitive)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ref PooledInvoker? slot = ref rateLimitSensitive ? ref _rateLimitSensitive : ref _current;
+            slot ??= new PooledInvoker();
+            slot.ActiveRequests++;
+            return slot;
+        }
+    }
+
+    private void ReleaseInvoker(PooledInvoker lease)
+    {
+        PooledInvoker? toDispose = null;
+        lock (_sync)
+        {
+            lease.ActiveRequests--;
+            if (lease.Retired && lease.ActiveRequests == 0)
+            {
+                toDispose = lease;
+            }
+        }
+
+        toDispose?.Dispose();
+    }
+
+    private void OnProxyChanged()
+    {
+        RetirePool(rotateOnRateLimit: false, expected: null);
+        RetirePool(rotateOnRateLimit: true, expected: null);
+    }
+
+    private void RetirePool(bool rotateOnRateLimit, PooledInvoker? expected)
+    {
+        PooledInvoker? toDispose = null;
+        lock (_sync)
+        {
+            ref PooledInvoker? slot = ref rotateOnRateLimit ? ref _rateLimitSensitive : ref _current;
+            if (slot is null || (expected is not null && !ReferenceEquals(slot, expected)))
+            {
+                return;
+            }
+
+            slot.Retired = true;
+            if (slot.ActiveRequests == 0)
+            {
+                toDispose = slot;
+            }
+
+            slot = null;
+        }
+
+        toDispose?.Dispose();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (_switchableProxy is not null)
+            {
+                _switchableProxy.Changed -= OnProxyChanged;
+            }
+
+            List<PooledInvoker>? toDispose = null;
+            lock (_sync)
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    toDispose = [];
+                    RetireLocked(ref _current, toDispose);
+                    RetireLocked(ref _rateLimitSensitive, toDispose);
+                }
+            }
+
+            if (toDispose is not null)
+            {
+                foreach (PooledInvoker item in toDispose)
+                {
+                    item.Dispose();
+                }
+            }
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private static void RetireLocked(ref PooledInvoker? slot, List<PooledInvoker> toDispose)
+    {
+        if (slot is null)
+        {
+            return;
+        }
+
+        slot.Retired = true;
+        if (slot.ActiveRequests == 0)
+        {
+            toDispose.Add(slot);
+        }
+
+        slot = null;
+    }
+
+    private static HttpMessageInvoker CreateInnerInvoker(IWebProxy? proxy, DecompressionMethods decompression)
+    {
+        var socketsHandler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = decompression,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            EnableMultipleHttp2Connections = true,
+            UseProxy = true
+        };
+        if (proxy is not null)
+        {
+            socketsHandler.Proxy = proxy;
+        }
+
+        return new HttpMessageInvoker(socketsHandler, disposeHandler: true);
+    }
+
+    private sealed class PooledInvoker : IDisposable
+    {
+        private readonly object _createSync = new();
+        private HttpMessageInvoker? _compressed;
+        private HttpMessageInvoker? _raw;
+        public int ActiveRequests;
+        public bool Retired;
+
+        public HttpMessageInvoker GetInvoker(bool disableDecompression, IWebProxy? proxy)
+        {
+            if (disableDecompression)
+            {
+                if (_raw is not null) return _raw;
+                lock (_createSync)
+                {
+                    return _raw ??= CreateInnerInvoker(proxy, DecompressionMethods.None);
+                }
+            }
+
+            if (_compressed is not null) return _compressed;
+            lock (_createSync)
+            {
+                return _compressed ??= CreateInnerInvoker(proxy, DecompressionMethods.All);
+            }
+        }
+
+        public void Dispose()
+        {
+            _compressed?.Dispose();
+            _raw?.Dispose();
+        }
     }
 }
 

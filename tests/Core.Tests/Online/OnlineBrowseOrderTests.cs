@@ -86,6 +86,15 @@ public sealed class OnlineBrowseOrderTests
         Assert.Equal((1, 1, 0), (paging.CurrentPage, paging.TotalPages, paging.TotalCount));
     }
 
+    [Theory]
+    [InlineData(OnlineSortMode.Hotness, true)]
+    [InlineData(OnlineSortMode.Downloads, false)]
+    [InlineData(OnlineSortMode.Likes, false)]
+    [InlineData(OnlineSortMode.Views, true)]
+    [InlineData(OnlineSortMode.Updated, false)]
+    public void NeedsInlineDownloadCounts_OnlyForLocallySortedModes(OnlineSortMode mode, bool expected)
+        => Assert.Equal(expected, OnlineBrowseOrder.NeedsInlineDownloadCounts(mode));
+
     [Fact]
     public void Paging_ClearTotalsKeepsThePage()
     {
