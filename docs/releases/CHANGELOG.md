@@ -6,7 +6,13 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
-## v4.8.10（正式版 / Stable）
+## v4.8.11（正式版 / Stable）
+
+在线页更流畅（#179）：请求使用压缩，连接 10 秒连不上就放弃，连接最多复用 2 分钟，改代理后立即换新连接；图片同时最多下载 6 张，详情大图优先，最近显示过的图片留在内存里；压缩包下载 45 秒收不到数据就结束；第一次没有角色名单缓存时最多等 8 秒，让角色先显示中文名。Mod 详情先显示原文、译文随后替换，翻译服务超时、连不上或拒绝访问时第一次失败就停止，本次运行里翻译过的内容会记住（#180）。后台下载时仓库页保持可用，下载完成不会跳到它的角色，角色列表停在原来的位置（#175）；下载未完成时，重命名它的角色、删除或部署正在解压的 Mod 会被拒绝，恢复安装备份后角色列表保持可点击（#177）。同时启用多个共用 `merged.ini` 这类通用文件名的 3DMigoto Mod 不再误报冲突（#174）。终末地仓库新增只读的 Mod 兼容性检查，列出需要更新 EFMI 或 XXMI DLL、使用旧匹配写法或缺少 RabbitFX 的 Mod（#173）。设置文件被其他程序短暂占用时，保存会重试（#176）。感谢 RedContritio 贡献 #174、#175、#179 和 #180。见 [v4.8.11](v4.8.11.md)。
+
+The Online page is smoother (#179): requests use compression, a connection that cannot be made in 10 seconds is given up, connections are reused for at most 2 minutes and replaced at once after a proxy change; at most 6 images download at once with the large preview in details first, and recent images stay in memory; an archive download that receives nothing for 45 seconds fails; the first time without cached character lists the page waits up to 8 seconds so characters show translated names. Mod details show the original text first and the translation replaces it; when the translation service times out, cannot be reached or refuses access, the first failure stops the rest, and translations from the same session are remembered (#180). The Repositories page stays usable during background downloads, a finished download no longer jumps to its character, and the character list keeps its scroll position (#175); while a download is unfinished, renaming its character or deleting or deploying a Mod that is still being extracted is refused, and the character list stays clickable after restoring an install backup (#177). Several 3DMigoto Mods that share generic file names such as `merged.ini` no longer report false conflicts (#174). Endfield repositories get a read-only Mod compatibility check that lists Mods needing a newer EFMI or XXMI DLL, using the old matching form or missing RabbitFX (#173). A settings save retries when another program has the file open for a moment (#176). Thanks to RedContritio for #174, #175, #179 and #180. See [v4.8.11](v4.8.11.md).
+
+## v4.8.10 — 2026-12-04（正式版 / Stable）
 
 设置里新增“网络”分组（#169、#170）：“使用系统代理”（默认，和以前一样）、“使用此代理”（`http://地址:端口` 或 `socks5://地址:端口`，必须写端口，不支持用户名和密码）或“不使用代理”。适用于在线页和图片、软件更新、角色列表、翻译和 Mod 下载，从下一次请求起生效；本机地址不经过手动填写的代理；GameBanana 页面在下次打开时采用。“测试连接”同时连接 GitHub、GameBanana 和终末地官网，显示用时或失败原因。诊断报告只记录选了哪一项。发布流程直接生成 `SHA256SUMS.txt`（#168），界面测试分三部分并行运行（#171）。见 [v4.8.10](v4.8.10.md)。
 
