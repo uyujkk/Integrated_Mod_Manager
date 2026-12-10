@@ -15,9 +15,13 @@ internal static class FileDialogs
         uint process = (uint)app.MainWindow.Properties.ProcessId.Value;
         app.MainWindow.SetForeground();
         AppSession.ScrollIntoView(button);
+        WaitUntilSettled(button);
         button.Click();
         AutomationElement? dialog = null;
-        WaitUntil(() => (dialog = FileDialog(app, process)) is not null, "the file dialog");
+        // The first system dialog on a fresh CI machine can take much longer to open than later ones. A picture of the
+        // screen is kept when it never opens, since the app's window does not answer automation from here on.
+        WaitUntil(() => (dialog = FileDialog(app, process)) is not null, "the file dialog", seconds: 30,
+            onTimeout: () => CaptureScreen("file-dialog-did-not-open"));
         Thread.Sleep(800);
         AutomationElement Box() => AppSession.FindIn(dialog!, cf => cf.ByAutomationId("1152").And(cf.ByControlType(ControlType.Edit))
             .Or(cf.ByAutomationId("1148").And(cf.ByControlType(ControlType.Edit))), "the file name box");
@@ -64,12 +68,46 @@ internal static class FileDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int GetClassName(nint window, System.Text.StringBuilder name, int capacity);
 
-    private static void WaitUntil(Func<bool> condition, string what, int seconds = 15)
+    // A button in a dialog that is still opening moves while it animates, and a click on it then can be lost: wait until
+    // it stays in one place (at most a few seconds; the click decides the rest).
+    private static void WaitUntilSettled(AutomationElement button)
+    {
+        System.Drawing.Rectangle last = System.Drawing.Rectangle.Empty;
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 3000)
+        {
+            System.Drawing.Rectangle now = button.BoundingRectangle;
+            if (!now.IsEmpty && now == last && button.IsEnabled) return;
+            last = now;
+            Thread.Sleep(200);
+        }
+    }
+
+    private static void CaptureScreen(string name)
+    {
+        try
+        {
+            string folder = Path.Combine(AppContext.BaseDirectory, "screenshots");
+            Directory.CreateDirectory(folder);
+            FlaUI.Core.Capturing.Capture.Screen().ToFile(Path.Combine(folder, $"{name}-{DateTime.UtcNow:HHmmss}.png"));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Runtime.InteropServices.COMException
+            or System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            // A picture is a convenience; it never decides a test.
+        }
+    }
+
+    private static void WaitUntil(Func<bool> condition, string what, int seconds = 15, Action? onTimeout = null)
     {
         var watch = Stopwatch.StartNew();
         while (!condition())
         {
-            if (watch.ElapsedMilliseconds > seconds * 1000) throw new TimeoutException(what);
+            if (watch.ElapsedMilliseconds > seconds * 1000)
+            {
+                onTimeout?.Invoke();
+                throw new TimeoutException(what);
+            }
             Thread.Sleep(100);
         }
     }
