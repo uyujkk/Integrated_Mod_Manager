@@ -21,6 +21,11 @@ updates:
         versions: ['>= 1.8']
       - dependency-name: 'Microsoft.Windows.SDK.BuildTools'
         versions: ['>= 10.0.26200']
+      # The Windows Community Toolkit controls from 8.3 on are built only for Windows App SDK 1.8 and
+      # net8.0-windows10.0.26100, so they do not resolve for these projects and the build fails (#178). They wait for
+      # the same upgrade. CommunityToolkit.Mvvm is a separate package and keeps its updates.
+      - dependency-name: 'CommunityToolkit.WinUI.*'
+        versions: ['>= 8.3']
 
   - package-ecosystem: github-actions
     directory: /
