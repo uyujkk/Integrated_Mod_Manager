@@ -930,6 +930,8 @@
   "OnlineDetails.SelectFile": "选择文件（{0}）",
   "OnlineDetails.ShortcutNotesDetected": "已识别 {0} 条快捷键说明",
   "OnlineDetails.TheContentBelowWasTranslatedAutomatically": "以下为实验性自动翻译，可能不完全准确。",
+  "OnlineDetails.PartialAutomaticTranslationNote": "以下部分内容已自动翻译，其余内容因翻译服务暂不可用而保留原文。",
+  "OnlineDetails.TranslatingContent": "正在自动翻译以下内容…",
   "OnlineDetails.TheDownloadStatusWillMentionPossible": "下载时会在状态栏提示这条 Mod 可能存在额外访问要求：{0}",
   "OnlineDetails.TheNewestAvailableArchiveIsDownloaded": "默认下载最新的可用压缩包；可手动选择其他文件。",
   "OnlineDetails.TheNewestAvailableArchiveIsDownloaded2": "默认下载最新的可用压缩包；也可手动选择文件。",

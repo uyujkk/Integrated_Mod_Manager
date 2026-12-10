@@ -43,11 +43,13 @@ public sealed partial class OnlinePage
         await _onlineDetailState.RunLatestAsync(
             OpenOnlineDetailPaneAsync,
             token => _services.OnlineDownloads.GetOnlineModDetailsAsync(mod, token),
-            (details, token) => TryTranslateOnlineModDetailsAsync(details).WaitAsync(token),
+            (details, token) => TryTranslateOnlineModDetailsAsync(details, token),
             (details, displayDetails) =>
             {
-                PopulateOnlineDetailPane(mod, details, displayDetails);
-                AnimateOnlineDetailContentRefresh();
+                if (!ReferenceEquals(details, displayDetails))
+                {
+                    ApplyOnlineDetailText(_activeOnlineDetailMod ?? mod, details, displayDetails);
+                }
             },
             ex => _services.OnlineDownloads.ReportOnlineActionErrorAsync(
                 T("OnlineDetails.FailedToOpenModDetails") + ex.Message,
@@ -60,11 +62,45 @@ public sealed partial class OnlinePage
             {
                 if (loading) PrepareOnlineDetailLoadingState(mod);
                 else RefreshOnlineDetailActionState();
+            },
+            publishPreliminary: rawDetails =>
+            {
+                OnlineModDetails preliminaryDetails = CreatePreliminaryOnlineModDetails(rawDetails);
+                PopulateOnlineDetailPane(_activeOnlineDetailMod ?? mod, rawDetails, preliminaryDetails);
+                AnimateOnlineDetailContentRefresh();
             });
+    }
+
+    private OnlineModDetails CreatePreliminaryOnlineModDetails(OnlineModDetails rawDetails)
+    {
+        if (!IsChineseUi)
+        {
+            return rawDetails;
+        }
+
+        bool hasTranslatableText = !string.IsNullOrWhiteSpace(rawDetails.Summary)
+            || !string.IsNullOrWhiteSpace(rawDetails.Description)
+            || !string.IsNullOrWhiteSpace(rawDetails.AccessRequirementSummary)
+            || rawDetails.ShortcutBindings.Any(binding => !string.IsNullOrWhiteSpace(binding.Action));
+        if (!hasTranslatableText)
+        {
+            return rawDetails;
+        }
+
+        return new OnlineModDetails
+        {
+            Summary = rawDetails.Summary,
+            Description = rawDetails.Description,
+            ImageUrls = rawDetails.ImageUrls,
+            TranslationNote = T("OnlineDetails.TranslatingContent"),
+            AccessRequirementSummary = rawDetails.AccessRequirementSummary,
+            ShortcutBindings = rawDetails.ShortcutBindings
+        };
     }
 
     private void PrepareOnlineDetailLoadingState(OnlineModCard mod)
     {
+        _onlineDetailHasMetadata = false;
         OnlineDetailPaneTitleTextBlock.Text = mod.Title;
         string characterSource = mod.IsCharacterNameInferred ? T("Common.Detected") : string.Empty;
         OnlineDetailPaneMetaTextBlock.Text = $"{T("OnlineDetails.Character")}: {mod.CharacterName}{characterSource}    {T("OnlineDetails.Author")}: {mod.Author}";
@@ -174,35 +210,113 @@ public sealed partial class OnlinePage
         };
     }
 
-    private async Task<OnlineModDetails> TryTranslateOnlineModDetailsAsync(OnlineModDetails details)
+    private async Task<OnlineModDetails> TryTranslateOnlineModDetailsAsync(
+        OnlineModDetails details,
+        CancellationToken cancellationToken)
     {
         if (!IsChineseUi)
         {
             return details;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            string translatedSummary = string.IsNullOrWhiteSpace(details.Summary)
-                ? details.Summary
-                : await _services.OnlineDownloads.TranslateTextForDisplayAsync(details.Summary, "zh-CN");
-            string translatedDescription = string.IsNullOrWhiteSpace(details.Description)
-                ? details.Description
-                : await _services.OnlineDownloads.TranslateTextForDisplayAsync(details.Description, "zh-CN");
-            string translatedRequirement = string.IsNullOrWhiteSpace(details.AccessRequirementSummary)
-                ? details.AccessRequirementSummary
-                : await _services.OnlineDownloads.TranslateTextForDisplayAsync(details.AccessRequirementSummary, "zh-CN");
-            List<ShortcutBinding> translatedBindings = await _services.OnlineDownloads.BuildLocalizedShortcutBindingsAsync(details.ShortcutBindings);
+            List<ShortcutBinding> boundedBindings = details.ShortcutBindings
+                .Take(ShortcutBindingService.ScanSafetyLimit)
+                .ToList();
+            string sourceSummary = details.Summary ?? string.Empty;
+            string sourceRequirement = details.AccessRequirementSummary ?? string.Empty;
+            string sourceDescription = details.Description ?? string.Empty;
+
+            var inputs = new List<string>(3 + boundedBindings.Count)
+            {
+                sourceSummary,
+                sourceRequirement,
+                sourceDescription
+            };
+            foreach (ShortcutBinding binding in boundedBindings)
+            {
+                inputs.Add(binding.Action ?? string.Empty);
+            }
+
+            // Translates unique items sequentially by default with shared short-circuiting on 429/timeout/connection failures;
+            // experimental batching (OnlinePreferences.BatchTranslationRequests) packs fields with a collision-free marker.
+            IReadOnlyList<TranslationOutcome> outcomes = await _services.OnlineDownloads.TranslateTextBatchWithStatusForDisplayAsync(
+                inputs,
+                "zh-CN",
+                cancellationToken);
+            TranslationOutcome summaryOutcome = outcomes.Count > 0
+                ? outcomes[0]
+                : new TranslationOutcome(sourceSummary, false);
+            TranslationOutcome requirementOutcome = outcomes.Count > 1
+                ? outcomes[1]
+                : new TranslationOutcome(sourceRequirement, false);
+            TranslationOutcome descriptionOutcome = outcomes.Count > 2
+                ? outcomes[2]
+                : new TranslationOutcome(sourceDescription, false);
+
+            int requestedCount = 0;
+            int translatedCount = 0;
+            bool anyPartiallyTranslated = false;
+            void RecordField(string source, TranslationOutcome outcome)
+            {
+                if (string.IsNullOrWhiteSpace(source))
+                {
+                    return;
+                }
+
+                requestedCount++;
+                if (outcome.IsTranslated)
+                {
+                    translatedCount++;
+                }
+                else if (outcome.IsPartiallyTranslated)
+                {
+                    anyPartiallyTranslated = true;
+                }
+            }
+
+            RecordField(sourceSummary, summaryOutcome);
+            RecordField(sourceRequirement, requirementOutcome);
+            RecordField(sourceDescription, descriptionOutcome);
+
+            var translatedBindings = new List<ShortcutBinding>(boundedBindings.Count);
+            for (int index = 0; index < boundedBindings.Count; index++)
+            {
+                int outcomeIndex = 3 + index;
+                string sourceAction = boundedBindings[index].Action ?? string.Empty;
+                TranslationOutcome bindingOutcome = outcomeIndex < outcomes.Count
+                    ? outcomes[outcomeIndex]
+                    : new TranslationOutcome(sourceAction, false);
+                RecordField(sourceAction, bindingOutcome);
+                string action = !string.IsNullOrWhiteSpace(bindingOutcome.Text)
+                    ? bindingOutcome.Text
+                    : sourceAction;
+                translatedBindings.Add(new ShortcutBinding(boundedBindings[index].Shortcut, action));
+            }
+
+            string translationNote = requestedCount == 0
+                ? string.Empty
+                : translatedCount == requestedCount
+                    ? T("OnlineDetails.TheContentBelowWasTranslatedAutomatically")
+                    : translatedCount > 0 || anyPartiallyTranslated
+                        ? T("OnlineDetails.PartialAutomaticTranslationNote")
+                        : T("OnlineDetails.AutomaticTranslationIsUnavailableRightNow");
 
             return new OnlineModDetails
             {
-                Summary = string.IsNullOrWhiteSpace(translatedSummary) ? details.Summary : translatedSummary,
-                Description = string.IsNullOrWhiteSpace(translatedDescription) ? details.Description : translatedDescription,
+                Summary = string.IsNullOrWhiteSpace(summaryOutcome.Text) ? sourceSummary : summaryOutcome.Text,
+                Description = string.IsNullOrWhiteSpace(descriptionOutcome.Text) ? sourceDescription : descriptionOutcome.Text,
                 ImageUrls = details.ImageUrls,
-                TranslationNote = T("OnlineDetails.TheContentBelowWasTranslatedAutomatically"),
-                AccessRequirementSummary = string.IsNullOrWhiteSpace(translatedRequirement) ? details.AccessRequirementSummary : translatedRequirement,
+                TranslationNote = translationNote,
+                AccessRequirementSummary = string.IsNullOrWhiteSpace(requirementOutcome.Text) ? sourceRequirement : requirementOutcome.Text,
                 ShortcutBindings = translatedBindings.Count > 0 ? translatedBindings : details.ShortcutBindings
             };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
@@ -221,6 +335,14 @@ public sealed partial class OnlinePage
     private void PopulateOnlineDetailPane(OnlineModCard mod, OnlineModDetails rawDetails, OnlineModDetails displayDetails)
     {
         TraceOnlineUiState("Details publishing", mod.ItemId);
+        _onlineDetailHasMetadata = true;
+        ApplyOnlineDetailText(mod, rawDetails, displayDetails);
+        UpdateOnlineDetailDownloadControls(mod);
+        PopulateOnlineDetailImages(displayDetails.ImageUrls);
+    }
+
+    private void ApplyOnlineDetailText(OnlineModCard mod, OnlineModDetails rawDetails, OnlineModDetails displayDetails)
+    {
         TrackedModOrigin? installedOrigin = _services.OnlineDownloads.FindInstalledOnlineMod(mod);
         OnlineDetailPaneTitleTextBlock.Text = mod.Title;
         string characterSource = mod.IsCharacterNameInferred ? T("Common.Detected") : string.Empty;
@@ -286,10 +408,6 @@ public sealed partial class OnlinePage
         {
             OnlineDetailDownloadHintTextBlock.Text = T("OnlineDetails.YouCanOpenTheOriginalPage");
         }
-
-        UpdateOnlineDetailDownloadControls(mod);
-
-        PopulateOnlineDetailImages(displayDetails.ImageUrls);
     }
 
     internal void UpdateOnlineDetailDownloadControls(OnlineModCard mod)
@@ -312,7 +430,7 @@ public sealed partial class OnlinePage
         UpdateOnlineLikeAction(mod);
         SelectOnlineDetailDownloadButton.IsEnabled = mod.ItemId > 0;
         DownloadOnlineDetailButton.IsEnabled = !string.IsNullOrWhiteSpace(mod.DownloadUrl) || mod.ItemId > 0;
-        if (_onlineDetailState.IsLoading || IsOnlineDownloadActionBlocked(mod))
+        if ((_onlineDetailState.IsLoading && !_onlineDetailHasMetadata) || IsOnlineDownloadActionBlocked(mod))
         {
             SelectOnlineDetailDownloadButton.IsEnabled = false;
             DownloadOnlineDetailButton.IsEnabled = false;

@@ -26,7 +26,8 @@ internal sealed class OnlinePageStateAdapter
         Action<T, T> publish,
         Func<Exception, Task> reportError,
         Func<bool> contextIsCurrent,
-        Action<bool> loadingChanged)
+        Action<bool> loadingChanged,
+        Action<T>? publishPreliminary = null)
     {
         Invalidate();
         long revision = _revision;
@@ -41,6 +42,7 @@ internal sealed class OnlinePageStateAdapter
             if (!IsCurrent()) return;
             T raw = await load(cancellation.Token);
             if (!IsCurrent()) return;
+            publishPreliminary?.Invoke(raw);
             T display = await project(raw, cancellation.Token);
             if (!IsCurrent()) return;
             publish(raw, display);

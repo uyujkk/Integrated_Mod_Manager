@@ -22,6 +22,12 @@ public sealed class OnlineWorkspacePreferences
     public int ConcurrentDownloads { get; set; } = 2;
     public bool RememberDownloadFolders { get; set; }
     public bool SortCharactersByName { get; set; }
+    /// <summary>
+    /// Experimental opt-in for combining detail and shortcut translation requests with a collision-free separator.
+    /// Off by default and omitted from the Settings UI and serialized config until enabled manually in beta-shell.json.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BatchTranslationRequests { get; set; }
     public Dictionary<string, string> DownloadFolders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<OnlineAuthorBookmark> Authors { get; set; } = [];
     public List<OnlineSavedMod> SavedMods { get; set; } = [];

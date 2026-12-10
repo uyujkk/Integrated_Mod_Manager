@@ -129,6 +129,7 @@ public sealed partial class OnlinePage
     internal int _onlineCharacterAvatarRequestVersion;
     internal string? _onlineCharacterStripSignature;
     internal int _onlineDetailAnimationVersion;
+    internal bool _onlineDetailHasMetadata;
     internal CancellationTokenSource? _onlineDetailHeroCancellation;
     internal CancellationTokenSource? _onlineDetailImagesCancellation;
     internal int _onlineDetailImageIndex;
