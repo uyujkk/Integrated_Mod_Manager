@@ -186,12 +186,24 @@ public sealed class ArchiveImportLayoutTests : IDisposable
         // Capped at 4 hoisted levels, leaving only L5\mod.ini.
         Assert.True(File.Exists(Path.Combine(deep, "L5", "mod.ini")));
 
-        string disabledNested = Extracted("hoist-disabled",
+        string disabledTop = Extracted("hoist-disabled-top",
+            Path.Combine("DISABLED CoolMod", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolder(disabledTop));
+        Assert.True(File.Exists(Path.Combine(disabledTop, "mod.ini")));
+        Assert.False(Directory.Exists(Path.Combine(disabledTop, "DISABLED CoolMod")));
+
+        string disabledNested = Extracted("hoist-disabled-nested",
             Path.Combine("Wrapper", "DISABLED Variant", "mod.ini"));
         Assert.True(ArchiveImportLayout.HoistSingleTopFolder(disabledNested));
-        // Wrapper is hoisted once, then hoisting stops at the DISABLED folder so it stays disabled.
-        Assert.True(File.Exists(Path.Combine(disabledNested, "DISABLED Variant", "mod.ini")));
-        Assert.False(File.Exists(Path.Combine(disabledNested, "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(disabledNested, "mod.ini")));
+        Assert.False(Directory.Exists(Path.Combine(disabledNested, "DISABLED Variant")));
+
+        string disabledWithSibling = Extracted("hoist-disabled-sibling",
+            Path.Combine("Wrapper", "Main", "mod.ini"),
+            Path.Combine("Wrapper", "DISABLED Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolder(disabledWithSibling));
+        Assert.True(File.Exists(Path.Combine(disabledWithSibling, "Main", "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(disabledWithSibling, "DISABLED Variant", "mod.ini")));
 
         string singlePass = Extracted("hoist-single-pass",
             Path.Combine("Wrapper", "Variant", "mod.ini"));
@@ -229,6 +241,22 @@ public sealed class ArchiveImportLayoutTests : IDisposable
         Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(refactoredPayload, refactoredInstalled));
         Assert.True(File.Exists(Path.Combine(refactoredPayload, "new.ini")));
 
+        // Case 4: Archive containing only a DISABLED top folder still hoists to match an already-hoisted Mod.
+        string disabledInstalled = Extracted("replace-disabled-installed", "mod.ini");
+        string disabledPayload = Extracted("replace-disabled-payload", Path.Combine("DISABLED CoolMod", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(disabledPayload, disabledInstalled));
+        Assert.True(File.Exists(Path.Combine(disabledPayload, "mod.ini")));
+        Assert.False(Directory.Exists(Path.Combine(disabledPayload, "DISABLED CoolMod")));
+
+        // Case 5: If an installed Mod intentionally kept a DISABLED subfolder, replacement preserves that depth.
+        string preservedDisabledInstalled = Extracted("replace-preserved-disabled-installed",
+            Path.Combine("DISABLED Variant", "mod.ini"));
+        string preservedDisabledPayload = Extracted("replace-preserved-disabled-payload",
+            Path.Combine("Wrapper", "DISABLED Variant", "mod.ini"));
+        Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(preservedDisabledPayload, preservedDisabledInstalled));
+        Assert.True(File.Exists(Path.Combine(preservedDisabledPayload, "DISABLED Variant", "mod.ini")));
+        Assert.False(File.Exists(Path.Combine(preservedDisabledPayload, "mod.ini")));
+
         // Case 4: Missing or INI-less installed directory falls back to standard full hoist.
         string missingPayload = Extracted("replace-missing-existing", Path.Combine("Outer", "Inner", "mod.ini"));
         Assert.True(ArchiveImportLayout.HoistSingleTopFolderForReplacement(missingPayload, Path.Combine(_root, "does-not-exist")));
@@ -262,7 +290,7 @@ public sealed class ArchiveImportLayoutTests : IDisposable
     }
 
     [Fact]
-    public void PlanUnwrapsNestedSingleFolderWrappersWhilePreservingOuterNameAndDisabledLeaves()
+    public void PlanUnwrapsNestedSingleFolderWrappersWhilePreservingOuterName()
     {
         string extracted = Extracted("plan-nested",
             Path.Combine("Outer", "Inner", "mod.ini"),
@@ -278,12 +306,22 @@ public sealed class ArchiveImportLayoutTests : IDisposable
         Assert.True(File.Exists(Path.Combine(installed, "mod.ini")));
         Assert.True(File.Exists(Path.Combine(installed, "preview.jpg")));
 
-        string disabledExtracted = Extracted("plan-disabled",
+        string disabledExtracted = Extracted("plan-disabled-sole",
             Path.Combine("ModA", "DISABLED Option", "mod.ini"));
         ArchiveImportPlan disabledPlan = ArchiveImportLayout.Plan(disabledExtracted, "ModA.zip", Extensions);
         string disabledInstalled = ArchiveImportLayout.Install(disabledPlan, character);
         Assert.Equal(Path.Combine(character, "ModA"), disabledInstalled);
-        Assert.True(File.Exists(Path.Combine(disabledInstalled, "DISABLED Option", "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(disabledInstalled, "mod.ini")));
+        Assert.False(Directory.Exists(Path.Combine(disabledInstalled, "DISABLED Option")));
+
+        string disabledSiblingExtracted = Extracted("plan-disabled-sibling",
+            Path.Combine("ModB", "Main", "mod.ini"),
+            Path.Combine("ModB", "DISABLED Option", "mod.ini"));
+        ArchiveImportPlan disabledSiblingPlan = ArchiveImportLayout.Plan(disabledSiblingExtracted, "ModB.zip", Extensions);
+        string disabledSiblingInstalled = ArchiveImportLayout.Install(disabledSiblingPlan, character);
+        Assert.Equal(Path.Combine(character, "ModB"), disabledSiblingInstalled);
+        Assert.True(File.Exists(Path.Combine(disabledSiblingInstalled, "Main", "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(disabledSiblingInstalled, "DISABLED Option", "mod.ini")));
 
         string emptyLeaf = Path.Combine(_root, "plan-empty-leaf");
         Directory.CreateDirectory(Path.Combine(emptyLeaf, "Outer", "EmptyInner"));

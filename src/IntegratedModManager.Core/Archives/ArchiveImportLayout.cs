@@ -269,10 +269,6 @@ public static class ArchiveImportLayout
         }
 
         string candidate = meaningful[0];
-        if (IsDisabledFolderName(Path.GetFileName(candidate)))
-        {
-            return false;
-        }
 
         var combinedClutter = new HashSet<string>(retainedClutter, StringComparer.OrdinalIgnoreCase);
         foreach (string entry in entries)
@@ -344,10 +340,6 @@ public static class ArchiveImportLayout
         }
 
         string inner = meaningful[0];
-        if (IsDisabledFolderName(Path.GetFileName(inner)))
-        {
-            return false;
-        }
 
         var clutter = entries.Where(path => !string.Equals(path, inner, StringComparison.OrdinalIgnoreCase))
             .Select(Path.GetFileName)
@@ -400,8 +392,7 @@ public static class ArchiveImportLayout
             }
 
             string next = innerDirectories[0];
-            if (IsDisabledFolderName(Path.GetFileName(next))
-                || (File.GetAttributes(next) & FileAttributes.ReparsePoint) != 0)
+            if ((File.GetAttributes(next) & FileAttributes.ReparsePoint) != 0)
             {
                 break;
             }
@@ -418,9 +409,6 @@ public static class ArchiveImportLayout
 
         return current;
     }
-
-    private static bool IsDisabledFolderName(string name)
-        => name.StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase);
 
     private static void CopyTree(string source, string destination, CancellationToken cancellationToken)
     {
