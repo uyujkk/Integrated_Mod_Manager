@@ -44,6 +44,7 @@ public sealed class CharacterFolderPlannerTests : IDisposable
 
     [Theory]
     [InlineData(new[] { "莱万汀", "Laevatain" }, CharacterFolderReason.MixedNamingLanguage)]
+    [InlineData(new[] { "莱万汀", "祀", "Laevatain" }, CharacterFolderReason.MixedNamingLanguage)]
     [InlineData(new[] { "Perlica A", "Perlica B" }, CharacterFolderReason.Ambiguous)]
     public void UncertainRepositoriesAskTheUser(string[] names, CharacterFolderReason reason)
     {
@@ -51,6 +52,56 @@ public sealed class CharacterFolderPlannerTests : IDisposable
         Assert.Equal(CharacterFolderAction.AskUser, plan.Action);
         Assert.Equal(reason, plan.Reason);
         Assert.Null(plan.Path);
+    }
+
+    [Fact]
+    public void NonCharacterCategoryAndUtilityFoldersDoNotTriggerMixedLanguage()
+    {
+        // Chinese repo containing English utility/category folders created by IMM (UI, Weapons, Other, Tools).
+        var zhPlan = Plan(Folders("莱万汀", "UI", "Weapons", "Other", "Tools"));
+        Assert.Equal(CharacterFolderAction.Create, zhPlan.Action);
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), zhPlan.Path);
+
+        // English repo containing Chinese utility folders (其他, 实体).
+        var enPlan = Plan(Folders("Laevatain", "其他", "实体"), uiChinese: true);
+        Assert.Equal(CharacterFolderAction.Create, enPlan.Action);
+        Assert.Equal(Path.Combine(Root, "Perlica"), enPlan.Path);
+
+        // Dynamic game-specific category folder names passed from OnlineCategoryIndex are also ignored.
+        var dynamicPlan = CharacterFolderPlanner.Plan(
+            Root,
+            Folders("莱万汀", "Vehicles"),
+            [],
+            Perlica,
+            "Perlica",
+            "佩丽卡",
+            "Perlica",
+            interfaceIsChinese: true,
+            nonCharacterFolderNames: ["Vehicles"]);
+        Assert.Equal(CharacterFolderAction.Create, dynamicPlan.Action);
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), dynamicPlan.Path);
+
+        // Repository containing only non-character category folders falls back to the interface language.
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), Plan(Folders("UI", "Weapons"), uiChinese: true).Path);
+        Assert.Equal(Path.Combine(Root, "Perlica"), Plan(Folders("UI", "Weapons"), uiChinese: false).Path);
+    }
+
+    [Fact]
+    public void ClearMajorityNamingLanguageWinsOverIsolatedOtherScriptFolder()
+    {
+        // 3 Chinese character folders + 1 English folder => Chinese majority (3:1).
+        var zhMajority = Plan(Folders("莱万汀", "祀", "余烬", "Laevatain"), uiChinese: false);
+        Assert.Equal(CharacterFolderAction.Create, zhMajority.Action);
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), zhMajority.Path);
+
+        // 3 English character folders + 1 Chinese folder => English majority (3:1).
+        var enMajority = Plan(Folders("Laevatain", "Ember", "Avywenna", "莱万汀"), uiChinese: true);
+        Assert.Equal(CharacterFolderAction.Create, enMajority.Action);
+        Assert.Equal(Path.Combine(Root, "Perlica"), enMajority.Path);
+
+        // Trailing slashes on folder paths do not misclassify Chinese folders as English.
+        var trailingSlash = Plan([Path.Combine(Root, "莱万汀") + Path.DirectorySeparatorChar]);
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), trailingSlash.Path);
     }
 
     [Theory]

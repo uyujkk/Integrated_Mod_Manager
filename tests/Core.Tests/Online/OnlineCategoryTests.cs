@@ -211,6 +211,29 @@ public sealed class OnlineCategoryTests
         Assert.Equal("UI", OnlineCategoryPlacement.CategoryName(topIsCharacters, "UI", "201", "HUD"));
     }
 
+    [Fact]
+    public void NonCharacterFolderNamesListsCategoryFoldersOutsideCharacters()
+    {
+        Assert.Empty(OnlineCategoryPlacement.NonCharacterFolderNames(null));
+        IReadOnlyCollection<string> names = OnlineCategoryPlacement.NonCharacterFolderNames(Index());
+        Assert.Contains("UI", names);
+        Assert.Contains("Other", names);
+        Assert.Contains("Skins", names);
+        Assert.Contains("Weapons", names);
+        Assert.Contains("Entities", names);
+        Assert.DoesNotContain("Characters", names);
+
+        OnlineCategoryIndex topIsCharacters = new()
+        {
+            RepositoryCategoryId = "10", CharacterTopId = "10", TopCategories = Index().TopCategories,
+            Subcategories = new() { ["10"] = [new("5001", "Some Hero", 30, 0)] }
+        };
+        IReadOnlyCollection<string> topNames = OnlineCategoryPlacement.NonCharacterFolderNames(topIsCharacters);
+        Assert.Contains("UI", topNames);
+        Assert.Contains("Other", topNames);
+        Assert.DoesNotContain("Skins", topNames);
+    }
+
     [Theory]
     [InlineData("UI", "UI")]
     [InlineData("Other/Misc", "Other")]

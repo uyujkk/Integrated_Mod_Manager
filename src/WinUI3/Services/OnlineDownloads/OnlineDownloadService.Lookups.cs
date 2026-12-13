@@ -251,7 +251,8 @@ internal sealed partial class OnlineDownloadService
         return CharacterFolderPlanner.Plan(repositoryPath,
             Directory.GetDirectories(repositoryPath),
             Directory.GetFiles(repositoryPath).Select(Path.GetFileName).OfType<string>().ToArray(),
-            aliases, mod.CharacterName, chinese, english, IsChineseUi);
+            aliases, mod.CharacterName, chinese, english, IsChineseUi,
+            OnlineCategoryPlacement.NonCharacterFolderNames(CurrentOnlineCategories()));
     }
 
     internal string CharacterFolderReasonText(CharacterFolderPlan plan, string character) => plan.Reason switch

@@ -112,7 +112,7 @@ internal sealed partial class ModTrackingService
             await Task.Run(() =>
             {
                 _services.Install.ExtractArchiveToDirectory(archive, payload);
-                ArchiveImportLayout.HoistSingleTopFolder(payload);
+                ArchiveImportLayout.HoistSingleTopFolderForReplacement(payload, result.Path);
             });
             task.Cancellation.Token.ThrowIfCancellationRequested();
             // Never redirect a captured update to whichever repository is now visible.

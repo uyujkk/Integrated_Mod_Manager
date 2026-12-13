@@ -172,6 +172,46 @@ public static class OnlineCategoryPlacement
         return null;
     }
 
+    /// <summary>
+    /// Non-character category folder names that <see cref="Deployment.CategoryFolderPlanner"/> can create
+    /// for <paramref name="index"/> (such as UI, Weapons, Other, Entities, Skins).
+    /// </summary>
+    public static IReadOnlyCollection<string> NonCharacterFolderNames(OnlineCategoryIndex? index)
+    {
+        if (index?.CharacterTop is not { } characterTop) return [];
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static void AddFolderName(HashSet<string> target, string? categoryName)
+        {
+            if (Deployment.CategoryFolderPlanner.FolderName(categoryName) is { } folderName)
+            {
+                target.Add(folderName);
+            }
+        }
+
+        foreach (OnlineCategory top in index.TopCategories)
+        {
+            if (top.Id != characterTop.Id)
+            {
+                AddFolderName(names, top.Name);
+            }
+        }
+
+        if (characterTop.Id != index.RepositoryCategoryId)
+        {
+            AddFolderName(names, characterTop.Name);
+            foreach (OnlineCategory child in index.SubcategoriesOf(characterTop.Id))
+            {
+                if (child.Id != index.RepositoryCategoryId)
+                {
+                    AddFolderName(names, child.Name);
+                }
+            }
+        }
+
+        return names;
+    }
+
     private static OnlineCategory? TopNamed(OnlineCategoryIndex index, string name)
         => index.TopCategories.FirstOrDefault(top => string.Equals(top.Name, name, StringComparison.OrdinalIgnoreCase));
 }
