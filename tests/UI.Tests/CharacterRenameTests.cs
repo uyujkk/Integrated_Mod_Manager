@@ -37,7 +37,7 @@ public sealed class CharacterRenameTests
         Assert.Equal(oldSource, Target(junction), StringComparer.OrdinalIgnoreCase);
         app.Start();
 
-        AppSession.Invoke(app.FindByName("TestCharacter"));
+        app.InvokeByName("TestCharacter");
         AppSession.Invoke(app.Find("CharacterMoreButton"));
         AppSession.Invoke(app.FindByName(app.Text("LocalLibrary.Rename"), TimeSpan.FromSeconds(10)));
         app.Find("PromptTextBox", TimeSpan.FromSeconds(10)).Patterns.Value.Pattern.SetValue("RenamedCharacter");
@@ -54,7 +54,7 @@ public sealed class CharacterRenameTests
 
         // After a restart and a rescan the junction still works and the preset still finds the same Mod.
         app.Restart();
-        AppSession.Invoke(app.FindByName("RenamedCharacter", TimeSpan.FromSeconds(15)));
+        app.InvokeByName("RenamedCharacter", TimeSpan.FromSeconds(15));
         app.FindByName("TestModA");
         Assert.Equal(newSource, Target(junction), StringComparer.OrdinalIgnoreCase);
         Assert.Equal(@"RenamedCharacter\TestModA", (string?)app.ReadSaved()["ConfigurationProfiles"]![0]!["ModRelativePaths"]![0]);
@@ -93,7 +93,7 @@ public sealed class CharacterRenameTests
         ]);
         app.Start();
 
-        AppSession.Invoke(app.FindByName("TestCharacter"));
+        app.InvokeByName("TestCharacter");
         AppSession.Invoke(app.Find("CharacterMoreButton"));
         AppSession.Invoke(app.FindByName(app.Text("LocalLibrary.Rename"), TimeSpan.FromSeconds(10)));
         app.Find("PromptTextBox", TimeSpan.FromSeconds(10)).Patterns.Value.Pattern.SetValue("RenamedCharacter");

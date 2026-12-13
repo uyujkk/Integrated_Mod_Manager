@@ -348,7 +348,7 @@ public sealed class SmokeTests
     {
         using AppSession app = AppSession.Configured((shell, _) => shell["CurrentPrimarySection"] = "repository").Start();
 
-        AppSession.Invoke(app.FindByName("TestCharacter"));
+        app.InvokeByName("TestCharacter");
 
         app.FindByName("TestModA");
         app.FindByName("TestModB");

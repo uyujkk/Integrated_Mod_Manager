@@ -16,9 +16,22 @@ public sealed class WorkspaceLayoutTests
     private static void Wait(Func<bool> condition, string what)
     {
         var watch = Stopwatch.StartNew();
-        while (!condition())
+        System.Runtime.InteropServices.COMException? lastFailure = null;
+        while (true)
         {
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), what);
+            try
+            {
+                if (condition()) return;
+            }
+            catch (System.Runtime.InteropServices.COMException ex)
+            {
+                // A UI Automation query gives up (0x80131505) while the app is too busy to answer, as on a slow CI
+                // runner. Like AppSession's lookups, that only means "not yet"; the deadline still applies.
+                lastFailure = ex;
+            }
+
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5),
+                lastFailure is null ? what : $"{what} (last UI Automation error: {lastFailure.Message})");
             Thread.Sleep(100);
         }
     }
@@ -74,7 +87,7 @@ public sealed class WorkspaceLayoutTests
         AutomationElement Visible(string name) => app.MainWindow.FindAllDescendants(cf => cf.ByName(name)).First(element => !element.IsOffscreen);
 
         // Tapping a Mod opens its details over the list; Esc closes them.
-        Assert.False(DrawerOpen());
+        Wait(() => !DrawerOpen(), "The drawer should start closed");
         Mouse.Click(Visible("TestModB").GetClickablePoint());
         Wait(DrawerOpen, "Tapping a Mod should open the drawer");
         Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);

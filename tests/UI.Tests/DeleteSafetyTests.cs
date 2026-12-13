@@ -30,7 +30,7 @@ public sealed class DeleteSafetyTests
         File.WriteAllText(sentinel, "keep");
         app.Start();
 
-        AppSession.Invoke(app.FindByName("TestCharacter"));
+        app.InvokeByName("TestCharacter");
         app.FindByName("TestModA").DoubleClick();
 
         app.FindByName(string.Format(app.Text("LocalLibrary.PathsOverlap"), repository, character), TimeSpan.FromSeconds(10));

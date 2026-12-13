@@ -200,7 +200,7 @@ public sealed class ShortcutActionTests
         Assert.DoesNotContain(File.ReadAllLines(config), line => line.StartsWith(prefix, StringComparison.Ordinal));
 
         app.Resize(1600, 1000);
-        AppSession.Invoke(app.FindByName("TestCharacter"));
+        app.InvokeByName("TestCharacter");
         // TestModB has no key sections; choosing it first makes choosing TestModA a change of selection.
         foreach (string name in new[] { "TestModB", "TestModA" })
         {

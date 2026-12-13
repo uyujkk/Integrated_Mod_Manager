@@ -70,7 +70,7 @@ public sealed class StateSlotTests
         try
         {
             app.Resize(1600, 1000);
-            AppSession.Invoke(app.FindByName("TestCharacter"));
+            app.InvokeByName("TestCharacter");
             // The list item holds the Mod's name as text.
             AutomationElement? mod = app.FindByName("TestModA", TimeSpan.FromSeconds(10));
             while (mod is not null && mod.ControlType != ControlType.ListItem) mod = mod.Parent;
