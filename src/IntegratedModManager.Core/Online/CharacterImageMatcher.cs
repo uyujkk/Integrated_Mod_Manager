@@ -21,9 +21,18 @@ public sealed class CharacterImageMatcher
     /// <summary>The score a frame needs, and how far ahead of the next character it must be.</summary>
     public const double DefaultThreshold = .85, DefaultMargin = .03;
 
+    /// <summary>Blank frames in a row before <see cref="SeesOnlyBlankFrames"/> (about 3.5 seconds at one frame per 0.7).</summary>
+    public const int BlankFramesBeforeHint = 5;
+
     private string? candidate;
-    private int streak;
-    public void Reset() { candidate = null; streak = 0; }
+    private int streak, blankStreak;
+    public void Reset() { candidate = null; streak = 0; blankStreak = 0; }
+
+    /// <summary>
+    /// The last frames were all black or one flat colour: what a capture of an exclusive full-screen game, or a region
+    /// over an empty part of the screen, gives. Worth telling the user, since waiting will not help.
+    /// </summary>
+    public bool SeesOnlyBlankFrames => blankStreak >= BlankFramesBeforeHint;
 
     public string? Observe(byte[] frame, IReadOnlyDictionary<string, byte[]> templates,
         out double confidence, double threshold = DefaultThreshold, double margin = DefaultMargin)
@@ -33,7 +42,14 @@ public sealed class CharacterImageMatcher
         out double confidence, double threshold = DefaultThreshold, double margin = DefaultMargin)
     {
         confidence = 0;
-        if (frame.Length != FeatureBytes || !HasDetail(frame)) { Reset(); return null; }
+        if (frame.Length != FeatureBytes || !HasDetail(frame))
+        {
+            int blanks = blankStreak + 1;
+            Reset();
+            blankStreak = blanks;
+            return null;
+        }
+        blankStreak = 0;
         var matches = references
             .Select(pair => (pair.Key, Usable: pair.Value.Where(reference => reference.Length == FeatureBytes && HasDetail(reference)).ToArray()))
             .Where(pair => pair.Usable.Length > 0)

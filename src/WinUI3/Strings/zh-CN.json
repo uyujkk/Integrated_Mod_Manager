@@ -88,6 +88,7 @@
   "CharacterFollow.LoadedCharacterReferencesAutoFollowStarts": "已加载 {0} 个角色参考图，自动跟随默认关闭。",
   "CharacterFollow.MoveTheOverlayAwayFromThe": "浮窗遮挡识别区域，请移动浮窗。",
   "CharacterFollow.NotConfiguredReferencesRemainLocal": "未配置；参考图只保存在本机。",
+  "CharacterFollow.RegionIsBlank": "识别区域一直是全黑或纯色画面。游戏用独占全屏时截不到画面，请在游戏里改用无边框窗口或窗口模式；如果区域框在了空白处，请重新框选。",
   "CharacterFollow.RegionSavedSaveReferencesForEach": "区域已保存，请为各角色保存参考图；旧区域参考已清除。",
   "CharacterFollow.SaveCharacterReference": "保存当前角色参考图",
   "CharacterFollow.SaveRegion": "保存区域",

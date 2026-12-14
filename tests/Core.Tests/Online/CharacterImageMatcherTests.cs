@@ -44,6 +44,24 @@ public sealed class CharacterImageMatcherTests
     }
 
     [Fact]
+    public void OnlyBlankFramesInARowAreReported()
+    {
+        var matcher = new CharacterImageMatcher();
+        var templates = new Dictionary<string, byte[]> { ["A"] = Pattern() };
+        var black = new byte[CharacterImageMatcher.FeatureBytes];
+        for (int i = 1; i < CharacterImageMatcher.BlankFramesBeforeHint; i++) matcher.Observe(black, templates, out _);
+        Assert.False(matcher.SeesOnlyBlankFrames);
+        matcher.Observe(black, templates, out _);
+        Assert.True(matcher.SeesOnlyBlankFrames);
+        // A frame with detail, or a pause (Reset), starts counting again.
+        matcher.Observe(Pattern(true), templates, out _);
+        Assert.False(matcher.SeesOnlyBlankFrames);
+        for (int i = 0; i < CharacterImageMatcher.BlankFramesBeforeHint; i++) matcher.Observe(black, templates, out _);
+        matcher.Reset();
+        Assert.False(matcher.SeesOnlyBlankFrames);
+    }
+
+    [Fact]
     public void FlatColorIsNotAUsableReference()
     {
         byte[] red = Enumerable.Range(0, CharacterImageMatcher.FeatureBytes).Select(i => (byte)(i % 3 == 2 ? 255 : 0)).ToArray();

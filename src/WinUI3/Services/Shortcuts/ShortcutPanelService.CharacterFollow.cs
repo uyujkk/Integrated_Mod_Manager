@@ -201,9 +201,9 @@ internal sealed partial class ShortcutPanelService
             { _characterMatcher.Reset(); return; }
             byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
             string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
-            _shortcuts.CharacterFollowStatus = role is null
-                ? T("CharacterFollow.WaitingForStableRecognition", confidence)
-                : T("CharacterFollow.CurrentCharacter", role, confidence);
+            _shortcuts.CharacterFollowStatus = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
+                : _characterMatcher.SeesOnlyBlankFrames ? T("CharacterFollow.RegionIsBlank")
+                : T("CharacterFollow.WaitingForStableRecognition", confidence);
             if (role is null || role.Equals(SelectedShortcutRole(), StringComparison.OrdinalIgnoreCase)) return;
             var candidates = _shortcuts.ModOptions as ShortcutModOption[] ?? [];
             var matching = candidates.Where(p => p.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0].Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();

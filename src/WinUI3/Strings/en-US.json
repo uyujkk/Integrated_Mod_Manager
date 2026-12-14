@@ -88,6 +88,7 @@
   "CharacterFollow.LoadedCharacterReferencesAutoFollowStarts": "Loaded {0} character references. Auto-follow starts disabled.",
   "CharacterFollow.MoveTheOverlayAwayFromThe": "Move the overlay away from the recognition region.",
   "CharacterFollow.NotConfiguredReferencesRemainLocal": "Not configured; references remain local.",
+  "CharacterFollow.RegionIsBlank": "The recognition region has shown only black or one flat colour for a while. An exclusive full-screen game cannot be captured: switch the game to borderless or windowed. If the region covers an empty part of the screen, choose it again.",
   "CharacterFollow.RegionSavedSaveReferencesForEach": "Region saved. Save references for each character; previous-region references were cleared.",
   "CharacterFollow.SaveCharacterReference": "Save character reference",
   "CharacterFollow.SaveRegion": "Save region",

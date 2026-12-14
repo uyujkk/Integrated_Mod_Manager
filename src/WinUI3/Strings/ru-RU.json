@@ -88,6 +88,7 @@
   "CharacterFollow.LoadedCharacterReferencesAutoFollowStarts": "Загружено образцов персонажей: {0}. Автоотслеживание пока выключено.",
   "CharacterFollow.MoveTheOverlayAwayFromThe": "Уберите оверлей из области распознавания.",
   "CharacterFollow.NotConfiguredReferencesRemainLocal": "Не настроено; образцы хранятся локально.",
+  "CharacterFollow.RegionIsBlank": "В области распознавания долго только чёрный или однотонный экран. Игру в эксклюзивном полноэкранном режиме захватить нельзя: переключите её в режим окна без рамки или в оконный режим. Если область выделяет пустую часть экрана, выберите её заново.",
   "CharacterFollow.RegionSavedSaveReferencesForEach": "Область сохранена. Сохраните образец для каждого персонажа; образцы прежней области удалены.",
   "CharacterFollow.SaveCharacterReference": "Сохранить образец персонажа",
   "CharacterFollow.SaveRegion": "Сохранить область",
