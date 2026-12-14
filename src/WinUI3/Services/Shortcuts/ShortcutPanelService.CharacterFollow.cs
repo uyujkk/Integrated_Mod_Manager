@@ -17,6 +17,10 @@ internal sealed partial class ShortcutPanelService
     private bool _characterCaptureBusy;
     private bool _characterAutoSelecting;
     private readonly Dictionary<string, string> _characterPreferredMods = new(StringComparer.OrdinalIgnoreCase);
+    // Recognition by name: the text in the region, read by Windows, against each character's folder and catalog names.
+    private readonly CharacterTextReader _characterText = new();
+    private readonly CharacterConfirmation _nameConfirmation = new();
+    private Dictionary<string, IReadOnlyList<string>>? _characterNames;
 
     // Character follow runs once the Shortcuts page or the overlay was used; the page shows its switch and state.
     private void StartCharacterFollow()
@@ -32,6 +36,7 @@ internal sealed partial class ShortcutPanelService
     private void OnCharacterFollowToggled()
     {
         _characterMatcher.Reset();
+        _nameConfirmation.Reset();
         if (_shortcuts.CharacterFollowEnabled && !CharacterFollowReady)
         {
             _shortcuts.CharacterFollowEnabled = false;
@@ -51,25 +56,29 @@ internal sealed partial class ShortcutPanelService
     {
         _shortcuts.CharacterFollowSummary = _shortcuts.CharacterFollowEnabled
             ? T("CharacterFollow.SummaryFollowing")
-            : CharacterFollowReady
-                ? T("CharacterFollow.SummaryReady", _characterProfile.References.Count)
-                : T("CharacterFollow.SummaryNotSetUp");
+            : !CharacterFollowReady ? T("CharacterFollow.SummaryNotSetUp")
+            : _characterProfile.References.Count > 0 ? T("CharacterFollow.SummaryReady", _characterProfile.References.Count)
+            : T("CharacterFollow.SummaryReadyByName");
     }
 
-    /// <summary>A region and at least one character's reference: following can start.</summary>
-    internal bool CharacterFollowReady => _characterProfile.Region?.IsValid == true && _characterProfile.References.Count > 0;
+    /// <summary>
+    /// A region, and a way to tell characters apart in it: saved references, or names Windows can read.
+    /// </summary>
+    internal bool CharacterFollowReady => _characterProfile.Region?.IsValid == true
+        && (_characterProfile.References.Count > 0 || CharacterTextReader.IsAvailable);
 
-    private string? SelectedShortcutRole()
-    {
-        if (_shortcuts.SelectedMod is not ShortcutModOption mod) return null;
-        return mod.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-    }
+    private string? SelectedShortcutRole() => _shortcuts.SelectedMod is ShortcutModOption mod ? RoleOf(mod) : null;
+
+    // The character a Mod belongs to: the first folder of its label.
+    private static string RoleOf(ShortcutModOption mod) => mod.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
 
     private void LoadCharacterFollowProfile(string repository)
     {
         if (_characterFollowTimer is null) return;
         _shortcuts.CharacterFollowEnabled = false;
         _characterMatcher.Reset();
+        _nameConfirmation.Reset();
+        _characterNames = null;
         _characterProfile = new();
         _characterPreferredMods.Clear();
         _characterProfilePath = CharacterFollowProfilePath(repository);
@@ -170,6 +179,53 @@ internal sealed partial class ShortcutPanelService
         }
     }
 
+    // The character whose name the region shows, once read the same three times; and what to show meanwhile
+    // (null keeps the picture matcher's status).
+    private async Task<(string? Role, string? Status)> ReadCharacterNameAsync(CharacterFrame frame)
+    {
+        IReadOnlyDictionary<string, IReadOnlyList<string>> names = await CharacterNamesAsync();
+        if (names.Count == 0) return (null, null);
+        IEnumerable<string> all = names.Values.SelectMany(list => list);
+        string text = await _characterText.ReadAsync(frame,
+            chinese: all.Any(name => name.Any(character => character >= '\u2E80')), latin: all.Any(name => name.All(character => character < 128)));
+        CharacterNameMatch? match = CharacterNameReader.Find(text, names);
+        string? role = _nameConfirmation.Observe(match?.Role);
+        string shown = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (shown.Length > 24) shown = shown[..24] + "…";
+        string? status = role is not null ? T("CharacterFollow.CurrentCharacterByName", role, match!.Name)
+            : match is not null ? T("CharacterFollow.ReadingName", match.Name)
+            : shown.Length > 0 ? T("CharacterFollow.ReadTextWithoutName", shown)
+            : _characterProfile.References.Count == 0 ? T("CharacterFollow.NoTextInRegion")
+            : null;
+        return (role, status);
+    }
+
+    // Each character's names: its folder's, and the catalog's (names in both languages and aliases) for the character
+    // the folder is, as the workspace avatars match it. Read again when the repository's Mods are.
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CharacterNamesAsync()
+    {
+        if (_characterNames is not null) return _characterNames;
+        string[] roles = (_shortcuts.ModOptions as ShortcutModOption[] ?? []).Select(RoleOf)
+            .Where(role => role.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        IReadOnlyList<OnlineCharacterOption> catalog = [];
+        var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (_services.Repositories.Selected is { } repository)
+        {
+            try { catalog = (await _services.Workspace.GetCharacterAvatarCatalogAsync(repository)).Characters; }
+            catch (Exception ex) { _log("Character names for recognition", ex); }
+            bindings = new(repository.CharacterAvatarBindings ?? [], StringComparer.OrdinalIgnoreCase);
+        }
+        var names = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string role in roles)
+        {
+            OnlineCharacterOption? character = bindings.TryGetValue(role, out string? key)
+                ? catalog.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase))
+                : null;
+            names[role] = CharacterNameReader.NamesOf(role, character ?? CharacterFolderAvatars.Match(role, catalog));
+        }
+        return _characterNames = names;
+    }
+
     // The whole of a frame that is already just the region.
     private static readonly CharacterScreenRegion WholeArea = new(0, 0, 1, 1);
 
@@ -203,12 +259,22 @@ internal sealed partial class ShortcutPanelService
             { _characterMatcher.Reset(); return; }
             byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
             string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
-            _shortcuts.CharacterFollowStatus = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
+            string status = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
                 : _characterMatcher.SeesOnlyBlankFrames ? T("CharacterFollow.RegionIsBlank")
                 : T("CharacterFollow.WaitingForStableRecognition", confidence);
+            // No picture the matcher is sure of: the name in the region, read as text.
+            if (role is null && confidence < CharacterImageMatcher.DefaultThreshold && !_characterMatcher.SeesOnlyBlankFrames
+                && CharacterTextReader.IsAvailable)
+            {
+                (role, string? byName) = await ReadCharacterNameAsync(frame);
+                if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled || !ReferenceEquals(_shortcuts.SelectedTarget, current)) return;
+                if (byName is not null) status = byName;
+            }
+            else _nameConfirmation.Reset();
+            _shortcuts.CharacterFollowStatus = status;
             if (role is null || role.Equals(SelectedShortcutRole(), StringComparison.OrdinalIgnoreCase)) return;
             var candidates = _shortcuts.ModOptions as ShortcutModOption[] ?? [];
-            var matching = candidates.Where(p => p.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0].Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var matching = candidates.Where(p => RoleOf(p).Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();
             // Only an enabled Mod can react in game; prefer those when the role has any.
             var enabled = matching.Where(IsShortcutModDeployed).ToArray();
             if (enabled.Length > 0) matching = enabled;
