@@ -170,6 +170,8 @@
   "CombinationPresets.ExternalFoldersFound": "加载器文件夹里有 {0} 个和仓库 Mod 同名、但程序认不出的文件夹，它们不会被移除。如果这是你以前部署后又改过的副本，可以点“接管”。",
   "CombinationPresets.TakeOverExternalFolders": "接管 {0} 个外部文件夹",
   "CombinationPresets.TakeOverExternalFoldersHint": "把这些文件夹当作对应 Mod 的部署，以后恢复组合时可以移除或保留它们。",
+  "CommandPalette.Close": "收起",
+  "CommandPalette.CloseHint": "收起全部功能（Esc）",
   "Features.OverlayGuide": "浮窗导览（逐个介绍浮窗的核心和常用部分）",
   "Features.OverlayGuide.Where": "浮窗右上角 ⋯ 菜单 › 浮窗导览；第一次打开浮窗时会自动显示",
   "Features.OverlayGuide.Words": "引导 教程 新手 帮助 介绍 tour guide",

@@ -70,6 +70,8 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
     private Grid? _commandPaletteOverlay;
     private Border? _commandPalettePanel;
     private TextBox? _commandPaletteSearch;
+    private Button? _commandPaletteClose;
+    private TextBlock? _commandPaletteCloseText;
     private ListView? _commandPaletteList;
     private TextBlock? _commandPaletteEmpty;
     private TextBlock? _commandPaletteHint;
@@ -95,6 +97,8 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         _commandPalettePanel!.BorderBrush = _themeBrush("AppStrongBorderBrush");
         _commandPaletteSearch!.PlaceholderText = T("CommandPalette.Placeholder");
         AutomationProperties.SetName(_commandPaletteSearch, T("CommandPalette.Placeholder"));
+        _commandPaletteCloseText!.Text = T("CommandPalette.Close");
+        ToolTipService.SetToolTip(_commandPaletteClose, T("CommandPalette.CloseHint"));
         _commandPaletteHint!.Text = T("CommandPalette.Hint") + "  ·  " + (_detailed ? T("CommandPalette.DetailedHint") : T("CommandPalette.BriefHint"));
         // The list of matches needs room for the place each feature is in.
         _commandPaletteList!.MaxHeight = _detailed ? 560 : 420;
@@ -277,8 +281,21 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
             FontSize = 34, FontWeight = Microsoft.UI.Text.FontWeights.Light, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), Visibility = Visibility.Collapsed
         };
+        // Closing without the keyboard: a button right of the search box, in both styles (Esc still closes). It says what
+        // it does in words: an icon cross would sit beside the search box's own cross that clears the text.
+        _commandPaletteCloseText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        _commandPaletteClose = new Button
+        {
+            Content = _commandPaletteCloseText, MinWidth = 64, Height = 40, Padding = new Thickness(12, 0, 12, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(_commandPaletteClose, "CommandPaletteCloseButton");
+        _commandPaletteClose.Click += (_, _) => Close();
+        // The search box leaves room for the button, however long its text is in the language.
+        _commandPaletteClose.SizeChanged += (_, _) => _commandPaletteSearch.Margin = new Thickness(0, 0, _commandPaletteClose.ActualWidth + 8, 0);
         var body = new Grid();
         body.Children.Add(_tileTitle);
+        body.Children.Add(_commandPaletteClose);
         foreach (GridLength height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
             body.RowDefinitions.Add(new RowDefinition { Height = height });
         UIElement[] rows = [_commandPaletteSearch, _commandPaletteList, _commandPaletteEmpty, _tileScroller, _tileWhere, _commandPaletteHint];
