@@ -2,7 +2,15 @@ using IntegratedModManager.Core.Online;
 
 namespace IntegratedModManager.Core.Presets;
 
-public readonly record struct PixelRect(int X, int Y, int Width, int Height);
+public readonly record struct PixelRect(int X, int Y, int Width, int Height)
+{
+    /// <summary>This rectangle relative to <paramref name="outer"/>'s corner, or null unless it lies wholly inside it.</summary>
+    public PixelRect? Within(PixelRect outer)
+        => Width > 0 && Height > 0 && X >= outer.X && Y >= outer.Y
+            && (long)X + Width <= (long)outer.X + outer.Width && (long)Y + Height <= (long)outer.Y + outer.Height
+            ? new PixelRect(X - outer.X, Y - outer.Y, Width, Height)
+            : null;
+}
 
 /// <summary>Why the preview cleanup left something in place.</summary>
 public enum PreviewCleanupSkipReason

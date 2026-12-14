@@ -266,4 +266,21 @@ public sealed class PresetPreviewStoreTests : IDisposable
         Assert.True(PresetPreviewStore.IsNearlyBlack(dim));
         Assert.False(PresetPreviewStore.IsNearlyBlack(frame));
     }
+
+    [Theory]
+    [InlineData(100, 50, 20, 10, 80, 40)]      // inside: relative to the output's corner
+    [InlineData(-2000, 0, 2000, 1000, 0, 0)]   // exactly the left output
+    public void AnAreaInsideAnOutputIsGivenRelativeToIt(int x, int y, int width, int height, int relativeX, int relativeY)
+    {
+        var output = x < 0 ? new PixelRect(-2000, 0, 2000, 1000) : new PixelRect(20, 10, 1000, 800);
+        Assert.Equal(new PixelRect(relativeX, relativeY, width, height), new PixelRect(x, y, width, height).Within(output));
+    }
+
+    [Theory]
+    [InlineData(1000, 50, 40, 10)]   // runs past the right edge
+    [InlineData(10, 50, 40, 10)]     // starts left of it
+    [InlineData(100, 805, 10, 10)]   // below it
+    [InlineData(100, 50, 0, 10)]     // empty
+    public void AnAreaNotWhollyInsideAnOutputIsRefused(int x, int y, int width, int height)
+        => Assert.Null(new PixelRect(x, y, width, height).Within(new PixelRect(20, 10, 1000, 800)));
 }

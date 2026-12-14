@@ -38,6 +38,8 @@ internal sealed partial class ShortcutPanelService
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.SelectARegionAndSaveReferences");
             return;
         }
+        // Off, the display duplication is given back (the system allows only four at a time).
+        if (!_shortcuts.CharacterFollowEnabled) DesktopDuplicationCapture.Shared.Release();
         _shortcuts.CharacterFollowStatus = _shortcuts.CharacterFollowEnabled
             ? T("CharacterFollow.WaitingForForegroundGameSwitchesAfter")
             : T("CharacterFollow.AutomaticFollowingPaused");
