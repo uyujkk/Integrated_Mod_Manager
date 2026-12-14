@@ -148,7 +148,92 @@ internal sealed class ShortcutOverlayWindow : Window
     private OverlayDisplay CurrentDisplay(WindowRect bounds)
         => OverlayLayoutPolicy.DisplayOf(Displays().Select(display => display.Display).ToArray(), bounds) ?? Fallback();
 
-    public void ShowPanel() => AppWindow.Show(false);
+    // Showing and hiding fade the whole panel (background included) with a slight scale, on the compositor; a newer
+    // show or hide ends the one under way, so pressing the hotkey twice quickly leaves the panel as last asked.
+    private int visibilityVersion;
+    private const int ShowMilliseconds = 120, HideMilliseconds = 140;
+    private const float HiddenScale = .96f;
+
+    public void ShowPanel(bool animate = false)
+    {
+        visibilityVersion++;
+        Visual visual = ElementCompositionPreview.GetElementVisual(rootGrid);
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Scale");
+        if (!animate || rootGrid.ActualWidth <= 0)
+        {
+            visual.Opacity = 1;
+            visual.Scale = System.Numerics.Vector3.One;
+            AppWindow.Show(false);
+            return;
+        }
+        visual.CenterPoint = new System.Numerics.Vector3((float)rootGrid.ActualWidth / 2, (float)rootGrid.ActualHeight / 2, 0);
+        visual.Opacity = 0;
+        visual.Scale = new System.Numerics.Vector3(HiddenScale, HiddenScale, 1);
+        AppWindow.Show(false);
+        AnimateVisibility(visual, 1, 1, ShowMilliseconds);
+    }
+
+    /// <summary>Fades the panel out, then hides it; false when a newer show came first.</summary>
+    public async Task<bool> HidePanelAsync(bool animate)
+    {
+        int version = ++visibilityVersion;
+        Visual visual = ElementCompositionPreview.GetElementVisual(rootGrid);
+        if (animate && AppWindow.IsVisible && rootGrid.ActualWidth > 0)
+        {
+            visual.CenterPoint = new System.Numerics.Vector3((float)rootGrid.ActualWidth / 2, (float)rootGrid.ActualHeight / 2, 0);
+            AnimateVisibility(visual, 0, HiddenScale, HideMilliseconds);
+            await Task.Delay(HideMilliseconds);
+            if (version != visibilityVersion) return false;
+        }
+        AppWindow.Hide();
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Scale");
+        visual.Opacity = 1;
+        visual.Scale = System.Numerics.Vector3.One;
+        return true;
+    }
+
+    private static void AnimateVisibility(Visual visual, float opacity, float scale, int milliseconds)
+    {
+        Compositor compositor = visual.Compositor;
+        CubicBezierEasingFunction ease = compositor.CreateCubicBezierEasingFunction(new System.Numerics.Vector2(.1f, .9f), new System.Numerics.Vector2(.2f, 1f));
+        ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, opacity, ease);
+        fade.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        Vector3KeyFrameAnimation size = compositor.CreateVector3KeyFrameAnimation();
+        size.InsertKeyFrame(1, new System.Numerics.Vector3(scale, scale, 1), ease);
+        size.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        visual.StartAnimation("Opacity", fade);
+        visual.StartAnimation("Scale", size);
+    }
+
+    /// <summary>The overlay's tour draws over the whole panel, title bar included.</summary>
+    public void AddGuideLayer(FrameworkElement layer)
+    {
+        Grid.SetRowSpan(layer, 2);
+        rootGrid.Children.Add(layer);
+    }
+
+    public void RemoveGuideLayer(FrameworkElement layer) => rootGrid.Children.Remove(layer);
+
+    /// <summary>The panel was laid out again (moved parts, a new size): the tour follows its parts.</summary>
+    public event EventHandler<object>? RootLayoutUpdated
+    {
+        add => rootGrid.LayoutUpdated += value;
+        remove => rootGrid.LayoutUpdated -= value;
+    }
+
+    // The tour's card needs this much room below the title bar (DIP) in a panel that is shorter; null when it is done.
+    private double minimumContentHeight;
+
+    public void SetMinimumContentHeight(double? dip)
+    {
+        double value = dip ?? 0;
+        if (Math.Abs(value - minimumContentHeight) < 1) return;
+        minimumContentHeight = value;
+        if (contentHeight > 0) FitContentHeight(contentHeight);
+    }
 
     // The title bar drags the window; its buttons stay buttons. Rects are in client pixels.
     private RectInt32[] lastCaption = [], lastPassthrough = [];
@@ -180,6 +265,7 @@ internal sealed class ShortcutOverlayWindow : Window
     {
         if (activeLayer is not null || double.IsNaN(contentDip) || contentDip <= 0) return;
         contentHeight = contentDip;
+        contentDip = Math.Max(contentDip, minimumContentHeight);
         double scale = GetDpiForWindow(handle) / 96.0;
         RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         if (sizing) return;

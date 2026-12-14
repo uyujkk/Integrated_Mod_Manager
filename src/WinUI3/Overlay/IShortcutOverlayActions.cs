@@ -16,6 +16,12 @@ internal interface IShortcutOverlayActions
     /// <summary>A preset is being saved from the overlay; it must not be hidden or reopened meanwhile.</summary>
     bool IsSavingFromOverlay { get; }
 
+    /// <summary>The app's reduce-motion setting: the panel shows and hides without fading.</summary>
+    bool ReduceMotion { get; }
+
+    /// <summary>The overlay's tour was shown once (saved with the settings); the ⋯ menu shows it again.</summary>
+    bool OverlayGuideSeen { get; set; }
+
     /// <summary>The global hotkey is registered, so click-through can be undone.</summary>
     bool HotkeyAvailable { get; }
 

@@ -208,6 +208,22 @@ internal static class FeatureCatalog
         new("SendKeys", 6, PrimarySection.Shortcuts, "\uE765", T("Features.SendKeys"), T("Features.SendKeys.Where"), T("Features.SendKeys.Words"),
             "ShortcutsModCard", null, "", null, Wide: true),
         new("OverlayOpacity", 6, PrimarySection.Shortcuts, "\uE790", T("Features.OverlayOpacity"), T("Features.OverlayOpacity.Where"), T("Features.OverlayOpacity.Words"),
-            "ShortcutsOverlayOpacityCard", "ShortcutsOverlayLookExpander", "", null)
+            "ShortcutsOverlayOpacityCard", "ShortcutsOverlayLookExpander", "", null),
+        new("OverlayGuide", 6, PrimarySection.Shortcuts, "\uE897", T("Features.OverlayGuide"), T("Features.OverlayGuide.Where"), T("Features.OverlayGuide.Words"),
+            null, null, "", "overlay:guide")
     ];
+
+    // What most people come for (core) and what they reach for often (common): marked in the search and on its tiles,
+    // and the overlay's tour marks its parts the same way.
+    private static readonly Dictionary<string, FeatureRank> Ranks = new(StringComparer.Ordinal)
+    {
+        ["Import"] = FeatureRank.Core, ["Deploy"] = FeatureRank.Core, ["Presets"] = FeatureRank.Core,
+        ["OnlineDownload"] = FeatureRank.Core, ["CheckUpdates"] = FeatureRank.Core, ["Overlay"] = FeatureRank.Core,
+        ["SwitchRepository"] = FeatureRank.Common, ["SearchMods"] = FeatureRank.Common, ["SwitchSlot"] = FeatureRank.Common,
+        ["Covers"] = FeatureRank.Common, ["SearchOnline"] = FeatureRank.Common, ["SaveForLater"] = FeatureRank.Common,
+        ["Rollback"] = FeatureRank.Common, ["OverlayHotkey"] = FeatureRank.Common, ["OverlaySlots"] = FeatureRank.Common,
+        ["CharacterFollow"] = FeatureRank.Common, ["SendKeys"] = FeatureRank.Common
+    };
+
+    public static FeatureRank RankOf(string id) => Ranks.TryGetValue(id, out FeatureRank rank) ? rank : FeatureRank.None;
 }

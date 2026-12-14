@@ -10,6 +10,19 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     bool IShortcutOverlayActions.IsSavingFromOverlay => _savingOverlaySinglePreset;
 
+    bool IShortcutOverlayActions.ReduceMotion => _services.ShellSettings.ReduceMotion;
+
+    bool IShortcutOverlayActions.OverlayGuideSeen
+    {
+        get => _services.ShellSettings.OverlayGuideSeen;
+        set
+        {
+            if (_services.ShellSettings.OverlayGuideSeen == value) return;
+            _services.ShellSettings.OverlayGuideSeen = value;
+            _services.Configuration.SaveShellDeferred();
+        }
+    }
+
     bool IShortcutOverlayActions.HotkeyAvailable => _shortcutPanelHotkey is not null;
 
     async Task IShortcutOverlayActions.EnsureShortcutsReadAsync()

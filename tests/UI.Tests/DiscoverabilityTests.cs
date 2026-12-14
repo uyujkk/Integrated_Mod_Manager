@@ -130,6 +130,21 @@ public sealed class DiscoverabilityTests
     }
 
     // Tab and Shift+Tab jump between the groups of the start screen.
+    // Core and common features carry a label on their tiles; the rest carry none.
+    [Fact]
+    public void Search_TilesMarkCoreAndCommonFeatures()
+    {
+        using AppSession app = AppSession.Configured().Start();
+        app.Resize(1400, 900);
+        OpenSearch(app);
+        app.Find("FeatureTiles", TimeSpan.FromSeconds(5));
+        Assert.NotNull(app.Find("FeatureImport").FindFirstDescendant(cf => cf.ByAutomationId("FeatureRankCore")));
+        Assert.NotNull(app.Find("FeatureSwitchRepository").FindFirstDescendant(cf => cf.ByAutomationId("FeatureRankCommon")));
+        Assert.Null(app.Find("FeatureFeedback").FindFirstDescendant(cf => cf.ByAutomationId("FeatureRankCore")));
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Search_TabMovesBetweenGroupsOfTiles()
     {

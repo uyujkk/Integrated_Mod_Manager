@@ -185,6 +185,7 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.ClosedPageHints = new HashSet<string>(config?.ClosedPageHints ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.GuidedFeatures = new HashSet<string>(config?.GuidedFeatures ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.SearchUsed = config?.SearchUsed ?? false;
+            Settings.OverlayGuideSeen = config?.OverlayGuideSeen ?? false;
             Settings.ShortcutsVisited = config?.ShortcutsVisited ?? false;
             Settings.InterfaceDensity = string.Equals(config?.InterfaceDensity, "compact", StringComparison.OrdinalIgnoreCase)
                 ? InterfaceDensity.Compact
@@ -456,6 +457,7 @@ internal sealed class ConfigurationService(AppServices services)
                 ClosedPageHints = [.. Settings.ClosedPageHints.Order(StringComparer.Ordinal)],
                 GuidedFeatures = [.. Settings.GuidedFeatures.Order(StringComparer.Ordinal)],
                 SearchUsed = Settings.SearchUsed,
+                OverlayGuideSeen = Settings.OverlayGuideSeen,
                 ShortcutsVisited = Settings.ShortcutsVisited,
                 NavigationCollapsed = Settings.NavigationCollapsed,
                 InterfaceDensity = Settings.InterfaceDensity == InterfaceDensity.Compact ? "compact" : "comfortable",

@@ -228,6 +228,29 @@ public sealed class ShortcutActionTests
         app.AssertNoErrors();
     }
 
+    // The first open points at the overlay's parts one by one, each marked core or common; Skip ends it for good.
+    [Fact]
+    public void Overlay_FirstOpenShowsATourOfItsPartsOnce()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            shell["OverlayGuideSeen"] = false;
+        }).Start();
+        Window overlay = OpenOverlay(app);
+        AutomationElement? title = null;
+        WaitUntil(() => (title = overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayGuideCard"))) is not null, "the tour");
+        Assert.Equal(app.Text("OverlayGuide.ModTitle"), title!.Properties.Name.ValueOrDefault);
+        Assert.NotNull(overlay.FindFirstDescendant(cf => cf.ByAutomationId("FeatureRankCore")));
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayGuideNext"), "Next"));
+        WaitUntil(() => overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayGuideCard"))?.Properties.Name.ValueOrDefault
+            == app.Text("OverlayGuide.WindowTitle"), "the second part");
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayGuideSkip"), "Skip"));
+        WaitUntil(() => overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayGuideCard")) is null, "the tour closed");
+        WaitUntil(() => app.ShellConfig()["OverlayGuideSeen"]?.GetValue<bool>() == true, "the tour remembered as shown");
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Shortcuts_CharacterFollowWithoutARegionTurnsItselfOff()
     {

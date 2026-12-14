@@ -523,6 +523,16 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
                 Child = new TextBlock { Text = entry.Shortcut, FontSize = 11 }
             });
         }
+        // Core and common features carry a small label in the top right, left of a shortcut.
+        FeatureRank rank = FeatureCatalog.RankOf(id);
+        if (rank != FeatureRank.None)
+        {
+            FrameworkElement label = FeatureRankBadge.Create(rank, T);
+            label.HorizontalAlignment = HorizontalAlignment.Right;
+            label.VerticalAlignment = VerticalAlignment.Top;
+            if (entry.Shortcut.Length > 0) label.Margin = new Thickness(0, 0, 8 + entry.Shortcut.Length * 7, 0);
+            face.Children.Add(label);
+        }
         // Wide tiles also say where the feature is; square ones keep it for the line under the tiles.
         if (wide)
         {
@@ -727,6 +737,11 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         });
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
+        FeatureRank rank = FeatureCatalog.RankOf(id);
+        var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(trailing, 2);
+        row.Children.Add(trailing);
+        if (rank != FeatureRank.None) trailing.Children.Add(FeatureRankBadge.Create(rank, T));
         if (entry.Shortcut.Length > 0)
         {
             var key = new Border
@@ -737,10 +752,10 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = entry.Shortcut, FontSize = 12 }
             };
-            Grid.SetColumn(key, 2);
-            row.Children.Add(key);
+            trailing.Children.Add(key);
         }
-        AutomationProperties.SetName(row, entry.Title + ", " + entry.Detail + (entry.Shortcut.Length > 0 ? ", " + entry.Shortcut : ""));
+        string rankName = rank == FeatureRank.None ? "" : ", " + T(rank == FeatureRank.Core ? "Features.Rank.Core" : "Features.Rank.Common");
+        AutomationProperties.SetName(row, entry.Title + rankName + ", " + entry.Detail + (entry.Shortcut.Length > 0 ? ", " + entry.Shortcut : ""));
         AutomationProperties.SetAutomationId(row, "Feature" + id);
         return row;
     }

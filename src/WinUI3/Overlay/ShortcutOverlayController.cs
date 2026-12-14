@@ -24,7 +24,7 @@ namespace ModFolderCopier.WinUI;
 /// backing, free-standing text gets a shadow while the background is below 60%, and optionally the text turns dark
 /// over bright scenes (automatic contrast).
 /// </summary>
-internal sealed class ShortcutOverlayController : IShortcutOverlay
+internal sealed partial class ShortcutOverlayController : IShortcutOverlay
 {
     private static readonly Color AutoDarkText = Color.FromArgb(255, 32, 32, 32), AutoLightText = Color.FromArgb(255, 245, 245, 245);
 
@@ -185,15 +185,18 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
                     // A language rebuild may already have opened a replacement overlay.
                     if (!ReferenceEquals(Window, overlay)) return;
                     Window = null; _shortcuts.OverlayVisible = false; _clickThrough = false;
+                    _guideLayer = null; _guideIndex = -1;
                     _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
                 };
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
             }
             // The game may have started after the window list was read.
             if (_shortcuts.SelectedTarget is not ShortcutTarget) _actions.RefreshTargets();
-            Window.ShowPanel();
+            Window.ShowPanel(Animate);
             _shortcuts.OverlayVisible = true;
             Refresh(bindingsChanged: true);
+            // The first time the panel opens, a short tour of its parts (once the parts are laid out).
+            if (!_actions.OverlayGuideSeen) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, StartGuide);
             // Mods may have been enabled or disabled since the list was read.
             _ = _actions.RefreshDeployedModsAsync();
         }
@@ -202,9 +205,13 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
 
     public void Hide()
     {
-        Window?.AppWindow.Hide();
+        EndGuide();
         _shortcuts.OverlayVisible = false;
+        if (Window is { } window) _ = window.HidePanelAsync(Animate);
     }
+
+    // The app's reduce-motion setting and the system's animation setting both turn the fades off.
+    private bool Animate => !_actions.ReduceMotion && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
 
     public async void Toggle()
     {
@@ -448,6 +455,15 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
             _ = _actions.RunAsync("Refresh overlay", _actions.RefreshFromDiskAsync);
         };
         menu.Children.Add(refresh);
+        // The tour of the panel's parts, shown once on the first open; here it can be taken again.
+        _guideMenuButton = new Button { Content = T("OverlayGuide.Start"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
+        AutomationProperties.SetAutomationId(_guideMenuButton, "OverlayGuideButton");
+        _guideMenuButton.Click += (_, _) =>
+        {
+            _moreFlyout?.Hide();
+            StartGuide();
+        };
+        menu.Children.Add(_guideMenuButton);
         _moreFlyout = new Flyout { Content = menu, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         return _moreFlyout;
     }
@@ -568,7 +584,7 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
         _statusBar = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error };
         AutomationProperties.SetAutomationId(_statusBar, "OverlayStatusBar");
         var statusRow = _statusBar;
-        var savePreset = new DropDownButton
+        var savePreset = _savePresetButton = new DropDownButton
         {
             Content = T("ShortcutPanel.SavePreset"), Foreground = TextBrush, HorizontalAlignment = HorizontalAlignment.Stretch,
             AllowFocusOnInteraction = false

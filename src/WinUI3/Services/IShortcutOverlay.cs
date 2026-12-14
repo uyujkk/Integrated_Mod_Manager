@@ -17,6 +17,9 @@ internal interface IShortcutOverlay
 
     void Hide();
 
+    /// <summary>Points at the overlay's parts one by one (shown once on its first open).</summary>
+    void StartGuide();
+
     /// <summary>What the global hotkey does: leave click-through first, else show or hide.</summary>
     void Toggle();
 

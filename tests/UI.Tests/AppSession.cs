@@ -69,6 +69,8 @@ public sealed class AppSession : IDisposable
             ["ShortcutPanelHotkeyKey"] = 0x78,
             // The one-time page hints are closed, so the pages lay out as before; DiscoverabilityTests opens them.
             ["ClosedPageHints"] = new JsonArray("repository", "online", "updates", "shortcuts"),
+            // Likewise the overlay's first-open tour; ShortcutActionTests takes it.
+            ["OverlayGuideSeen"] = true,
             ["Repositories"] = new JsonArray(new JsonObject
             {
                 ["Id"] = "ui-repository", ["Name"] = "UI repository", ["SourcePath"] = mods, ["TargetPath"] = target,
