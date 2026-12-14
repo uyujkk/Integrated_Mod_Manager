@@ -194,9 +194,23 @@ public sealed class AppSession : IDisposable
                 ignoreException: true).Result
             ?? throw new InvalidOperationException("Not found: " + description);
 
-    /// <summary>Windows of this application other than the main one, such as the overlay.</summary>
-    public Window? FindWindow(Func<Window, bool> match) =>
-        _application?.GetAllTopLevelWindows(_automation).FirstOrDefault(window => window.Properties.ProcessId.ValueOrDefault == _application.ProcessId && match(window));
+    /// <summary>
+    /// Windows of this application other than the main one, such as the overlay. Null when none matches, and also
+    /// when listing the desktop's windows timed out (UI Automation asks every top-level window, and on a busy test
+    /// machine one may answer late): callers poll, so the next try lists them again.
+    /// </summary>
+    public Window? FindWindow(Func<Window, bool> match)
+    {
+        try
+        {
+            return _application?.GetAllTopLevelWindows(_automation)
+                .FirstOrDefault(window => window.Properties.ProcessId.ValueOrDefault == _application.ProcessId && match(window));
+        }
+        catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == unchecked((int)0x800705B4))
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Opens a folded section: an Expander, or a Toolkit SettingsExpander, whose expand pattern is on the
