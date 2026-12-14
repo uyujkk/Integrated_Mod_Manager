@@ -100,6 +100,8 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         _commandPaletteList!.MaxHeight = _detailed ? 560 : 420;
         _commandPaletteEmpty!.Text = T("CommandPalette.NoResults");
         _commandPaletteSearch.Text = string.Empty;
+        // Opened again while it is still closing: the closing stops where it is and the palette opens as usual.
+        StopClosing();
         RefreshCommandPaletteResults();
         _commandPaletteOverlay!.Visibility = Visibility.Visible;
         if (_tilesShown)
@@ -144,11 +146,13 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
 
     public void Close()
     {
-        if (_commandPaletteOverlay is null || _commandPaletteOverlay.Visibility != Visibility.Visible) return;
-        _commandPaletteOverlay.Visibility = Visibility.Collapsed;
+        if (!IsOpen) return;
+        // Closed at once for the window (it no longer counts as open, takes no clicks), then it leaves on screen.
+        _closing = true;
+        _commandPaletteOverlay!.IsHitTestVisible = false;
         _commandPaletteEntries = [];
         _commandPaletteResults = [];
-        _commandPaletteList!.Items.Clear();
+        AnimateClosing();
         // Back to where the user was; otherwise to the window, so window shortcuts keep working.
         Control? previous = _focusBeforeCommandPalette;
         _focusBeforeCommandPalette = null;
@@ -163,7 +167,71 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         return false;
     }
 
-    public bool IsOpen => _commandPaletteOverlay?.Visibility == Visibility.Visible;
+    public bool IsOpen => _commandPaletteOverlay?.Visibility == Visibility.Visible && !_closing;
+
+    // The start screen closes the way it opened, backwards: it shrinks into the bottom-left corner as a circle while
+    // fading. The list fades (its panel's translation belongs to XAML, for its shadow). Short, so the page is back quickly; reduced motion closes at once.
+    private bool _closing;
+    private static readonly TimeSpan CloseTime = TimeSpan.FromMilliseconds(220), ListCloseTime = TimeSpan.FromMilliseconds(120);
+
+    private void AnimateClosing()
+    {
+        int version = ++_tilesAnimation;
+        Visual visual = ElementCompositionPreview.GetElementVisual(_commandPaletteOverlay!);
+        if (_services.ShellSettings.ReduceMotion)
+        {
+            FinishClosing(version);
+            return;
+        }
+        Compositor compositor = visual.Compositor;
+        CompositionEasingFunction ease = Accelerate(compositor);
+        TimeSpan time = _tilesShown ? CloseTime : ListCloseTime;
+        CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        if (_tilesShown)
+        {
+            float width = (float)Math.Max(_root.ActualWidth, 1), height = (float)Math.Max(_root.ActualHeight, 1);
+            float radius = MathF.Sqrt(width * width + height * height);
+            CompositionEllipseGeometry circle = compositor.CreateEllipseGeometry();
+            circle.Center = new Vector2(0, height);
+            circle.Radius = new Vector2(radius);
+            visual.Clip = compositor.CreateGeometricClip(circle);
+            Vector2KeyFrameAnimation shrink = compositor.CreateVector2KeyFrameAnimation();
+            shrink.InsertKeyFrame(1, new Vector2(16), ease);
+            shrink.Duration = time;
+            circle.StartAnimation("Radius", shrink);
+        }
+        ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, 0, ease);
+        fade.Duration = time;
+        visual.StartAnimation("Opacity", fade);
+        batch.End();
+        batch.Completed += (_, _) => _root.DispatcherQueue.TryEnqueue(() => FinishClosing(version));
+    }
+
+    private void FinishClosing(int version)
+    {
+        if (version != _tilesAnimation || !_closing) return;
+        _commandPaletteOverlay!.Visibility = Visibility.Collapsed;
+        _commandPaletteList!.Items.Clear();
+        StopClosing();
+    }
+
+    // Puts the palette back as it is when shown: no clip, fully opaque, in place, taking clicks.
+    private void StopClosing()
+    {
+        if (_commandPaletteOverlay is null) return;
+        _closing = false;
+        _tilesAnimation++;
+        _commandPaletteOverlay.IsHitTestVisible = true;
+        Visual visual = ElementCompositionPreview.GetElementVisual(_commandPaletteOverlay);
+        visual.StopAnimation("Opacity");
+        visual.Opacity = 1;
+        visual.Clip = null;
+    }
+
+    // Windows 11's curve for things that leave.
+    private static CompositionEasingFunction Accelerate(Compositor compositor)
+        => compositor.CreateCubicBezierEasingFunction(new Vector2(0.7f, 0f), new Vector2(1f, 0.5f));
 
     private void EnsureCommandPalette()
     {
