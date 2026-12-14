@@ -239,7 +239,7 @@ internal sealed partial class PresetPreviewService(AppServices services)
     internal static async Task<byte[]> EncodePresetPreviewAsync(CharacterFrame frame)
     {
         using var stream = new InMemoryRandomAccessStream();
-        var options = new BitmapPropertySet { ["ImageQuality"] = new BitmapTypedValue(.8f, PropertyType.Single) };
+        var options = new BitmapPropertySet { ["ImageQuality"] = new BitmapTypedValue(.9f, PropertyType.Single) };
         BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, stream, options);
         encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)frame.Width, (uint)frame.Height, 96, 96, frame.Bgra);
         (int width, int height) = PresetPreviewStore.ThumbnailSize(frame.Width, frame.Height);
@@ -256,10 +256,17 @@ internal sealed partial class PresetPreviewService(AppServices services)
     {
         if (Store.Resolve(previewFile) is not { } path || !File.Exists(path)) return null;
         // From memory, not a URI: a replaced preview keeps its path, and the image cache would show the old picture.
-        var bitmap = new BitmapImage();
+        // Decoded at the size it is shown, in the display's pixels: the decoder scales down far more cleanly than the
+        // Image does when it shrinks a large picture, which looked soft and grainy in the small overlay cards.
+        var bitmap = new BitmapImage { DecodePixelType = DecodePixelType.Logical };
         try
         {
-            using var stream = new MemoryStream(File.ReadAllBytes(path));
+            byte[] bytes = File.ReadAllBytes(path);
+            if (PresetPreviewStore.FitsByWidth(PresetPreviewStore.JpegSize(bytes), width, height))
+                bitmap.DecodePixelWidth = (int)Math.Ceiling(width);
+            else
+                bitmap.DecodePixelHeight = (int)Math.Ceiling(height);
+            using var stream = new MemoryStream(bytes);
             bitmap.SetSource(stream.AsRandomAccessStream());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)

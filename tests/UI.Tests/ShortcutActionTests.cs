@@ -174,6 +174,60 @@ public sealed class ShortcutActionTests
         app.AssertNoErrors();
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
+
+    // Picture mode (slots not shown as text only): the overlay's slots are portrait cards of 150 x 200 DIP, and the panel
+    // widens to fit three of them while pictures show, without saving the extra width as the panel's own.
+    [Fact]
+    public void Overlay_PictureModeShowsLargeSlotCardsAndWidensThePanel()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            ValidSlots(shell, session);
+            shell["OverlayCompactSlots"] = false;
+            foreach (JsonNode? slot in shell["ModPersistentSlots"]!.AsArray())
+                if ((string?)slot!["Id"] is "sample-battle" or "sample-casual") slot["PreviewFile"] = $"ui-repository/{slot["Id"]}.jpg";
+        });
+        string previews = Path.Combine(app.AppFolder, "snapshots", "preset-previews", "ui-repository");
+        Directory.CreateDirectory(previews);
+        byte[] picture = File.ReadAllBytes(Path.Combine(app.TestData, "OnlineFixtures", "img", "mod-01.png"));
+        foreach (string id in new[] { "sample-battle", "sample-casual" }) File.WriteAllBytes(Path.Combine(previews, id + ".jpg"), picture);
+        app.Start();
+        Window overlay = OpenOverlay(app);
+        double scale = GetDpiForWindow(overlay.Properties.NativeWindowHandle.Value) / 96.0;
+
+        AutomationElement? battle = null;
+        WaitUntil(() => (battle = overlay.FindAllDescendants(cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)))
+            .FirstOrDefault(button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is not null)) is not null, "the Battle picture card");
+        WaitUntil(() => overlay.Properties.BoundingRectangle.Value.Width >= 579 * scale, "the panel widened for pictures");
+        // The picture fills its 150 x 200 card along the edge that limits it (this one is wider than tall).
+        var image = battle!.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image))!.Properties.BoundingRectangle.Value;
+        Assert.InRange(image.Width, 148 * scale, 151 * scale);
+        Assert.True(image.Height <= 201 * scale, $"image height {image.Height}");
+        // The slot without a picture (the current one, marked with a dot) stays a text button.
+        Assert.Contains(overlay.FindAllDescendants(cf => cf.ByName("● Everyday").And(cf.ByControlType(ControlType.Button))),
+            button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is null);
+        Assert.Null(app.ReadSaved()["OverlayPlacements"]?.AsArray().FirstOrDefault(placement => (double?)placement!["Width"] > 420));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
+    public void Overlay_CharacterRecognitionWithoutARegionTurnsItselfOffAndSaysWhy()
+    {
+        using AppSession app = AppSession.Configured(OverlaySamples.Apply).Start();
+        Window overlay = OpenOverlay(app);
+        AutomationElement toggle = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayFollowSwitch"), "the recognition switch");
+        Assert.NotNull(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayRememberCharacterButton"), "the remember button"));
+        Assert.Equal(ToggleState.Off, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
+        toggle.Patterns.Toggle.Pattern.Toggle();
+
+        string expected = app.Text("CharacterFollow.SelectARegionAndSaveReferences");
+        WaitUntil(() => overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayFollowStatus"))?.Properties.Name.ValueOrDefault == expected, "the reason in the overlay");
+        WaitUntil(() => toggle.Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.Off, "the switch back off");
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Shortcuts_CharacterFollowWithoutARegionTurnsItselfOff()
     {

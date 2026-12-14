@@ -32,7 +32,7 @@ internal sealed partial class ShortcutPanelService
     private void OnCharacterFollowToggled()
     {
         _characterMatcher.Reset();
-        if (_shortcuts.CharacterFollowEnabled && (_characterProfile.Region?.IsValid != true || _characterProfile.Templates.Count == 0))
+        if (_shortcuts.CharacterFollowEnabled && !CharacterFollowReady)
         {
             _shortcuts.CharacterFollowEnabled = false;
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.SelectARegionAndSaveReferences");
@@ -49,10 +49,13 @@ internal sealed partial class ShortcutPanelService
     {
         _shortcuts.CharacterFollowSummary = _shortcuts.CharacterFollowEnabled
             ? T("CharacterFollow.SummaryFollowing")
-            : _characterProfile.Region?.IsValid == true && _characterProfile.Templates.Count > 0
-                ? T("CharacterFollow.SummaryReady", _characterProfile.Templates.Count)
+            : CharacterFollowReady
+                ? T("CharacterFollow.SummaryReady", _characterProfile.References.Count)
                 : T("CharacterFollow.SummaryNotSetUp");
     }
+
+    /// <summary>A region and at least one character's reference: following can start.</summary>
+    internal bool CharacterFollowReady => _characterProfile.Region?.IsValid == true && _characterProfile.References.Count > 0;
 
     private string? SelectedShortcutRole()
     {
@@ -72,10 +75,9 @@ internal sealed partial class ShortcutPanelService
         {
             if (File.Exists(_characterProfilePath) && new FileInfo(_characterProfilePath).Length < 2 * 1024 * 1024)
                 _characterProfile = JsonSerializer.Deserialize<CharacterFollowProfile>(File.ReadAllText(_characterProfilePath)) ?? new();
-            _characterProfile.Templates ??= new();
-            _characterProfile.PreferredMods ??= new();
+            _characterProfile.Normalize();
             foreach (var pair in _characterProfile.PreferredMods) _characterPreferredMods[pair.Key] = pair.Value;
-            _shortcuts.CharacterFollowStatus = T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.Templates.Count);
+            _shortcuts.CharacterFollowStatus = T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.References.Count);
         }
         catch (Exception ex) { _shortcuts.CharacterFollowStatus = ex.Message; _characterProfile = new(); }
         UpdateCharacterFollowSummary();
@@ -92,14 +94,20 @@ internal sealed partial class ShortcutPanelService
         UpdateCharacterFollowSummary();
     }
 
-    private async Task<CharacterFrame> CaptureCharacterReferenceAsync()
+    private async Task<CharacterFrame> CaptureCharacterReferenceAsync(CharacterScreenRegion? region = null)
     {
         if (_shortcuts.SelectedTarget is not ShortcutTarget target) throw new InvalidOperationException(T("CharacterFollow.SelectAGameWindow"));
         _overlay.Window?.AppWindow.Hide();
         if (!ShortcutInputService.FocusTarget(target)) throw new InvalidOperationException(T("CharacterFollow.CouldNotFocusTheGameWindow"));
         await Task.Delay(300);
-        return await Task.Run(() => CharacterScreenCapture.Capture(target, _services.Language.Current));
+        return await Task.Run(() => region is null
+            ? CharacterScreenCapture.Capture(target, _services.Language.Current)
+            : CharacterScreenCapture.CaptureRegion(target, region, _services.Language.Current));
     }
+
+    // The references the matcher compares with: every character's, read-only.
+    private IReadOnlyDictionary<string, IReadOnlyList<byte[]>> CharacterReferences()
+        => _characterProfile.References.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<byte[]>)pair.Value, StringComparer.OrdinalIgnoreCase);
 
     private async Task SelectCharacterRegionAsync()
     {
@@ -114,7 +122,9 @@ internal sealed partial class ShortcutPanelService
             if (await CharacterRegionDialog.ChooseAsync(_services, frame.Bgra, frame.Width, frame.Height) is { } chosen)
             {
                 _characterProfile.Region = chosen;
-                _characterProfile.Templates.Clear(); // Different geometry invalidates all old references.
+                // Different geometry invalidates all old references.
+                _characterProfile.Templates.Clear();
+                _characterProfile.References.Clear();
                 SaveCharacterFollowProfile();
                 _shortcuts.CharacterFollowStatus = T("CharacterFollow.RegionSavedSaveReferencesForEach");
             }
@@ -123,28 +133,47 @@ internal sealed partial class ShortcutPanelService
         finally { _characterCaptureBusy = false; if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel(); }
     }
 
-    private async Task SaveCharacterReferenceAsync()
+    // Adds what the game shows now as one more reference of the selected Mod's character (the newest six are kept).
+    // From the overlay the main window stays behind and following starts, since teaching it there means using it.
+    private async Task SaveCharacterReferenceAsync(bool fromOverlay = false)
     {
         if (_characterCaptureBusy) return;
         _characterCaptureBusy = true;
         _shortcuts.CharacterFollowEnabled = false;
+        bool saved = false;
         try
         {
             string role = SelectedShortcutRole() ?? throw new InvalidOperationException(T("CharacterFollow.SelectAModForThisCharacter"));
             CharacterScreenRegion region = _characterProfile.Region ?? throw new InvalidOperationException(T("CharacterFollow.SelectAHUDRegionFirst"));
-            CharacterFrame frame = await CaptureCharacterReferenceAsync();
+            CharacterFrame frame = await CaptureCharacterReferenceAsync(region);
             if (_services.IsClosing) return;
-            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, region);
+            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
             if (!CharacterImageMatcher.HasDetail(feature)) throw new InvalidOperationException(T("CharacterFollow.TheRegionIsTooUniformOr"));
+            _characterProfile.References[role] = CharacterImageMatcher.AddReference(_characterProfile.References.GetValueOrDefault(role), feature);
+            // Still written for older versions, which read one reference per character.
             _characterProfile.Templates[role] = feature;
             if (_shortcuts.SelectedMod is ShortcutModOption selected) _characterPreferredMods[role] = selected.Path;
             SaveCharacterFollowProfile();
-            _activate();
-            _shortcuts.CharacterFollowStatus = T("CharacterFollow.SavedReferenceForTotal", role, _characterProfile.Templates.Count);
+            saved = true;
+            if (!fromOverlay) _activate();
+            _shortcuts.CharacterFollowStatus = T("CharacterFollow.SavedReferenceForCount", role, _characterProfile.References[role].Count, _characterProfile.References.Count);
         }
         catch (Exception ex) { if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
-        finally { _characterCaptureBusy = false; if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel(); }
+        finally
+        {
+            _characterCaptureBusy = false;
+            if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel();
+            _characterMatcher.Reset();
+            if (saved && fromOverlay && !_services.IsClosing) _shortcuts.CharacterFollowEnabled = true;
+        }
     }
+
+    // The whole of a frame that is already just the region.
+    private static readonly CharacterScreenRegion WholeArea = new(0, 0, 1, 1);
+
+    // The overlay's "remember this character": without a region yet, choosing one comes first (in the main window).
+    private Task RememberCharacterFromOverlayAsync()
+        => _characterProfile.Region?.IsValid == true ? SaveCharacterReferenceAsync(fromOverlay: true) : SelectCharacterRegionAsync();
 
     private async Task ObserveCharacterAsync()
     {
@@ -164,13 +193,14 @@ internal sealed partial class ShortcutPanelService
             if (_shortcuts.OverlayVisible && _overlay.Window is not null
                 && CharacterScreenCapture.OverlapsRegion(WinRT.Interop.WindowNative.GetWindowHandle(_overlay.Window), target, region))
             { _characterMatcher.Reset(); _shortcuts.CharacterFollowStatus = T("CharacterFollow.MoveTheOverlayAwayFromThe"); return; }
-            CharacterFrame frame = await Task.Run(() => CharacterScreenCapture.Capture(target, _services.Language.Current));
+            // Only the region is read, not the whole game: far less to copy every 0.7 seconds.
+            CharacterFrame frame = await Task.Run(() => CharacterScreenCapture.CaptureRegion(target, region, _services.Language.Current));
             if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled) return;
             if (_shortcuts.SelectedTarget is not ShortcutTarget current
                 || current.Handle != target.Handle || current.StartTicks != target.StartTicks)
             { _characterMatcher.Reset(); return; }
-            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, region);
-            string? role = _characterMatcher.Observe(feature, _characterProfile.Templates, out double confidence);
+            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
+            string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
             _shortcuts.CharacterFollowStatus = role is null
                 ? T("CharacterFollow.WaitingForStableRecognition", confidence)
                 : T("CharacterFollow.CurrentCharacter", role, confidence);
@@ -201,6 +231,7 @@ internal sealed partial class ShortcutPanelService
         if (string.Equals(_characterProfilePath, file, StringComparison.OrdinalIgnoreCase))
         {
             log.Rekey(_characterProfile.Templates, plan.MapName);
+            log.Rekey(_characterProfile.References, plan.MapName);
             log.Rekey(_characterPreferredMods, plan.MapName);
             foreach (string role in _characterPreferredMods.Keys.ToArray())
                 log.Rewrite(() => _characterPreferredMods[role], value => _characterPreferredMods[role] = value, plan.MapFullPath);
@@ -210,9 +241,9 @@ internal sealed partial class ShortcutPanelService
         string before = File.ReadAllText(file);
         CharacterFollowProfile profile = JsonSerializer.Deserialize<CharacterFollowProfile>(before) ?? new();
         var scratch = new ReferenceUndoLog();
-        profile.Templates = new(profile.Templates ?? [], StringComparer.OrdinalIgnoreCase);
-        profile.PreferredMods = new(profile.PreferredMods ?? [], StringComparer.OrdinalIgnoreCase);
+        profile.Normalize();
         scratch.Rekey(profile.Templates, plan.MapName);
+        scratch.Rekey(profile.References, plan.MapName);
         scratch.Rekey(profile.PreferredMods, plan.MapName);
         foreach (string role in profile.PreferredMods.Keys.ToArray())
             scratch.Rewrite(() => profile.PreferredMods[role], value => profile.PreferredMods[role] = value, plan.MapFullPath);
@@ -230,6 +261,25 @@ internal sealed partial class ShortcutPanelService
 internal sealed class CharacterFollowProfile
 {
     public CharacterScreenRegion? Region { get; set; }
+    // One reference per character: what versions before several references read and still write.
     public Dictionary<string, byte[]> Templates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    // Every character's references, newest last (CharacterImageMatcher.MaxReferencesPerCharacter at most).
+    public Dictionary<string, List<byte[]>> References { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> PreferredMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// After reading a file: names compared without case, and a character an older version saved only in
+    /// <see cref="Templates"/> gets that reference as its first.
+    /// </summary>
+    public void Normalize()
+    {
+        Templates = new(Templates ?? [], StringComparer.OrdinalIgnoreCase);
+        PreferredMods = new(PreferredMods ?? [], StringComparer.OrdinalIgnoreCase);
+        References = new((References ?? []).Where(pair => pair.Value is { Count: > 0 })
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Where(reference => reference?.Length == CharacterImageMatcher.FeatureBytes).ToList()),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var (role, reference) in Templates)
+            if (!References.ContainsKey(role) && reference?.Length == CharacterImageMatcher.FeatureBytes) References[role] = [reference];
+        foreach (string role in References.Where(pair => pair.Value.Count == 0).Select(pair => pair.Key).ToArray()) References.Remove(role);
+    }
 }

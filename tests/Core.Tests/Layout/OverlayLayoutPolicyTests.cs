@@ -116,4 +116,27 @@ public sealed class OverlayLayoutPolicyTests
     [InlineData(1200, 2000, 1.0, 900, 0, 860)]  // never past the work area (less the margins)
     public void TheHeightFollowsTheContent(double content, double max, double scale, int workArea, int frame, int expected)
         => Assert.Equal(expected, OverlayLayoutPolicy.FitHeight(content, max, scale, workArea, frame));
+    [Theory]
+    [InlineData(3210, 0, 630, 870, 2970)]   // on the right half: keeps its right edge
+    [InlineData(20, 0, 630, 870, 20)]       // on the left half: keeps its left edge
+    [InlineData(1500, 0, 300, 870, 1500)]   // left half by its middle
+    [InlineData(1800, 0, 300, 870, 1230)]   // right half by its middle
+    public void WideningForPicturesGrowsTowardTheMiddle(int x, int y, int width, int minimum, int expectedX)
+    {
+        WindowRect area = new(0, 0, 3840, 2100);
+        WindowRect widened = OverlayLayoutPolicy.Widen(new WindowRect(x, y, width, 900), minimum, area);
+        Assert.Equal(new WindowRect(expectedX, y, minimum, 900), widened);
+    }
+
+    [Fact]
+    public void WideningStaysInsideTheWorkArea()
+    {
+        WindowRect area = new(100, 0, 1000, 800);
+        // Already wide enough: unchanged.
+        Assert.Equal(new WindowRect(200, 10, 900, 600), OverlayLayoutPolicy.Widen(new WindowRect(200, 10, 900, 600), 870, area));
+        // Never wider than the work area, and moved in rather than left hanging off it.
+        Assert.Equal(new WindowRect(100, 10, 1000, 600), OverlayLayoutPolicy.Widen(new WindowRect(500, 10, 400, 600), 1500, area));
+        Assert.Equal(new WindowRect(150, 10, 870, 600), OverlayLayoutPolicy.Widen(new WindowRect(150, 10, 300, 600), 870, area));
+        Assert.Equal(new WindowRect(230, 10, 870, 600), OverlayLayoutPolicy.Widen(new WindowRect(800, 10, 300, 600), 870, area));
+    }
 }

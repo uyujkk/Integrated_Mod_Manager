@@ -149,7 +149,7 @@ Updated 2026-11-04 against main after the v4.7.3 release (`5dfe728`). This bring
 
 **存储与数据**
 
-- 文件放在 `WinUI3/snapshots/preset-previews/<仓库 ID>/<预设 ID>.jpg`：长边缩到 640 像素，JPEG 质量 80，约 40–80 KB。
+- 文件放在 `WinUI3/snapshots/preset-previews/<仓库 ID>/<预设 ID>.jpg`：长边缩到 1280 像素，JPEG 质量 90，约 80–250 KB（原为 640 像素、质量 80；浮窗预览图模式在高 DPI 屏上需要更大的图才清晰，旧图不会自动重截）。
 - 预设对象增加可选字段 `PreviewFile`（相对路径），旧配置没有这个字段也能用。
 - Core 新增 `PresetPreviewStore`：路径规则、写入（临时文件替换）、删除预设时一起删、启动时清理孤立文件。都可以单元测试；缩放和编码在界面层用 `BitmapEncoder`。
 - 安装包和升级不覆盖 `snapshots/`（现有规则已排除）。

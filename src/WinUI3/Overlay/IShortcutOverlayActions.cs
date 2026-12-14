@@ -58,6 +58,12 @@ internal interface IShortcutOverlayActions
 
     Task FrameCurrentSlotPictureAsync();
 
+    /// <summary>
+    /// Saves what the game shows now as one more reference of the chosen Mod's character and starts recognising;
+    /// without a recognition region yet, choosing one comes first.
+    /// </summary>
+    Task RememberCharacterAsync();
+
     Image? CreatePresetPreviewImage(string? previewFile, double width, double height);
 
     /// <summary>Runs an action the way the window runs clicks: errors are reported, never thrown.</summary>

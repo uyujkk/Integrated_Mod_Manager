@@ -49,7 +49,28 @@ internal static class CharacterScreenCapture
         }
     }
 
+    /// <summary>
+    /// Only the part of the game's client area that the region covers (as fractions of it), with the same checks as
+    /// <see cref="Capture"/>: the game in front and fully on screen.
+    /// </summary>
+    public static CharacterFrame CaptureRegion(ShortcutTarget target, IntegratedModManager.Core.Online.CharacterScreenRegion region, string language)
+    {
+        if (!region.IsValid) throw new ArgumentException("Invalid region.", nameof(region));
+        (Point origin, int width, int height) = CheckedClientArea(target, language);
+        int left = Math.Clamp((int)Math.Floor(region.X * width), 0, width - 1), top = Math.Clamp((int)Math.Floor(region.Y * height), 0, height - 1);
+        int right = Math.Clamp((int)Math.Ceiling((region.X + region.Width) * width), left + 1, width);
+        int bottom = Math.Clamp((int)Math.Ceiling((region.Y + region.Height) * height), top + 1, height);
+        return Blit(target, language, origin.X + left, origin.Y + top, right - left, bottom - top);
+    }
+
     public static CharacterFrame Capture(ShortcutTarget target, string language)
+    {
+        (Point origin, int width, int height) = CheckedClientArea(target, language);
+        return Blit(target, language, origin.X, origin.Y, width, height);
+    }
+
+    // The game's client area on screen, refusing a game that is not in front, too small or partly off screen.
+    private static (Point Origin, int Width, int Height) CheckedClientArea(ShortcutTarget target, string language)
     {
         if (!ShortcutInputService.IsTargetForeground(target)) throw new InvalidOperationException(UiText.Get(language, "ScreenCapture.KeepGameInForeground"));
         if (!GetClientRect(target.Handle, out var rect)) throw new InvalidOperationException(UiText.Get(language, "ScreenCapture.CannotReadTargetBounds"));
@@ -61,6 +82,11 @@ internal static class CharacterScreenCapture
         int left = GetSystemMetrics(76), top = GetSystemMetrics(77);
         if (origin.X < left || origin.Y < top || origin.X + width > left + GetSystemMetrics(78)
             || origin.Y + height > top + GetSystemMetrics(79)) throw new InvalidOperationException(UiText.Get(language, "ScreenCapture.TargetMustBeOnScreen"));
+        return (origin, width, height);
+    }
+
+    private static CharacterFrame Blit(ShortcutTarget target, string language, int x, int y, int width, int height)
+    {
         nint screen = GetDC(0), memory = 0, bitmap = 0, previous = 0;
         try
         {
@@ -69,7 +95,7 @@ internal static class CharacterScreenCapture
             bitmap = CreateDIBSection(screen, ref info, 0, out nint pixels, 0, 0);
             if (memory == 0 || bitmap == 0 || pixels == 0) throw new InvalidOperationException(UiText.Get(language, "ScreenCapture.CannotAllocateSurface"));
             previous = SelectObject(memory, bitmap);
-            if (!BitBlt(memory, 0, 0, width, height, screen, origin.X, origin.Y, 0x00CC0020 | 0x40000000))
+            if (!BitBlt(memory, 0, 0, width, height, screen, x, y, 0x00CC0020 | 0x40000000))
                 throw new InvalidOperationException(UiText.Get(language, "ScreenCapture.CaptureFailed"));
             var bytes = new byte[checked(width * height * 4)];
             Marshal.Copy(pixels, bytes, 0, bytes.Length);

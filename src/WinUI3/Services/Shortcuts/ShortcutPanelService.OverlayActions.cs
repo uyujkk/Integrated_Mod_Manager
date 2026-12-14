@@ -37,6 +37,8 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     ModPersistentSlot[] IShortcutOverlayActions.OverlaySlots(out string? modPath) => _services.Slots.OverlaySlots(out modPath);
 
+    Task IShortcutOverlayActions.RememberCharacterAsync() => RememberCharacterFromOverlayAsync();
+
     ModPersistentSlot? IShortcutOverlayActions.CurrentSlot(ModPersistentSlot[] slots) => SlotService.CurrentPersistentSlot(slots);
 
     string? IShortcutOverlayActions.ModRelativePath(string? modPath) => SlotService.TryGetCurrentModRelativePath(_services.Repositories.Selected, modPath);

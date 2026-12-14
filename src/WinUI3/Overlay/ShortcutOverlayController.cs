@@ -44,7 +44,8 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
     private Slider? _opacitySlider;
     private bool _opacitySyncing;
     private ComboBox? _modPicker, _targetPicker;
-    private ToggleSwitch? _sendSwitch;
+    private ToggleSwitch? _sendSwitch, _followSwitch;
+    private TextBlock? _followStatus;
     // The title bar: status dot, the Mod's name and close (hide).
     private Grid? _titleBar;
     private Ellipse? _stateDot;
@@ -315,6 +316,10 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.StatusIsError):
                 UpdateStatus();
                 break;
+            case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
+            case nameof(ShortcutPageViewModel.CharacterFollowStatus):
+                UpdateFollow();
+                break;
             case nameof(ShortcutPageViewModel.HotkeyEnabled):
             case nameof(ShortcutPageViewModel.HotkeyModifiers):
             case nameof(ShortcutPageViewModel.HotkeyKey):
@@ -540,6 +545,8 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
         var sendRow = new Grid();
         sendRow.Children.Add(_sendSwitch);
         panel.Children.Add(sendRow);
+        var followRow = BuildFollowRow();
+        panel.Children.Add(followRow);
 
         // ---- Main area: state slots, then the keys (or what to do next when there are none). It scrolls.
         var main = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
@@ -582,7 +589,7 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
         _footer = footer;
         Grid.SetRow(footer, 2);
 
-        _detailRows = [targetRow, sendRow, footer];
+        _detailRows = [targetRow, sendRow, followRow, footer];
         ApplyCompactView();
         root.Children.Add(panel); root.Children.Add(_scroll); root.Children.Add(footer);
         // The window's height follows these (ShortcutOverlayWindow.FitContentHeight).
@@ -673,6 +680,7 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
             if (!ReferenceEquals(_targetPicker!.ItemsSource, _shortcuts.Targets)) _targetPicker.ItemsSource = _shortcuts.Targets;
             _targetPicker.SelectedItem = _shortcuts.SelectedTarget is { } target ? _shortcuts.Targets.FirstOrDefault(item => ReferenceEquals(item, target)) : null;
             _sendSwitch!.IsOn = _shortcuts.InputEnabled;
+            _followSwitch!.IsOn = _shortcuts.CharacterFollowEnabled;
         }
         finally { _syncing = false; }
         UpdateTitle(current);
@@ -948,6 +956,56 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
         ApplyAppearance();
     }
 
+    // ---- Character recognition: the Shortcuts page's character follow, switched and taught from here ----
+
+    // On: the Mod follows the character the game shows (ShortcutPanelService.CharacterFollow). "Remember" saves what the
+    // game shows now as one more reference of the chosen Mod's character, then turns recognition on.
+    private Grid BuildFollowRow()
+    {
+        _followSwitch = new ToggleSwitch
+        {
+            OnContent = T("Overlay.RecognizeCharacter"), OffContent = T("Overlay.RecognizeCharacter"), Foreground = TextBrush,
+            MinWidth = 0, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(_followSwitch, "OverlayFollowSwitch");
+        AutomationProperties.SetName(_followSwitch, T("CharacterFollow.AutomaticallyFollowCharacterShortcuts"));
+        ToolTipService.SetToolTip(_followSwitch, T("Overlay.RecognizeCharacterHint"));
+        _followSwitch.Toggled += (_, _) =>
+        {
+            if (_syncing || _followSwitch.IsOn == _shortcuts.CharacterFollowEnabled) return;
+            _shortcuts.CharacterFollowEnabled = _followSwitch.IsOn;
+            UpdateFollow();
+        };
+        var remember = ActionButton(T("Overlay.RememberCharacter"), () => _ = _actions.RunAsync("Remember character", _actions.RememberCharacterAsync));
+        remember.Foreground = TextBrush;
+        remember.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetAutomationId(remember, "OverlayRememberCharacterButton");
+        ToolTipService.SetToolTip(remember, T("Overlay.RememberCharacterHint"));
+        _followStatus = new TextBlock { FontSize = 12, Foreground = TextBrush, Opacity = .8, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(_followStatus, "OverlayFollowStatus");
+        var row = new Grid { ColumnSpacing = 8, RowSpacing = 2 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetColumn(remember, 1);
+        var status = Label(_followStatus);
+        Grid.SetRow(status, 1);
+        Grid.SetColumnSpan(status, 2);
+        row.Children.Add(_followSwitch); row.Children.Add(remember); row.Children.Add(status);
+        UpdateFollow();
+        return row;
+    }
+
+    private void UpdateFollow()
+    {
+        if (_followSwitch is null || _followStatus is null) return;
+        _syncing = true;
+        try { _followSwitch.IsOn = _shortcuts.CharacterFollowEnabled; }
+        finally { _syncing = false; }
+        _followStatus.Text = _shortcuts.CharacterFollowStatus;
+    }
+
     // ---- State slots (hot switching) ----
 
     private void AddSlotSection(StackPanel panel)
@@ -980,6 +1038,11 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
         _slotSignature = string.Empty;
     }
 
+    // Slot pictures in the overlay: portrait cards, since a framed character is taller than wide. Three cards fit side by
+    // side once the panel is PictureModeWidth wide; it widens to that only while pictures are shown.
+    internal const double SlotPictureWidth = 150, SlotPictureHeight = 200, PictureModeWidth = 580;
+    private bool _slotPicturesShown;
+
     // Slots of the Mod chosen in the overlay; rebuilt only when they change.
     private void UpdateSlotSection()
     {
@@ -989,7 +1052,12 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
         ModPersistentSlot? current = _actions.CurrentSlot(slots);
         bool switching = _shortcuts.OverlaySlotSwitchEnabled, compactSlots = _shortcuts.OverlayCompactSlots;
         string signature = $"{switching}|{compactSlots}|{relative}|{current?.Id}|" + string.Join(",", slots.Select(slot => slot.Id + slot.Name + slot.PreviewFile));
-        if (signature == _slotSignature) return;
+        if (signature == _slotSignature)
+        {
+            // The window may be newer than the section (built before the window opened): give it the width again.
+            Window?.SetPictureWidth(_slotPicturesShown ? PictureModeWidth : null);
+            return;
+        }
         _slotSignature = signature;
         CurrentSlotId = current?.Id;
 
@@ -1011,13 +1079,13 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
                 Foreground = TextBrush, AllowFocusOnInteraction = false, Padding = new Thickness(10, 4, 10, 5), FontSize = 13,
                 VerticalAlignment = VerticalAlignment.Top
             };
-            if (!compactSlots && _actions.CreatePresetPreviewImage(slot.PreviewFile, 120, 96) is { } thumbnail)
+            if (switching && !compactSlots && _actions.CreatePresetPreviewImage(slot.PreviewFile, SlotPictureWidth, SlotPictureHeight) is { } thumbnail)
             {
                 anyPreview = true;
                 thumbnail.HorizontalAlignment = HorizontalAlignment.Center;
-                var card = new StackPanel { Spacing = 3 };
-                card.Children.Add(thumbnail);
-                card.Children.Add(new TextBlock { Text = label, MaxWidth = 120, TextTrimming = TextTrimming.CharacterEllipsis });
+                var card = new StackPanel { Spacing = 3, Width = SlotPictureWidth };
+                card.Children.Add(new Border { Height = SlotPictureHeight, Child = thumbnail });
+                card.Children.Add(new TextBlock { Text = label, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
                 button.Content = card;
                 AutomationProperties.SetName(button, slot.Name);
                 ToolTipService.SetToolTip(button, _actions.CreatePresetPreviewImage(slot.PreviewFile, 320, 320));
@@ -1025,6 +1093,8 @@ internal sealed class ShortcutOverlayController : IShortcutOverlay
             button.Click += async (_, _) => await _actions.RunAsync("Overlay slot switch", () => _actions.SwitchSlotAsync(slot.Id, modPath!));
             _slotList.Children.Add(button);
         }
-        _slotScroll.Height = anyPreview ? 156 : 40;
+        _slotScroll.Height = anyPreview ? SlotPictureHeight + 60 : 40;
+        _slotPicturesShown = anyPreview;
+        Window?.SetPictureWidth(anyPreview ? PictureModeWidth : null);
     }
 }
