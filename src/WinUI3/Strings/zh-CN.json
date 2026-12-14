@@ -86,6 +86,7 @@
   "CharacterFollow.CurrentCharacterByName": "当前角色：{0}（按名字“{1}”）",
   "CharacterFollow.DragOverTheActiveCharacterPortrait": "拖动框选当前角色头像或名称",
   "CharacterFollow.HasMultipleModsChooseOneManually": "{0} 有多个 Mod，请手动选择一次。",
+  "CharacterFollow.InstallChineseTextRecognition": "这台电脑的 Windows 没有中文文字识别，读不出中文角色名。请在“设置 → 时间和语言 → 语言和区域”添加“中文（简体）”，并在它的可选功能里勾选“光学字符识别”；也可以为各角色保存参考图。",
   "CharacterFollow.LoadedCharacterReferencesAutoFollowStarts": "已加载 {0} 个角色参考图，自动跟随默认关闭。",
   "CharacterFollow.MoveTheOverlayAwayFromThe": "浮窗遮挡识别区域，请移动浮窗。",
   "CharacterFollow.NoTextInRegion": "识别区域里没读到文字。请框住角色名字，或为各角色保存参考图。",

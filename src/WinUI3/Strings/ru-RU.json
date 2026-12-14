@@ -86,6 +86,7 @@
   "CharacterFollow.CurrentCharacterByName": "Текущий персонаж: {0} (по имени «{1}»)",
   "CharacterFollow.DragOverTheActiveCharacterPortrait": "Выделите портрет или имя активного персонажа",
   "CharacterFollow.HasMultipleModsChooseOneManually": "У {0} несколько модов; сначала выберите один вручную.",
+  "CharacterFollow.InstallChineseTextRecognition": "В Windows на этом компьютере нет распознавания китайского текста, поэтому китайские имена персонажей не читаются. Добавьте китайский (упрощённое письмо) в разделе «Параметры > Время и язык > Язык и регион» вместе с функцией оптического распознавания символов или сохраните образец для каждого персонажа.",
   "CharacterFollow.LoadedCharacterReferencesAutoFollowStarts": "Загружено образцов персонажей: {0}. Автоотслеживание пока выключено.",
   "CharacterFollow.MoveTheOverlayAwayFromThe": "Уберите оверлей из области распознавания.",
   "CharacterFollow.NoTextInRegion": "В области распознавания текст не прочитан. Выделите имя персонажа или сохраните образец для каждого персонажа.",

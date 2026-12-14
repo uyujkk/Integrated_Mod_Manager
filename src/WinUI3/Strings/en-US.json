@@ -86,6 +86,7 @@
   "CharacterFollow.CurrentCharacterByName": "Current character: {0} (by the name “{1}”)",
   "CharacterFollow.DragOverTheActiveCharacterPortrait": "Drag over the active character portrait or name",
   "CharacterFollow.HasMultipleModsChooseOneManually": "{0} has multiple Mods; choose one manually first.",
+  "CharacterFollow.InstallChineseTextRecognition": "Windows on this computer has no Chinese text recognition, so Chinese character names cannot be read. Add Chinese (Simplified) under Settings > Time & language > Language & region with its optical character recognition feature, or save a reference for each character.",
   "CharacterFollow.LoadedCharacterReferencesAutoFollowStarts": "Loaded {0} character references. Auto-follow starts disabled.",
   "CharacterFollow.MoveTheOverlayAwayFromThe": "Move the overlay away from the recognition region.",
   "CharacterFollow.NoTextInRegion": "No text was read in the recognition region. Select the character's name, or save a reference for each character.",

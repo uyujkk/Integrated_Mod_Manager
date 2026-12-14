@@ -21,11 +21,16 @@ internal sealed partial class ShortcutPanelService
     private readonly CharacterTextReader _characterText = new();
     private readonly CharacterConfirmation _nameConfirmation = new();
     private Dictionary<string, IReadOnlyList<string>>? _characterNames;
+    // What the names were built from (the Mod list, the repository's avatar bindings, the catalog loads so far):
+    // when it changes, the names are built again, so a catalog that arrives later or a new binding counts at once.
+    private string? _characterNamesSource;
+    private int _characterCatalogLoads;
 
     // Character follow runs once the Shortcuts page or the overlay was used; the page shows its switch and state.
     private void StartCharacterFollow()
     {
         if (_characterFollowTimer is not null) return;
+        _services.CharacterCatalog.Loaded += (_, _) => Interlocked.Increment(ref _characterCatalogLoads);
         _shortcuts.CharacterFollowStatus = T("CharacterFollow.NotConfiguredReferencesRemainLocal");
         UpdateCharacterFollowSummary();
         _characterFollowTimer = new System.Threading.Timer(_ =>
@@ -186,14 +191,17 @@ internal sealed partial class ShortcutPanelService
         IReadOnlyDictionary<string, IReadOnlyList<string>> names = await CharacterNamesAsync();
         if (names.Count == 0) return (null, null);
         IEnumerable<string> all = names.Values.SelectMany(list => list);
-        string text = await _characterText.ReadAsync(frame,
-            chinese: all.Any(name => name.Any(character => character >= '\u2E80')), latin: all.Any(name => name.All(character => character < 128)));
+        bool chinese = all.Any(name => name.Any(character => character >= '\u2E80'));
+        string text = await _characterText.ReadAsync(frame, chinese, latin: all.Any(name => name.All(character => character < 128)));
         CharacterNameMatch? match = CharacterNameReader.Find(text, names);
+        // Chinese names, but Windows cannot read Chinese here: say what to install rather than what was misread.
+        bool chineseMissing = chinese && !_characterText.CanReadChinese;
         string? role = _nameConfirmation.Observe(match?.Role);
         string shown = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (shown.Length > 24) shown = shown[..24] + "…";
         string? status = role is not null ? T("CharacterFollow.CurrentCharacterByName", role, match!.Name)
             : match is not null ? T("CharacterFollow.ReadingName", match.Name)
+            : chineseMissing ? T("CharacterFollow.InstallChineseTextRecognition")
             : shown.Length > 0 ? T("CharacterFollow.ReadTextWithoutName", shown)
             : _characterProfile.References.Count == 0 ? T("CharacterFollow.NoTextInRegion")
             : null;
@@ -204,12 +212,19 @@ internal sealed partial class ShortcutPanelService
     // the folder is, as the workspace avatars match it. Read again when the repository's Mods are.
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CharacterNamesAsync()
     {
-        if (_characterNames is not null) return _characterNames;
-        string[] roles = (_shortcuts.ModOptions as ShortcutModOption[] ?? []).Select(RoleOf)
+        WorkspaceRepository? selected = _services.Repositories.Selected;
+        object? options = _shortcuts.ModOptions;
+        string source = string.Join("|", System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(options ?? string.Empty), selected?.Id,
+            Volatile.Read(ref _characterCatalogLoads),
+            string.Join(",", (selected?.CharacterAvatarBindings ?? []).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(pair => pair.Key + "=" + pair.Value)));
+        if (_characterNames is not null && source == _characterNamesSource) return _characterNames;
+        _characterNamesSource = source;
+        string[] roles = (options as ShortcutModOption[] ?? []).Select(RoleOf)
             .Where(role => role.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         IReadOnlyList<OnlineCharacterOption> catalog = [];
         var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (_services.Repositories.Selected is { } repository)
+        if (selected is { } repository)
         {
             try { catalog = (await _services.Workspace.GetCharacterAvatarCatalogAsync(repository)).Characters; }
             catch (Exception ex) { _log("Character names for recognition", ex); }

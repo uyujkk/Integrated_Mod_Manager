@@ -24,6 +24,16 @@ internal sealed class CharacterTextReader
     /// <summary>Windows can read at least one language here (asked once).</summary>
     public static bool IsAvailable => Available.Value;
 
+    /// <summary>Windows has a Chinese (or Japanese) text recognition language here, so Chinese names can be read.</summary>
+    public bool CanReadChinese
+    {
+        get
+        {
+            CreateEngines();
+            return _chinese is not null;
+        }
+    }
+
     /// <summary>The lines read, one per line, or an empty string when nothing was read.</summary>
     /// <param name="chinese">Some names are Chinese (or Japanese) characters.</param>
     /// <param name="latin">Some names are in Latin letters.</param>
