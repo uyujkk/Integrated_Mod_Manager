@@ -1,6 +1,6 @@
 # 软件结构 / Software Structure
 
-本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 4.8.11（`main`，2026-12-10）。
+本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 4.9.0（`main`，2026-12-14）。
 
 This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 4.8.4 (`main`, 2026-11-24).
 
@@ -323,6 +323,10 @@ flowchart TB
   Window: its own title bar is the drag region; the height follows the content; it can be resized; its place is remembered per display in DIP (`OverlayPlacements` in `beta-shell.json`); it snaps within 16 DIP of an edge; it follows the app theme.
 - 内容：标题栏（状态圆点、Mod 名称、状态图标、⋯ 菜单、关闭）、Mod 和目标窗口、发送开关、状态槽位、键帽、“保存预设”下拉按钮。需要用户处理的失败由 `ShortcutPageViewModel.ReportError` 标记，显示成红色 `InfoBar`。
   Content: title bar (status dot, Mod name, status icon, ⋯ menu, close), Mod and target window, send switch, state slots, key caps, the Save preset drop-down. Failures the user must act on are marked by `ShortcutPageViewModel.ReportError` and shown as a red InfoBar.
+- 角色识别（4.9.0）：浮窗的“自动识别角色”开关、状态行和“记住当前角色”由 `ShortcutPanelService.CharacterFollow.cs` 驱动。每 0.7 秒截取框选区域（`DesktopDuplicationCapture.cs` 用 DXGI Desktop Duplication，不行时退回 `CharacterScreenCapture.cs`），先和参考图比较（Core 的 `CharacterImageMatcher`，每个角色最多 6 张），没有把握时用 `CharacterTextReader.cs`（Windows.Media.Ocr）读文字，再由 Core 的 `CharacterNameReader` 和角色名、别名比较；连续 3 次一致才切换。
+  Character recognition (4.9.0): the overlay's Recognise character switch, status line and Remember character are driven by `ShortcutPanelService.CharacterFollow.cs`. Every 0.7 seconds the region is captured (`DesktopDuplicationCapture.cs` with DXGI Desktop Duplication, falling back to `CharacterScreenCapture.cs`), compared with reference pictures (Core `CharacterImageMatcher`, up to 6 per character) and, without a confident match, read with `CharacterTextReader.cs` (Windows.Media.Ocr) and matched to names and aliases by Core `CharacterNameReader`; three equal results in a row switch.
+- 导览（4.9.0）：`Overlay/ShortcutOverlayController.Guide.cs` 在第一次打开时逐个指出各部分并标注核心或常用（`FeatureCatalog.Ranks`），看过后在 `beta-shell.json` 记下 `OverlayGuideSeen`。
+  Tour (4.9.0): `Overlay/ShortcutOverlayController.Guide.cs` points out each part on the first open and marks it core or common (`FeatureCatalog.Ranks`); `OverlayGuideSeen` in `beta-shell.json` records that it was shown.
 
 ### 5.5 其他界面类 / Other UI classes
 

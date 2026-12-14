@@ -104,7 +104,11 @@ internal sealed class ShortcutOverlayWindow : Window
         SetWindowLongPtr(handle, -20, (GetWindowLongPtr(handle, -20) & ~(nint)0x80) | (nint)0x08040000);
         callback = OnMessage;
         if (!SetWindowSubclass(handle, callback, 79, 0)) throw new InvalidOperationException("Overlay window setup failed.");
-        Closed += (_, _) => RemoveWindowSubclass(handle, callback, 79);
+        Closed += (_, _) =>
+        {
+            closed = true;
+            RemoveWindowSubclass(handle, callback, 79);
+        };
         // Where it was on a display that is still connected, else the top right of the primary display.
         IReadOnlyList<ConnectedDisplay> displays = Displays();
         OverlayDisplay primary = displays.FirstOrDefault(display => display.IsPrimary)?.Display ?? Fallback();
@@ -151,6 +155,8 @@ internal sealed class ShortcutOverlayWindow : Window
     // Showing and hiding fade the whole panel (background included) with a slight scale, on the compositor; a newer
     // show or hide ends the one under way, so pressing the hotkey twice quickly leaves the panel as last asked.
     private int visibilityVersion;
+    // Closed (a language rebuild replaces the panel) while a hide was fading: the window is gone, nothing to hide.
+    private bool closed;
     private const int ShowMilliseconds = 120, HideMilliseconds = 140;
     private const float HiddenScale = .96f;
 
@@ -184,8 +190,9 @@ internal sealed class ShortcutOverlayWindow : Window
             visual.CenterPoint = new System.Numerics.Vector3((float)rootGrid.ActualWidth / 2, (float)rootGrid.ActualHeight / 2, 0);
             AnimateVisibility(visual, 0, HiddenScale, HideMilliseconds);
             await Task.Delay(HideMilliseconds);
-            if (version != visibilityVersion) return false;
+            if (version != visibilityVersion || closed) return false;
         }
+        if (closed) return false;
         AppWindow.Hide();
         visual.StopAnimation("Opacity");
         visual.StopAnimation("Scale");
