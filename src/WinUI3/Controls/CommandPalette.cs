@@ -190,7 +190,6 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         Compositor compositor = visual.Compositor;
         CompositionEasingFunction ease = Accelerate(compositor);
         TimeSpan time = _tilesShown ? CloseTime : ListCloseTime;
-        CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         if (_tilesShown)
         {
             float width = (float)Math.Max(_root.ActualWidth, 1), height = (float)Math.Max(_root.ActualHeight, 1);
@@ -208,8 +207,17 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         fade.InsertKeyFrame(1, 0, ease);
         fade.Duration = time;
         visual.StartAnimation("Opacity", fade);
-        batch.End();
-        batch.Completed += (_, _) => _root.DispatcherQueue.TryEnqueue(() => FinishClosing(version));
+        // Finished by a timer rather than the animation's completion, so the palette is collapsed even if the
+        // compositor never reports it (a window that is minimised or not drawn).
+        Microsoft.UI.Dispatching.DispatcherQueueTimer timer = _root.DispatcherQueue.CreateTimer();
+        timer.Interval = time + TimeSpan.FromMilliseconds(20);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            FinishClosing(version);
+        };
+        timer.Start();
     }
 
     private void FinishClosing(int version)
