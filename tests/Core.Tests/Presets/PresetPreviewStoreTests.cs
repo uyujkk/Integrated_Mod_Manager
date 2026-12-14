@@ -167,11 +167,45 @@ public sealed class PresetPreviewStoreTests : IDisposable
 
     private static void MakeJunction(string junction, string target) => DirectoryLinkDeployment.CreateJunction(junction, target);
 
+    // A JPEG's start: SOI, an APP0 segment, then a start-of-frame segment (SOF0 or progressive SOF2) with the size.
+    private static byte[] JpegHeader(int width, int height, byte frameMarker = 0xC0) =>
+    [
+        0xFF, 0xD8,
+        0xFF, 0xE0, 0x00, 0x06, (byte)'J', (byte)'F', (byte)'I', (byte)'F',
+        0xFF, frameMarker, 0x00, 0x11, 0x08, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 0x03
+    ];
+
+    [Fact]
+    public void JpegSize_ReadsTheFrameHeaderAndRejectsOtherBytes()
+    {
+        Assert.Equal((1086, 1479), PresetPreviewStore.JpegSize(JpegHeader(1086, 1479)));
+        Assert.Equal((1280, 720), PresetPreviewStore.JpegSize(JpegHeader(1280, 720, frameMarker: 0xC2)));
+        // A Huffman table (C4) is not a frame header; the frame after it is.
+        byte[] withTable = [0xFF, 0xD8, 0xFF, 0xC4, 0x00, 0x04, 0x00, 0x00, .. JpegHeader(640, 480)[2..]];
+        Assert.Equal((640, 480), PresetPreviewStore.JpegSize(withTable));
+        Assert.Null(PresetPreviewStore.JpegSize([0x89, 0x50, 0x4E, 0x47]));
+        Assert.Null(PresetPreviewStore.JpegSize(JpegHeader(1086, 1479)[..12]));
+        Assert.Null(PresetPreviewStore.JpegSize([]));
+    }
+
     [Theory]
-    [InlineData(1920, 1080, 640, 360)]
-    [InlineData(1080, 1920, 360, 640)]
+    [InlineData(1280, 720, 150, 200, true)]   // wide picture in a tall card: the width limits it
+    [InlineData(939, 1280, 150, 200, false)]  // tall picture in a tall card, a little taller than the card
+    [InlineData(1280, 720, 240, 135, false)]  // same shape as the box: the height decides
+    [InlineData(500, 500, 320, 320, false)]
+    public void FitsByWidth_PicksTheEdgeThatLimitsTheShownPicture(int width, int height, double boxWidth, double boxHeight, bool expected)
+        => Assert.Equal(expected, PresetPreviewStore.FitsByWidth((width, height), boxWidth, boxHeight));
+
+    [Fact]
+    public void FitsByWidth_UsesTheHeightWhenTheSizeIsUnknown()
+        => Assert.False(PresetPreviewStore.FitsByWidth(null, 150, 200));
+
+    [Theory]
+    [InlineData(3840, 2160, 1280, 720)]
+    [InlineData(1086, 1479, 939, 1280)]
+    [InlineData(1280, 720, 1280, 720)]
     [InlineData(320, 200, 320, 200)]
-    [InlineData(6000, 1, 640, 1)]
+    [InlineData(6000, 1, 1280, 1)]
     public void ThumbnailSize_LimitsTheLongEdgeAndNeverEnlarges(int width, int height, int expectedWidth, int expectedHeight)
         => Assert.Equal((expectedWidth, expectedHeight), PresetPreviewStore.ThumbnailSize(width, height));
 
@@ -232,4 +266,21 @@ public sealed class PresetPreviewStoreTests : IDisposable
         Assert.True(PresetPreviewStore.IsNearlyBlack(dim));
         Assert.False(PresetPreviewStore.IsNearlyBlack(frame));
     }
+
+    [Theory]
+    [InlineData(100, 50, 20, 10, 80, 40)]      // inside: relative to the output's corner
+    [InlineData(-2000, 0, 2000, 1000, 0, 0)]   // exactly the left output
+    public void AnAreaInsideAnOutputIsGivenRelativeToIt(int x, int y, int width, int height, int relativeX, int relativeY)
+    {
+        var output = x < 0 ? new PixelRect(-2000, 0, 2000, 1000) : new PixelRect(20, 10, 1000, 800);
+        Assert.Equal(new PixelRect(relativeX, relativeY, width, height), new PixelRect(x, y, width, height).Within(output));
+    }
+
+    [Theory]
+    [InlineData(1000, 50, 40, 10)]   // runs past the right edge
+    [InlineData(10, 50, 40, 10)]     // starts left of it
+    [InlineData(100, 805, 10, 10)]   // below it
+    [InlineData(100, 50, 0, 10)]     // empty
+    public void AnAreaNotWhollyInsideAnOutputIsRefused(int x, int y, int width, int height)
+        => Assert.Null(new PixelRect(x, y, width, height).Within(new PixelRect(20, 10, 1000, 800)));
 }

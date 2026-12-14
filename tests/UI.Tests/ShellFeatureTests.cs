@@ -41,8 +41,9 @@ public sealed class ShellFeatureTests
 
         app.WaitForSaved(saved => (string?)saved["CurrentPrimarySection"] == "settings", "The Settings page should be open and saved");
         app.Find("LanguageComboBox", TimeSpan.FromSeconds(10));
-        Assert.True(app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("CommandPalette.Placeholder"))) is null or { IsOffscreen: true },
-            "The palette should close");
+        // It closes with a short animation; the page is already usable meanwhile.
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("CommandPalette.Placeholder"))) is null or { IsOffscreen: true },
+            "The palette should close", seconds: 3);
         app.AssertNoErrors();
     }
 

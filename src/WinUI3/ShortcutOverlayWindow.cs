@@ -36,6 +36,10 @@ internal sealed class ShortcutOverlayWindow : Window
     // The tallest the user made the panel (DIP); its content decides the height up to this.
     private double maxHeight = OverlayLayoutPolicy.DefaultMaxHeight;
     private bool sizing, resized;
+    // While the slots show pictures the panel may be wider than the user made it: its own width (pixels), and how far
+    // its own left edge is from the widened one, so moving it remembers its own place and size.
+    private int? ownWidth;
+    private int ownOffset;
     private readonly Brush textBrush, elementBrush;
     private FrameworkElement? activeLayer;
     private RectInt32 boundsBeforeLayer;
@@ -144,7 +148,92 @@ internal sealed class ShortcutOverlayWindow : Window
     private OverlayDisplay CurrentDisplay(WindowRect bounds)
         => OverlayLayoutPolicy.DisplayOf(Displays().Select(display => display.Display).ToArray(), bounds) ?? Fallback();
 
-    public void ShowPanel() => AppWindow.Show(false);
+    // Showing and hiding fade the whole panel (background included) with a slight scale, on the compositor; a newer
+    // show or hide ends the one under way, so pressing the hotkey twice quickly leaves the panel as last asked.
+    private int visibilityVersion;
+    private const int ShowMilliseconds = 120, HideMilliseconds = 140;
+    private const float HiddenScale = .96f;
+
+    public void ShowPanel(bool animate = false)
+    {
+        visibilityVersion++;
+        Visual visual = ElementCompositionPreview.GetElementVisual(rootGrid);
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Scale");
+        if (!animate || rootGrid.ActualWidth <= 0)
+        {
+            visual.Opacity = 1;
+            visual.Scale = System.Numerics.Vector3.One;
+            AppWindow.Show(false);
+            return;
+        }
+        visual.CenterPoint = new System.Numerics.Vector3((float)rootGrid.ActualWidth / 2, (float)rootGrid.ActualHeight / 2, 0);
+        visual.Opacity = 0;
+        visual.Scale = new System.Numerics.Vector3(HiddenScale, HiddenScale, 1);
+        AppWindow.Show(false);
+        AnimateVisibility(visual, 1, 1, ShowMilliseconds);
+    }
+
+    /// <summary>Fades the panel out, then hides it; false when a newer show came first.</summary>
+    public async Task<bool> HidePanelAsync(bool animate)
+    {
+        int version = ++visibilityVersion;
+        Visual visual = ElementCompositionPreview.GetElementVisual(rootGrid);
+        if (animate && AppWindow.IsVisible && rootGrid.ActualWidth > 0)
+        {
+            visual.CenterPoint = new System.Numerics.Vector3((float)rootGrid.ActualWidth / 2, (float)rootGrid.ActualHeight / 2, 0);
+            AnimateVisibility(visual, 0, HiddenScale, HideMilliseconds);
+            await Task.Delay(HideMilliseconds);
+            if (version != visibilityVersion) return false;
+        }
+        AppWindow.Hide();
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Scale");
+        visual.Opacity = 1;
+        visual.Scale = System.Numerics.Vector3.One;
+        return true;
+    }
+
+    private static void AnimateVisibility(Visual visual, float opacity, float scale, int milliseconds)
+    {
+        Compositor compositor = visual.Compositor;
+        CubicBezierEasingFunction ease = compositor.CreateCubicBezierEasingFunction(new System.Numerics.Vector2(.1f, .9f), new System.Numerics.Vector2(.2f, 1f));
+        ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, opacity, ease);
+        fade.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        Vector3KeyFrameAnimation size = compositor.CreateVector3KeyFrameAnimation();
+        size.InsertKeyFrame(1, new System.Numerics.Vector3(scale, scale, 1), ease);
+        size.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        visual.StartAnimation("Opacity", fade);
+        visual.StartAnimation("Scale", size);
+    }
+
+    /// <summary>The overlay's tour draws over the whole panel, title bar included.</summary>
+    public void AddGuideLayer(FrameworkElement layer)
+    {
+        Grid.SetRowSpan(layer, 2);
+        rootGrid.Children.Add(layer);
+    }
+
+    public void RemoveGuideLayer(FrameworkElement layer) => rootGrid.Children.Remove(layer);
+
+    /// <summary>The panel was laid out again (moved parts, a new size): the tour follows its parts.</summary>
+    public event EventHandler<object>? RootLayoutUpdated
+    {
+        add => rootGrid.LayoutUpdated += value;
+        remove => rootGrid.LayoutUpdated -= value;
+    }
+
+    // The tour's card needs this much room below the title bar (DIP) in a panel that is shorter; null when it is done.
+    private double minimumContentHeight;
+
+    public void SetMinimumContentHeight(double? dip)
+    {
+        double value = dip ?? 0;
+        if (Math.Abs(value - minimumContentHeight) < 1) return;
+        minimumContentHeight = value;
+        if (contentHeight > 0) FitContentHeight(contentHeight);
+    }
 
     // The title bar drags the window; its buttons stay buttons. Rects are in client pixels.
     private RectInt32[] lastCaption = [], lastPassthrough = [];
@@ -176,6 +265,7 @@ internal sealed class ShortcutOverlayWindow : Window
     {
         if (activeLayer is not null || double.IsNaN(contentDip) || contentDip <= 0) return;
         contentHeight = contentDip;
+        contentDip = Math.Max(contentDip, minimumContentHeight);
         double scale = GetDpiForWindow(handle) / 96.0;
         RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         if (sizing) return;
@@ -187,6 +277,30 @@ internal sealed class ShortcutOverlayWindow : Window
         if (Math.Abs(AppWindow.Size.Height - wanted) <= 1) return;
         AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, wanted));
     }
+
+    /// <summary>
+    /// At least this wide (DIP) while the slots show pictures, growing toward the middle of the screen; null gives the
+    /// panel its own width back. The extra width is never saved as the panel's size: moving the panel remembers its own
+    /// width, and resizing it by hand makes the new size its own.
+    /// </summary>
+    public void SetPictureWidth(double? minimumDip)
+    {
+        if (activeLayer is not null || sizing) return;
+        WindowRect bounds = CurrentBounds();
+        WindowRect own = ownWidth is { } width ? bounds with { X = bounds.X + ownOffset, Width = width } : bounds;
+        WindowRect wanted = own;
+        if (minimumDip is { } dip)
+        {
+            double scale = GetDpiForWindow(handle) / 96.0;
+            RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            wanted = OverlayLayoutPolicy.Widen(own, (int)Math.Round(dip * scale), new WindowRect(area.X, area.Y, area.Width, area.Height));
+        }
+        (ownWidth, ownOffset) = wanted == own ? ((int?)null, 0) : (own.Width, own.X - wanted.X);
+        if (wanted != bounds) AppWindow.MoveAndResize(new RectInt32(wanted.X, wanted.Y, wanted.Width, wanted.Height));
+    }
+
+    /// <summary>The panel's width before <see cref="SetPictureWidth"/> widened it, in pixels; null when it is not widened.</summary>
+    public int? OwnWidth => ownWidth;
 
     /// <summary>The content height last fitted, in DIP (for tests and the layout after a layer).</summary>
     public double ContentHeight => contentHeight;
@@ -424,6 +538,12 @@ internal sealed class ShortcutOverlayWindow : Window
                 if (activeLayer is not null) break;
                 WindowRect bounds = CurrentBounds();
                 OverlayDisplay display = CurrentDisplay(bounds);
+                // Widened for pictures: a move keeps the panel's own size; a resize by hand makes the new width its own.
+                if (ownWidth is { } own)
+                {
+                    if (resized) (ownWidth, ownOffset) = ((int?)null, 0);
+                    else bounds = bounds with { X = bounds.X + ownOffset, Width = own };
+                }
                 if (resized) maxHeight = Math.Max(OverlayLayoutPolicy.MinimumHeight, bounds.Height / display.Scale);
                 PlacementChanged?.Invoke(bounds, display, maxHeight);
                 if (resized && contentHeight > 0) FitContentHeight(contentHeight);

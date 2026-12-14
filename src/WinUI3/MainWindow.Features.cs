@@ -34,6 +34,13 @@ public sealed partial class MainWindow
             FeatureEntry? feature = FeatureCatalog.Build(T).FirstOrDefault(entry => entry.Id == id);
             if (feature is null) return;
             if (feature.Prepare == "getstarted") ShowGettingStarted();
+            // The overlay's tour runs in the overlay: open it and start the tour once it is laid out.
+            if (feature.Prepare == "overlay:guide")
+            {
+                _services.Overlay.Open();
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, _services.Overlay.StartGuide);
+                return;
+            }
             if (feature.Section is PrimarySection section && _shell.CurrentSection != section) NavigateToPrimarySection(section);
             switch (feature.Prepare)
             {

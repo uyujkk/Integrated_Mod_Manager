@@ -101,6 +101,20 @@ public static class OverlayLayoutPolicy
         return displays.OrderBy(display => Distance(cx, cy, display.WorkArea)).FirstOrDefault();
     }
 
+    /// <summary>
+    /// The panel at least <paramref name="minimumWidth"/> pixels wide (no wider than the work area), growing toward the
+    /// middle of the work area: a panel on its right half keeps its right edge. Moved in if it would leave the work area.
+    /// The window is returned unchanged when it is already that wide.
+    /// </summary>
+    public static WindowRect Widen(WindowRect window, int minimumWidth, WindowRect area)
+    {
+        int width = Math.Min(Math.Max(window.Width, minimumWidth), area.Width);
+        if (width <= window.Width) return window;
+        bool keepRight = window.X + window.Width / 2.0 > area.X + area.Width / 2.0;
+        int x = keepRight ? window.X + window.Width - width : window.X;
+        return window with { X = Math.Clamp(x, area.X, area.X + area.Width - width), Width = width };
+    }
+
     /// <summary>The panel's height for its content: at least the minimum, at most what the user allowed and the work area.</summary>
     public static int FitHeight(double contentDip, double maxHeightDip, double scale, int workAreaHeight, int frame)
     {

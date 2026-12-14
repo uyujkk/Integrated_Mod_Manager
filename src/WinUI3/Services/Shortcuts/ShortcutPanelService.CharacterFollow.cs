@@ -17,11 +17,20 @@ internal sealed partial class ShortcutPanelService
     private bool _characterCaptureBusy;
     private bool _characterAutoSelecting;
     private readonly Dictionary<string, string> _characterPreferredMods = new(StringComparer.OrdinalIgnoreCase);
+    // Recognition by name: the text in the region, read by Windows, against each character's folder and catalog names.
+    private readonly CharacterTextReader _characterText = new();
+    private readonly CharacterConfirmation _nameConfirmation = new();
+    private Dictionary<string, IReadOnlyList<string>>? _characterNames;
+    // What the names were built from (the Mod list, the repository's avatar bindings, the catalog loads so far):
+    // when it changes, the names are built again, so a catalog that arrives later or a new binding counts at once.
+    private string? _characterNamesSource;
+    private int _characterCatalogLoads;
 
     // Character follow runs once the Shortcuts page or the overlay was used; the page shows its switch and state.
     private void StartCharacterFollow()
     {
         if (_characterFollowTimer is not null) return;
+        _services.CharacterCatalog.Loaded += (_, _) => Interlocked.Increment(ref _characterCatalogLoads);
         _shortcuts.CharacterFollowStatus = T("CharacterFollow.NotConfiguredReferencesRemainLocal");
         UpdateCharacterFollowSummary();
         _characterFollowTimer = new System.Threading.Timer(_ =>
@@ -32,12 +41,15 @@ internal sealed partial class ShortcutPanelService
     private void OnCharacterFollowToggled()
     {
         _characterMatcher.Reset();
-        if (_shortcuts.CharacterFollowEnabled && (_characterProfile.Region?.IsValid != true || _characterProfile.Templates.Count == 0))
+        _nameConfirmation.Reset();
+        if (_shortcuts.CharacterFollowEnabled && !CharacterFollowReady)
         {
             _shortcuts.CharacterFollowEnabled = false;
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.SelectARegionAndSaveReferences");
             return;
         }
+        // Off, the display duplication is given back (the system allows only four at a time).
+        if (!_shortcuts.CharacterFollowEnabled) DesktopDuplicationCapture.Shared.Release();
         _shortcuts.CharacterFollowStatus = _shortcuts.CharacterFollowEnabled
             ? T("CharacterFollow.WaitingForForegroundGameSwitchesAfter")
             : T("CharacterFollow.AutomaticFollowingPaused");
@@ -49,22 +61,29 @@ internal sealed partial class ShortcutPanelService
     {
         _shortcuts.CharacterFollowSummary = _shortcuts.CharacterFollowEnabled
             ? T("CharacterFollow.SummaryFollowing")
-            : _characterProfile.Region?.IsValid == true && _characterProfile.Templates.Count > 0
-                ? T("CharacterFollow.SummaryReady", _characterProfile.Templates.Count)
-                : T("CharacterFollow.SummaryNotSetUp");
+            : !CharacterFollowReady ? T("CharacterFollow.SummaryNotSetUp")
+            : _characterProfile.References.Count > 0 ? T("CharacterFollow.SummaryReady", _characterProfile.References.Count)
+            : T("CharacterFollow.SummaryReadyByName");
     }
 
-    private string? SelectedShortcutRole()
-    {
-        if (_shortcuts.SelectedMod is not ShortcutModOption mod) return null;
-        return mod.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-    }
+    /// <summary>
+    /// A region, and a way to tell characters apart in it: saved references, or names Windows can read.
+    /// </summary>
+    internal bool CharacterFollowReady => _characterProfile.Region?.IsValid == true
+        && (_characterProfile.References.Count > 0 || CharacterTextReader.IsAvailable);
+
+    private string? SelectedShortcutRole() => _shortcuts.SelectedMod is ShortcutModOption mod ? RoleOf(mod) : null;
+
+    // The character a Mod belongs to: the first folder of its label.
+    private static string RoleOf(ShortcutModOption mod) => mod.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
 
     private void LoadCharacterFollowProfile(string repository)
     {
         if (_characterFollowTimer is null) return;
         _shortcuts.CharacterFollowEnabled = false;
         _characterMatcher.Reset();
+        _nameConfirmation.Reset();
+        _characterNames = null;
         _characterProfile = new();
         _characterPreferredMods.Clear();
         _characterProfilePath = CharacterFollowProfilePath(repository);
@@ -72,10 +91,9 @@ internal sealed partial class ShortcutPanelService
         {
             if (File.Exists(_characterProfilePath) && new FileInfo(_characterProfilePath).Length < 2 * 1024 * 1024)
                 _characterProfile = JsonSerializer.Deserialize<CharacterFollowProfile>(File.ReadAllText(_characterProfilePath)) ?? new();
-            _characterProfile.Templates ??= new();
-            _characterProfile.PreferredMods ??= new();
+            _characterProfile.Normalize();
             foreach (var pair in _characterProfile.PreferredMods) _characterPreferredMods[pair.Key] = pair.Value;
-            _shortcuts.CharacterFollowStatus = T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.Templates.Count);
+            _shortcuts.CharacterFollowStatus = T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.References.Count);
         }
         catch (Exception ex) { _shortcuts.CharacterFollowStatus = ex.Message; _characterProfile = new(); }
         UpdateCharacterFollowSummary();
@@ -92,14 +110,20 @@ internal sealed partial class ShortcutPanelService
         UpdateCharacterFollowSummary();
     }
 
-    private async Task<CharacterFrame> CaptureCharacterReferenceAsync()
+    private async Task<CharacterFrame> CaptureCharacterReferenceAsync(CharacterScreenRegion? region = null)
     {
         if (_shortcuts.SelectedTarget is not ShortcutTarget target) throw new InvalidOperationException(T("CharacterFollow.SelectAGameWindow"));
         _overlay.Window?.AppWindow.Hide();
         if (!ShortcutInputService.FocusTarget(target)) throw new InvalidOperationException(T("CharacterFollow.CouldNotFocusTheGameWindow"));
         await Task.Delay(300);
-        return await Task.Run(() => CharacterScreenCapture.Capture(target, _services.Language.Current));
+        return await Task.Run(() => region is null
+            ? CharacterScreenCapture.Capture(target, _services.Language.Current)
+            : CharacterScreenCapture.CaptureRegion(target, region, _services.Language.Current));
     }
+
+    // The references the matcher compares with: every character's, read-only.
+    private IReadOnlyDictionary<string, IReadOnlyList<byte[]>> CharacterReferences()
+        => _characterProfile.References.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<byte[]>)pair.Value, StringComparer.OrdinalIgnoreCase);
 
     private async Task SelectCharacterRegionAsync()
     {
@@ -114,7 +138,9 @@ internal sealed partial class ShortcutPanelService
             if (await CharacterRegionDialog.ChooseAsync(_services, frame.Bgra, frame.Width, frame.Height) is { } chosen)
             {
                 _characterProfile.Region = chosen;
-                _characterProfile.Templates.Clear(); // Different geometry invalidates all old references.
+                // Different geometry invalidates all old references.
+                _characterProfile.Templates.Clear();
+                _characterProfile.References.Clear();
                 SaveCharacterFollowProfile();
                 _shortcuts.CharacterFollowStatus = T("CharacterFollow.RegionSavedSaveReferencesForEach");
             }
@@ -123,28 +149,104 @@ internal sealed partial class ShortcutPanelService
         finally { _characterCaptureBusy = false; if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel(); }
     }
 
-    private async Task SaveCharacterReferenceAsync()
+    // Adds what the game shows now as one more reference of the selected Mod's character (the newest six are kept).
+    // From the overlay the main window stays behind and following starts, since teaching it there means using it.
+    private async Task SaveCharacterReferenceAsync(bool fromOverlay = false)
     {
         if (_characterCaptureBusy) return;
         _characterCaptureBusy = true;
         _shortcuts.CharacterFollowEnabled = false;
+        bool saved = false;
         try
         {
             string role = SelectedShortcutRole() ?? throw new InvalidOperationException(T("CharacterFollow.SelectAModForThisCharacter"));
             CharacterScreenRegion region = _characterProfile.Region ?? throw new InvalidOperationException(T("CharacterFollow.SelectAHUDRegionFirst"));
-            CharacterFrame frame = await CaptureCharacterReferenceAsync();
+            CharacterFrame frame = await CaptureCharacterReferenceAsync(region);
             if (_services.IsClosing) return;
-            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, region);
+            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
             if (!CharacterImageMatcher.HasDetail(feature)) throw new InvalidOperationException(T("CharacterFollow.TheRegionIsTooUniformOr"));
+            _characterProfile.References[role] = CharacterImageMatcher.AddReference(_characterProfile.References.GetValueOrDefault(role), feature);
+            // Still written for older versions, which read one reference per character.
             _characterProfile.Templates[role] = feature;
             if (_shortcuts.SelectedMod is ShortcutModOption selected) _characterPreferredMods[role] = selected.Path;
             SaveCharacterFollowProfile();
-            _activate();
-            _shortcuts.CharacterFollowStatus = T("CharacterFollow.SavedReferenceForTotal", role, _characterProfile.Templates.Count);
+            saved = true;
+            if (!fromOverlay) _activate();
+            _shortcuts.CharacterFollowStatus = T("CharacterFollow.SavedReferenceForCount", role, _characterProfile.References[role].Count, _characterProfile.References.Count);
         }
         catch (Exception ex) { if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
-        finally { _characterCaptureBusy = false; if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel(); }
+        finally
+        {
+            _characterCaptureBusy = false;
+            if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel();
+            _characterMatcher.Reset();
+            if (saved && fromOverlay && !_services.IsClosing) _shortcuts.CharacterFollowEnabled = true;
+        }
     }
+
+    // The character whose name the region shows, once read the same three times; and what to show meanwhile
+    // (null keeps the picture matcher's status).
+    private async Task<(string? Role, string? Status)> ReadCharacterNameAsync(CharacterFrame frame)
+    {
+        IReadOnlyDictionary<string, IReadOnlyList<string>> names = await CharacterNamesAsync();
+        if (names.Count == 0) return (null, null);
+        IEnumerable<string> all = names.Values.SelectMany(list => list);
+        bool chinese = all.Any(name => name.Any(character => character >= '\u2E80'));
+        string text = await _characterText.ReadAsync(frame, chinese, latin: all.Any(name => name.All(character => character < 128)));
+        CharacterNameMatch? match = CharacterNameReader.Find(text, names);
+        // Chinese names, but Windows cannot read Chinese here: say what to install rather than what was misread.
+        bool chineseMissing = chinese && !_characterText.CanReadChinese;
+        string? role = _nameConfirmation.Observe(match?.Role);
+        string shown = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (shown.Length > 24) shown = shown[..24] + "…";
+        string? status = role is not null ? T("CharacterFollow.CurrentCharacterByName", role, match!.Name)
+            : match is not null ? T("CharacterFollow.ReadingName", match.Name)
+            : chineseMissing ? T("CharacterFollow.InstallChineseTextRecognition")
+            : shown.Length > 0 ? T("CharacterFollow.ReadTextWithoutName", shown)
+            : _characterProfile.References.Count == 0 ? T("CharacterFollow.NoTextInRegion")
+            : null;
+        return (role, status);
+    }
+
+    // Each character's names: its folder's, and the catalog's (names in both languages and aliases) for the character
+    // the folder is, as the workspace avatars match it. Read again when the repository's Mods are.
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CharacterNamesAsync()
+    {
+        WorkspaceRepository? selected = _services.Repositories.Selected;
+        object? options = _shortcuts.ModOptions;
+        string source = string.Join("|", System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(options ?? string.Empty), selected?.Id,
+            Volatile.Read(ref _characterCatalogLoads),
+            string.Join(",", (selected?.CharacterAvatarBindings ?? []).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(pair => pair.Key + "=" + pair.Value)));
+        if (_characterNames is not null && source == _characterNamesSource) return _characterNames;
+        _characterNamesSource = source;
+        string[] roles = (options as ShortcutModOption[] ?? []).Select(RoleOf)
+            .Where(role => role.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        IReadOnlyList<OnlineCharacterOption> catalog = [];
+        var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (selected is { } repository)
+        {
+            try { catalog = (await _services.Workspace.GetCharacterAvatarCatalogAsync(repository)).Characters; }
+            catch (Exception ex) { _log("Character names for recognition", ex); }
+            bindings = new(repository.CharacterAvatarBindings ?? [], StringComparer.OrdinalIgnoreCase);
+        }
+        var names = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string role in roles)
+        {
+            OnlineCharacterOption? character = bindings.TryGetValue(role, out string? key)
+                ? catalog.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase))
+                : null;
+            names[role] = CharacterNameReader.NamesOf(role, character ?? CharacterFolderAvatars.Match(role, catalog));
+        }
+        return _characterNames = names;
+    }
+
+    // The whole of a frame that is already just the region.
+    private static readonly CharacterScreenRegion WholeArea = new(0, 0, 1, 1);
+
+    // The overlay's "remember this character": without a region yet, choosing one comes first (in the main window).
+    private Task RememberCharacterFromOverlayAsync()
+        => _characterProfile.Region?.IsValid == true ? SaveCharacterReferenceAsync(fromOverlay: true) : SelectCharacterRegionAsync();
 
     private async Task ObserveCharacterAsync()
     {
@@ -164,19 +266,30 @@ internal sealed partial class ShortcutPanelService
             if (_shortcuts.OverlayVisible && _overlay.Window is not null
                 && CharacterScreenCapture.OverlapsRegion(WinRT.Interop.WindowNative.GetWindowHandle(_overlay.Window), target, region))
             { _characterMatcher.Reset(); _shortcuts.CharacterFollowStatus = T("CharacterFollow.MoveTheOverlayAwayFromThe"); return; }
-            CharacterFrame frame = await Task.Run(() => CharacterScreenCapture.Capture(target, _services.Language.Current));
+            // Only the region is read, not the whole game: far less to copy every 0.7 seconds.
+            CharacterFrame frame = await Task.Run(() => CharacterScreenCapture.CaptureRegion(target, region, _services.Language.Current));
             if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled) return;
             if (_shortcuts.SelectedTarget is not ShortcutTarget current
                 || current.Handle != target.Handle || current.StartTicks != target.StartTicks)
             { _characterMatcher.Reset(); return; }
-            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, region);
-            string? role = _characterMatcher.Observe(feature, _characterProfile.Templates, out double confidence);
-            _shortcuts.CharacterFollowStatus = role is null
-                ? T("CharacterFollow.WaitingForStableRecognition", confidence)
-                : T("CharacterFollow.CurrentCharacter", role, confidence);
+            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
+            string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
+            string status = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
+                : _characterMatcher.SeesOnlyBlankFrames ? T("CharacterFollow.RegionIsBlank")
+                : T("CharacterFollow.WaitingForStableRecognition", confidence);
+            // No picture the matcher is sure of: the name in the region, read as text.
+            if (role is null && confidence < CharacterImageMatcher.DefaultThreshold && !_characterMatcher.SeesOnlyBlankFrames
+                && CharacterTextReader.IsAvailable)
+            {
+                (role, string? byName) = await ReadCharacterNameAsync(frame);
+                if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled || !ReferenceEquals(_shortcuts.SelectedTarget, current)) return;
+                if (byName is not null) status = byName;
+            }
+            else _nameConfirmation.Reset();
+            _shortcuts.CharacterFollowStatus = status;
             if (role is null || role.Equals(SelectedShortcutRole(), StringComparison.OrdinalIgnoreCase)) return;
             var candidates = _shortcuts.ModOptions as ShortcutModOption[] ?? [];
-            var matching = candidates.Where(p => p.Label.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0].Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var matching = candidates.Where(p => RoleOf(p).Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();
             // Only an enabled Mod can react in game; prefer those when the role has any.
             var enabled = matching.Where(IsShortcutModDeployed).ToArray();
             if (enabled.Length > 0) matching = enabled;
@@ -201,6 +314,7 @@ internal sealed partial class ShortcutPanelService
         if (string.Equals(_characterProfilePath, file, StringComparison.OrdinalIgnoreCase))
         {
             log.Rekey(_characterProfile.Templates, plan.MapName);
+            log.Rekey(_characterProfile.References, plan.MapName);
             log.Rekey(_characterPreferredMods, plan.MapName);
             foreach (string role in _characterPreferredMods.Keys.ToArray())
                 log.Rewrite(() => _characterPreferredMods[role], value => _characterPreferredMods[role] = value, plan.MapFullPath);
@@ -210,9 +324,9 @@ internal sealed partial class ShortcutPanelService
         string before = File.ReadAllText(file);
         CharacterFollowProfile profile = JsonSerializer.Deserialize<CharacterFollowProfile>(before) ?? new();
         var scratch = new ReferenceUndoLog();
-        profile.Templates = new(profile.Templates ?? [], StringComparer.OrdinalIgnoreCase);
-        profile.PreferredMods = new(profile.PreferredMods ?? [], StringComparer.OrdinalIgnoreCase);
+        profile.Normalize();
         scratch.Rekey(profile.Templates, plan.MapName);
+        scratch.Rekey(profile.References, plan.MapName);
         scratch.Rekey(profile.PreferredMods, plan.MapName);
         foreach (string role in profile.PreferredMods.Keys.ToArray())
             scratch.Rewrite(() => profile.PreferredMods[role], value => profile.PreferredMods[role] = value, plan.MapFullPath);
@@ -230,6 +344,25 @@ internal sealed partial class ShortcutPanelService
 internal sealed class CharacterFollowProfile
 {
     public CharacterScreenRegion? Region { get; set; }
+    // One reference per character: what versions before several references read and still write.
     public Dictionary<string, byte[]> Templates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    // Every character's references, newest last (CharacterImageMatcher.MaxReferencesPerCharacter at most).
+    public Dictionary<string, List<byte[]>> References { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> PreferredMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// After reading a file: names compared without case, and a character an older version saved only in
+    /// <see cref="Templates"/> gets that reference as its first.
+    /// </summary>
+    public void Normalize()
+    {
+        Templates = new(Templates ?? [], StringComparer.OrdinalIgnoreCase);
+        PreferredMods = new(PreferredMods ?? [], StringComparer.OrdinalIgnoreCase);
+        References = new((References ?? []).Where(pair => pair.Value is { Count: > 0 })
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Where(reference => reference?.Length == CharacterImageMatcher.FeatureBytes).ToList()),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var (role, reference) in Templates)
+            if (!References.ContainsKey(role) && reference?.Length == CharacterImageMatcher.FeatureBytes) References[role] = [reference];
+        foreach (string role in References.Where(pair => pair.Value.Count == 0).Select(pair => pair.Key).ToArray()) References.Remove(role);
+    }
 }

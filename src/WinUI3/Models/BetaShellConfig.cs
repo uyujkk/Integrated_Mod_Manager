@@ -106,6 +106,9 @@ public sealed class BetaShellConfig
     /// </summary>
     public List<string>? GuidedFeatures { get; set; }
 
+    /// <summary>The overlay's tour of its parts was shown once; its ⋯ menu shows it again.</summary>
+    public bool OverlayGuideSeen { get; set; }
+
     /// <summary>The search was opened at least once (a "First steps" task).</summary>
     public bool SearchUsed { get; set; }
 

@@ -76,6 +76,8 @@ internal sealed class ShellSettings
     /// <summary>Features picked from the search before: they are used directly instead of shown.</summary>
     public HashSet<string> GuidedFeatures { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool SearchUsed { get; set; }
+    /// <summary>The overlay's tour of its parts was shown (on its first open).</summary>
+    public bool OverlayGuideSeen { get; set; }
     public bool ShortcutsVisited { get; set; }
     public bool NavigationCollapsed { get; set; }
     public InterfaceDensity InterfaceDensity { get; set; } = InterfaceDensity.Comfortable;

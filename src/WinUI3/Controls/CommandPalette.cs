@@ -70,6 +70,8 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
     private Grid? _commandPaletteOverlay;
     private Border? _commandPalettePanel;
     private TextBox? _commandPaletteSearch;
+    private Button? _commandPaletteClose;
+    private TextBlock? _commandPaletteCloseText;
     private ListView? _commandPaletteList;
     private TextBlock? _commandPaletteEmpty;
     private TextBlock? _commandPaletteHint;
@@ -95,11 +97,15 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         _commandPalettePanel!.BorderBrush = _themeBrush("AppStrongBorderBrush");
         _commandPaletteSearch!.PlaceholderText = T("CommandPalette.Placeholder");
         AutomationProperties.SetName(_commandPaletteSearch, T("CommandPalette.Placeholder"));
+        _commandPaletteCloseText!.Text = T("CommandPalette.Close");
+        ToolTipService.SetToolTip(_commandPaletteClose, T("CommandPalette.CloseHint"));
         _commandPaletteHint!.Text = T("CommandPalette.Hint") + "  ·  " + (_detailed ? T("CommandPalette.DetailedHint") : T("CommandPalette.BriefHint"));
         // The list of matches needs room for the place each feature is in.
         _commandPaletteList!.MaxHeight = _detailed ? 560 : 420;
         _commandPaletteEmpty!.Text = T("CommandPalette.NoResults");
         _commandPaletteSearch.Text = string.Empty;
+        // Opened again while it is still closing: the closing stops where it is and the palette opens as usual.
+        StopClosing();
         RefreshCommandPaletteResults();
         _commandPaletteOverlay!.Visibility = Visibility.Visible;
         if (_tilesShown)
@@ -144,11 +150,13 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
 
     public void Close()
     {
-        if (_commandPaletteOverlay is null || _commandPaletteOverlay.Visibility != Visibility.Visible) return;
-        _commandPaletteOverlay.Visibility = Visibility.Collapsed;
+        if (!IsOpen) return;
+        // Closed at once for the window (it no longer counts as open, takes no clicks), then it leaves on screen.
+        _closing = true;
+        _commandPaletteOverlay!.IsHitTestVisible = false;
         _commandPaletteEntries = [];
         _commandPaletteResults = [];
-        _commandPaletteList!.Items.Clear();
+        AnimateClosing();
         // Back to where the user was; otherwise to the window, so window shortcuts keep working.
         Control? previous = _focusBeforeCommandPalette;
         _focusBeforeCommandPalette = null;
@@ -163,7 +171,79 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         return false;
     }
 
-    public bool IsOpen => _commandPaletteOverlay?.Visibility == Visibility.Visible;
+    public bool IsOpen => _commandPaletteOverlay?.Visibility == Visibility.Visible && !_closing;
+
+    // The start screen closes the way it opened, backwards: it shrinks into the bottom-left corner as a circle while
+    // fading. The list fades (its panel's translation belongs to XAML, for its shadow). Short, so the page is back quickly; reduced motion closes at once.
+    private bool _closing;
+    private static readonly TimeSpan CloseTime = TimeSpan.FromMilliseconds(220), ListCloseTime = TimeSpan.FromMilliseconds(120);
+
+    private void AnimateClosing()
+    {
+        int version = ++_tilesAnimation;
+        Visual visual = ElementCompositionPreview.GetElementVisual(_commandPaletteOverlay!);
+        if (_services.ShellSettings.ReduceMotion)
+        {
+            FinishClosing(version);
+            return;
+        }
+        Compositor compositor = visual.Compositor;
+        CompositionEasingFunction ease = Accelerate(compositor);
+        TimeSpan time = _tilesShown ? CloseTime : ListCloseTime;
+        if (_tilesShown)
+        {
+            float width = (float)Math.Max(_root.ActualWidth, 1), height = (float)Math.Max(_root.ActualHeight, 1);
+            float radius = MathF.Sqrt(width * width + height * height);
+            CompositionEllipseGeometry circle = compositor.CreateEllipseGeometry();
+            circle.Center = new Vector2(0, height);
+            circle.Radius = new Vector2(radius);
+            visual.Clip = compositor.CreateGeometricClip(circle);
+            Vector2KeyFrameAnimation shrink = compositor.CreateVector2KeyFrameAnimation();
+            shrink.InsertKeyFrame(1, new Vector2(16), ease);
+            shrink.Duration = time;
+            circle.StartAnimation("Radius", shrink);
+        }
+        ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, 0, ease);
+        fade.Duration = time;
+        visual.StartAnimation("Opacity", fade);
+        // Finished by a timer rather than the animation's completion, so the palette is collapsed even if the
+        // compositor never reports it (a window that is minimised or not drawn).
+        Microsoft.UI.Dispatching.DispatcherQueueTimer timer = _root.DispatcherQueue.CreateTimer();
+        timer.Interval = time + TimeSpan.FromMilliseconds(20);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            FinishClosing(version);
+        };
+        timer.Start();
+    }
+
+    private void FinishClosing(int version)
+    {
+        if (version != _tilesAnimation || !_closing) return;
+        _commandPaletteOverlay!.Visibility = Visibility.Collapsed;
+        _commandPaletteList!.Items.Clear();
+        StopClosing();
+    }
+
+    // Puts the palette back as it is when shown: no clip, fully opaque, in place, taking clicks.
+    private void StopClosing()
+    {
+        if (_commandPaletteOverlay is null) return;
+        _closing = false;
+        _tilesAnimation++;
+        _commandPaletteOverlay.IsHitTestVisible = true;
+        Visual visual = ElementCompositionPreview.GetElementVisual(_commandPaletteOverlay);
+        visual.StopAnimation("Opacity");
+        visual.Opacity = 1;
+        visual.Clip = null;
+    }
+
+    // Windows 11's curve for things that leave.
+    private static CompositionEasingFunction Accelerate(Compositor compositor)
+        => compositor.CreateCubicBezierEasingFunction(new Vector2(0.7f, 0f), new Vector2(1f, 0.5f));
 
     private void EnsureCommandPalette()
     {
@@ -209,8 +289,21 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
             FontSize = 34, FontWeight = Microsoft.UI.Text.FontWeights.Light, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), Visibility = Visibility.Collapsed
         };
+        // Closing without the keyboard: a button right of the search box, in both styles (Esc still closes). It says what
+        // it does in words: an icon cross would sit beside the search box's own cross that clears the text.
+        _commandPaletteCloseText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        _commandPaletteClose = new Button
+        {
+            Content = _commandPaletteCloseText, MinWidth = 64, Height = 40, Padding = new Thickness(12, 0, 12, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(_commandPaletteClose, "CommandPaletteCloseButton");
+        _commandPaletteClose.Click += (_, _) => Close();
+        // The search box leaves room for the button, however long its text is in the language.
+        _commandPaletteClose.SizeChanged += (_, _) => _commandPaletteSearch.Margin = new Thickness(0, 0, _commandPaletteClose.ActualWidth + 8, 0);
         var body = new Grid();
         body.Children.Add(_tileTitle);
+        body.Children.Add(_commandPaletteClose);
         foreach (GridLength height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
             body.RowDefinitions.Add(new RowDefinition { Height = height });
         UIElement[] rows = [_commandPaletteSearch, _commandPaletteList, _commandPaletteEmpty, _tileScroller, _tileWhere, _commandPaletteHint];
@@ -523,6 +616,16 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
                 Child = new TextBlock { Text = entry.Shortcut, FontSize = 11 }
             });
         }
+        // Core and common features carry a small label in the top right, left of a shortcut.
+        FeatureRank rank = FeatureCatalog.RankOf(id);
+        if (rank != FeatureRank.None)
+        {
+            FrameworkElement label = FeatureRankBadge.Create(rank, T);
+            label.HorizontalAlignment = HorizontalAlignment.Right;
+            label.VerticalAlignment = VerticalAlignment.Top;
+            if (entry.Shortcut.Length > 0) label.Margin = new Thickness(0, 0, 8 + entry.Shortcut.Length * 7, 0);
+            face.Children.Add(label);
+        }
         // Wide tiles also say where the feature is; square ones keep it for the line under the tiles.
         if (wide)
         {
@@ -727,6 +830,11 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         });
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
+        FeatureRank rank = FeatureCatalog.RankOf(id);
+        var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(trailing, 2);
+        row.Children.Add(trailing);
+        if (rank != FeatureRank.None) trailing.Children.Add(FeatureRankBadge.Create(rank, T));
         if (entry.Shortcut.Length > 0)
         {
             var key = new Border
@@ -737,10 +845,10 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = entry.Shortcut, FontSize = 12 }
             };
-            Grid.SetColumn(key, 2);
-            row.Children.Add(key);
+            trailing.Children.Add(key);
         }
-        AutomationProperties.SetName(row, entry.Title + ", " + entry.Detail + (entry.Shortcut.Length > 0 ? ", " + entry.Shortcut : ""));
+        string rankName = rank == FeatureRank.None ? "" : ", " + T(rank == FeatureRank.Core ? "Features.Rank.Core" : "Features.Rank.Common");
+        AutomationProperties.SetName(row, entry.Title + rankName + ", " + entry.Detail + (entry.Shortcut.Length > 0 ? ", " + entry.Shortcut : ""));
         AutomationProperties.SetAutomationId(row, "Feature" + id);
         return row;
     }
