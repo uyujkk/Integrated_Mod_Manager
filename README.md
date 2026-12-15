@@ -1,5 +1,3 @@
-> **v4.9.0 stable release.** The overlay can recognise the current character from a region of the game window (new, not yet checked in a real game), shows larger, sharper slot pictures and has a first-use tour; Mod previews skip texture maps and can be fetched from GameBanana with a cover you choose; tracked Mods are checked for updates in batches; and character folders and nested archives are handled more accurately. See the [4.9.0 notes](docs/releases/v4.9.0.md). **4.8.11:** The Online page is smoother and Mod details no longer wait for translation, the Repositories page stays usable during downloads, 3DMigoto Mods that share generic file names no longer report false conflicts, and Endfield repositories get a read-only Mod compatibility check; see the [4.8.11 notes](docs/releases/v4.8.11.md). **4.8.10:** A Network group in Settings chooses the system proxy, a proxy you enter (`http://` or `socks5://`) or no proxy, and tests the connection to GitHub, GameBanana and the official Endfield site; see the [4.8.10 notes](docs/releases/v4.8.10.md). **4.8.9:** The Online page's Sort by updated time no longer leaves Mods out, Zenless Zone Zero's character list is complete again, Endfield's list gains Kay and Mimino, and an A–Z button sorts the characters by name. See the [4.8.9 notes](docs/releases/v4.8.9.md). **4.8.8:** An exe installer besides the portable ZIP (per-user, no administrator rights, uninstalls from Windows Settings and keeps your data), a smaller ZIP (about 38 MB instead of 46.5 MB; the guides stay online), and soft fading edges on scrolling areas with short Windows 11 transitions between pages and views; see the [4.8.8 notes](docs/releases/v4.8.8.md). **4.8.7:** The feature search (Ctrl+K) keeps its start screen of tiles with Windows 11 cards over a blurred backdrop, opens from the bottom-left with the tiles coming in column by column, and uses a feature directly after showing you where it is the first time; see the [4.8.7 notes](docs/releases/v4.8.7.md). **4.8.6:** Features are easier to find: buttons for right-click-only actions, a search that lists every feature, and a First steps card; see the [4.8.6 notes](docs/releases/v4.8.6.md). **4.8.5:** Mods deployed with directory junctions can be turned off again; see the [4.8.5 notes](docs/releases/v4.8.5.md). **4.8.4:** The Online page shows active filters as chips you can remove one by one, labels its buttons and lays out categories more clearly; see the [4.8.4 notes](docs/releases/v4.8.4.md). **4.8.3:** Faster startup (the Mod workspace and Online pages are created when first opened), the Developer Tools as a separate download that opens from Settings and the command palette, and an internal restructure pinned by new tests; see the [4.8.3 notes](docs/releases/v4.8.3.md). **4.8.2:** A redesigned in-game overlay that follows the app's theme, liking Mods on GameBanana from the Online page, and faster page switching; see the [4.8.2 notes](docs/releases/v4.8.2.md). **4.8.1:** Browse more GameBanana categories and sort across pages; see the [4.8.1 notes](docs/releases/v4.8.1.md). **4.8.0:** Every page is redesigned, and five problems in 4.7.3 and earlier that could delete the wrong files or leave broken links are fixed; see the [4.8.0 notes](docs/releases/v4.8.0.md). **4.7:** preset pictures and pick by picture, overlay looks, click-through and automatic contrast, sharing a preset without Mod files, a language and game choice on first install, a Default slot for every Mod, and batch actions; 4.7.1–4.7.3 brought a .NET 8 updater, more reliable online character lists and a Russian interface. See the [4.7.0 notes](docs/releases/v4.7.0.md).
-
 <div align="center">
   <img src="./src/WinUI3/Assets/AppIcon.png" width="96" alt="Integrated Mod Manager icon">
   <h1>Integrated Mod Manager</h1>
@@ -24,12 +22,15 @@
   [Discord](https://discord.gg/G9nszEQgrV)
 </div>
 
+> [!NOTE]
+> **v4.9.0 is out.** The overlay can recognise the current character (new, not yet checked in a real game), shows larger slot pictures and has a first-use tour; Mod previews skip texture maps and can come from GameBanana; tracked Mods are checked for updates in batches. [Release notes](docs/releases/v4.9.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-**Current stable version: [v4.9.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.0).** 4.9.0 adds character recognition to the overlay, larger overlay pictures, an overlay tour, better Mod previews and batched update checks; 4.8.11 makes the Online page smoother, opens Mod details without waiting for translation, keeps the Repositories page usable during downloads, stops false conflicts between 3DMigoto Mods and adds a read-only Endfield Mod compatibility check; 4.8.10 adds a proxy setting (the system proxy, your own or none) with a connection test; 4.8.9 fixes the Online page's update-time sort and Zenless Zone Zero's character list and can sort characters A–Z; 4.8.8 adds an exe installer, makes the ZIP smaller and softens scrolling edges and page changes; 4.8.7 gives the feature search Windows 11 tiles that open from the bottom-left and can be used directly; 4.8.6 makes every feature easier to find (visible buttons, a search that lists every feature, a First steps card); 4.8.5 fixes turning off Mods deployed with directory junctions; 4.8.4 makes the Online page's filters and buttons clearer; 4.8.3 starts faster and ships the Developer Tools as a separate download; 4.8 redesigns every page (a navigation pane with title-bar search, card-based Dashboard and Settings, a Mod workspace with a command bar and resizable columns, an Online page with a details drawer, and clearer dialogs) and fixes five data-safety problems; 4.7 added preset pictures, overlay looks, preset sharing and other games. Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay (redesigned in 4.8.2, with its own title bar, a target window picker and a send switch) can save presets (sending F10 first), switch slots in game and refresh after Mod changes. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
+**Current stable version: [v4.9.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.0).** What each release added is in [What's New in 4.9](#whats-new-in-49) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay (redesigned in 4.8.2, with its own title bar, a target window picker and a send switch) can save presets (sending F10 first), switch slots in game and refresh after Mod changes. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
 
 Integrated Mod Manager organizes different games or mod environments into independent repositories. It copies or removes complete mod folders between a local library and the target directory read by the game, while keeping preview images, source links, shortcut notes, online downloads, update records, profiles, and installation backups in one application.
 
@@ -88,9 +89,46 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 ## What's New in 4.9
 
-- **4.9.0:** The overlay can recognise the current character and switch to its Mod: turn on **Recognise character**, choose a region where the game shows the character, and use **Remember character** or let Windows' own text recognition read the name (new; not yet checked in a real game). With pictures on, the overlay widens and shows 150×200 slot cards, and new preset pictures are saved at 1280 pixels. The first open shows a tour of the overlay; feature search marks core and common features and has a **Close** button. Mod previews no longer pick up texture maps, a Mod installed from the Online page keeps up to 8 GameBanana screenshots, a local Mod without a preview can fetch them, and several previews can be browsed with **Set as cover**. Tracked Mods are checked for updates 25 at a time. Category folders no longer stop character folders from being created automatically, and up to 4 levels of single-folder wrapping are removed from new archives.
+- **Character recognition (new, not yet checked in a real game):** turn on **Recognise character** in the overlay and choose a region where the game shows the character. Use **Remember character** to save a reference picture, or let Windows' own text recognition read the name; the overlay then switches to that character's Mod.
+- **Overlay:** with pictures on, it widens and shows 150×200 slot cards, and new preset pictures are saved at 1280 pixels. The first open shows a tour that marks core and common parts.
+- **Feature search:** tiles and results mark core and common features, and a **Close** button sits beside the search box.
+- **Mod previews:** texture maps are no longer taken for previews; a Mod installed from the Online page keeps up to 8 GameBanana screenshots, a local Mod without a preview can fetch them, and several previews can be browsed with **Set as cover**.
+- **Updates and folders:** tracked Mods are checked for updates 25 at a time; category folders no longer stop character folders from being created automatically, and up to 4 levels of single-folder wrapping are removed from new archives.
 
-## What's New in 4.8
+[4.9.0 release notes](./docs/releases/v4.9.0.md) · [Verification scope](./docs/verification/v4.9.0.md)
+
+## Version History
+
+| Version | Highlights | Notes |
+| --- | --- | --- |
+| **4.9.0** | Character recognition in the overlay (new), larger overlay pictures and a tour, better Mod previews, batched update checks | [4.9.0](./docs/releases/v4.9.0.md) |
+| **4.8.11** | Smoother Online page, Mod details without waiting for translation, Repositories usable during downloads, no false 3DMigoto conflicts, Endfield Mod compatibility check | [4.8.11](./docs/releases/v4.8.11.md) |
+| **4.8.10** | Network proxy setting (system, your own or none) with a connection test | [4.8.10](./docs/releases/v4.8.10.md) |
+| **4.8.9** | Online sort by update time fixed, complete Zenless Zone Zero character list, Kay and Mimino, A–Z character sort | [4.8.9](./docs/releases/v4.8.9.md) |
+| **4.8.8** | Per-user exe installer, smaller ZIP, soft edges and short page transitions | [4.8.8](./docs/releases/v4.8.8.md) |
+| **4.8.7** | Windows 11 tiles in the feature search, opening from the bottom-left | [4.8.7](./docs/releases/v4.8.7.md) |
+| **4.8.6** | Easier-to-find features: buttons for right-click actions, a search over every feature, First steps | [4.8.6](./docs/releases/v4.8.6.md) |
+| **4.8.5** | Mods deployed with directory junctions can be turned off again | [4.8.5](./docs/releases/v4.8.5.md) |
+| **4.8.4** | Online filter chips, clearer buttons and categories | [4.8.4](./docs/releases/v4.8.4.md) |
+| **4.8.3** | Faster startup, Developer Tools as a separate download | [4.8.3](./docs/releases/v4.8.3.md) |
+| **4.8.2** | Redesigned overlay, liking Mods on GameBanana, faster page switching | [4.8.2](./docs/releases/v4.8.2.md) |
+| **4.8.1** | GameBanana categories, sorting across pages | [4.8.1](./docs/releases/v4.8.1.md) |
+| **4.8.0** | Every page redesigned, five data-safety fixes | [4.8.0](./docs/releases/v4.8.0.md) |
+| **4.7** | Preset pictures, overlay looks, sharing presets, other games, Default slots; 4.7.1–4.7.3: .NET 8 updater, sturdier character lists, Russian interface | [4.7.0](./docs/releases/v4.7.0.md) · [4.7.3](./docs/releases/v4.7.3.md) |
+| **4.6** | Every page redesigned, Ctrl+K command palette; 4.6.1: Default slots for new Mods | [4.6.1](./docs/releases/v4.6.1.md) · [4.6.0](./docs/releases/v4.6.0.md) |
+| **4.5** | Character avatars, several Mods per character, single-Mod state slots, F10 hot apply | [4.5.2](./docs/releases/v4.5.2.md) · [4.5.0](./docs/releases/v4.5.0.md) |
+| **4.4** | Mod shortcut panel and overlay, following the active character, long-path updates | [4.4.0](./docs/releases/v4.4.0.md) |
+| **4.3** | Integrated Endfield launch, INI conflict warnings, Mod update notifications | [4.3.1](./docs/releases/v4.3.1.md) |
+| **4.2** | Download task center, saved authors, batch tags and saved filters | [4.2.0](./docs/releases/v4.2.0.md) |
+| **4.1** | Portable combination bundles, faster repository scanning | [4.1.0](./docs/releases/v4.1.0.md) |
+| **3.9** | Redesigned interface, Bandizip fallback by [CaramelizedCUDA](https://github.com/CaramelizedCUDA) ([PR #4](https://github.com/uyujkk/Integrated_Mod_Manager/pull/4)), standalone Developer Tools | [3.9.5](./docs/releases/v3.9.5.md) |
+
+Full history: [Changelog](./docs/releases/CHANGELOG.md).
+
+<details>
+<summary>Details for 4.5–4.8</summary>
+
+### What's New in 4.8
 
 - **4.8.11:** The Online page is smoother: requests use compression and give up a connection after 10 seconds, at most 6 images download at once with the large preview in details first, recent images stay in memory, and an archive download that receives nothing for 45 seconds fails instead of hanging. Mod details open with the original text and the translation follows; when the translation service cannot be reached, the first failure stops the rest. While online Mods download, the Repositories page keeps working, a finished download no longer jumps to its character, and the character list keeps its scroll position. Turning on several 3DMigoto Mods that share generic file names such as `merged.ini` no longer asks to confirm a conflict. In an Endfield repository, **Check Endfield Mod compatibility** lists Mods that need a newer EFMI or XXMI DLL, use the old matching form or miss RabbitFX, without changing any file.
 - **4.8.10:** Settings › Network chooses how the app reaches the internet: **Use the system proxy** (the default, as before), **Use this proxy** with `http://host:port` or `socks5://host:port` (no user name or password), or **No proxy**. It covers the Online page and its images, app updates, character lists, translations and Mod downloads, applies from the next request, and reaches the GameBanana page the next time it opens. **Test connection** tries GitHub, GameBanana and the official Endfield site and shows the time or the reason for each.
@@ -107,9 +145,9 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 - **Data safety:** fixes for turning a single Mod on or off when the source and target overlap, the preset picture cleanup at startup following a link, deleting a Mod while the loader folder is unavailable, copy-mode preset restores deleting a same-named folder, and a character rename leaving links and saved paths behind. All five are in 4.7.3 and earlier.
 - **Faster start:** four pages are created when first opened, so the app starts about 80–120 ms faster.
 
-[4.9.0 release notes](./docs/releases/v4.9.0.md) · [Verification scope](./docs/verification/v4.9.0.md) · [4.8.11 release notes](./docs/releases/v4.8.11.md) · [4.8.10 release notes](./docs/releases/v4.8.10.md) · [4.8.9 release notes](./docs/releases/v4.8.9.md) · [4.8.8 release notes](./docs/releases/v4.8.8.md) · [4.8.7 release notes](./docs/releases/v4.8.7.md) · [4.8.6 release notes](./docs/releases/v4.8.6.md) · [4.8.5 release notes](./docs/releases/v4.8.5.md) · [4.8.4 release notes](./docs/releases/v4.8.4.md) · [4.8.3 release notes](./docs/releases/v4.8.3.md) · [4.8.2 release notes](./docs/releases/v4.8.2.md) · [4.8.1 release notes](./docs/releases/v4.8.1.md)
+[4.8.11 release notes](./docs/releases/v4.8.11.md) · [4.8.10 release notes](./docs/releases/v4.8.10.md) · [4.8.9 release notes](./docs/releases/v4.8.9.md) · [4.8.8 release notes](./docs/releases/v4.8.8.md) · [4.8.7 release notes](./docs/releases/v4.8.7.md) · [4.8.6 release notes](./docs/releases/v4.8.6.md) · [4.8.5 release notes](./docs/releases/v4.8.5.md) · [4.8.4 release notes](./docs/releases/v4.8.4.md) · [4.8.3 release notes](./docs/releases/v4.8.3.md) · [4.8.2 release notes](./docs/releases/v4.8.2.md) · [4.8.1 release notes](./docs/releases/v4.8.1.md)
 
-## What's New in 4.7
+### What's New in 4.7
 
 - **Preset pictures:** optional screenshots when saving from the overlay, thumbnails for slots and combination presets, framing a character, and switching slots by picture.
 - **Overlay:** element backing and text shadow, compact view, click-through, Clear, Balanced and Minimal looks, and optional automatic contrast.
@@ -123,7 +161,7 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 [4.7.0 release notes](./docs/releases/v4.7.0.md) · [4.7.1](./docs/releases/v4.7.1.md) · [4.7.2](./docs/releases/v4.7.2.md) · [4.7.3](./docs/releases/v4.7.3.md) · [Verification scope](./docs/verification/v4.7.3.md)
 
-## What's New in 4.6
+### What's New in 4.6
 
 - **Every page redesigned:** a collapsible navigation, a Ctrl+K command palette over pages, characters and Mods, and downloads at the foot of the navigation.
 - **Mod repository:** rows with thumbnails, tags, key counts, size and deploy state, state filters, an editable details table, and setup steps for a new repository.
@@ -134,7 +172,7 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 [4.6.1 release notes](./docs/releases/v4.6.1.md) · [4.6.0](./docs/releases/v4.6.0.md) · [Verification scope](./docs/verification/v4.6.1.md)
 
-## What's New in 4.5
+### What's New in 4.5
 
 - **Character avatars:** an `.imm_avatar.*` or `avatar.*` image in the character folder, a bound character, or the catalog character with the same name. New characters reach the list within a day.
 - **Several Mods per character:** one Mod per character by default; turn on multi-select per character.
@@ -146,15 +184,7 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 [4.5.2 release notes](./docs/releases/v4.5.2.md) · [4.5.1](./docs/releases/v4.5.1.md) · [4.5.0](./docs/releases/v4.5.0.md)
 
-## Earlier Versions
-
-- **4.4** — Mod shortcut panel and overlay, following the active character, long-path updates. [Notes](./docs/releases/v4.4.0.md)
-- **4.3** — integrated Endfield launch, INI conflict warnings, Mod update notifications. [Notes](./docs/releases/v4.3.1.md)
-- **4.2** — download task center, saved authors, batch tags and saved filters. [Notes](./docs/releases/v4.2.0.md)
-- **4.1** — portable combination bundles, faster repository scanning. [Notes](./docs/releases/v4.1.0.md)
-- **3.9** — redesigned interface, Bandizip fallback contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA) ([PR #4](https://github.com/uyujkk/Integrated_Mod_Manager/pull/4)), standalone Developer Tools. [Notes](./docs/releases/v3.9.5.md)
-
-Full history: [Changelog](./docs/releases/CHANGELOG.md).
+</details>
 
 ## Core Features
 

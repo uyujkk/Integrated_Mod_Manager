@@ -2,7 +2,7 @@
 
 本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 4.9.0（`main`，2026-12-14）。
 
-This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 4.8.4 (`main`, 2026-11-24).
+This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 4.9.0 (`main`, 2026-12-14).
 
 相关文档 / Related: [测试与构建 / Testing](./TESTING.md) · [组合包格式 / Combination bundles](./Combination-Bundles.md) · [界面外观 / UI design](./UI-Fluent-Design-Plan.md) · [用户手册 / User guide](../guides/zh-CN/用户手册.md) · [许可证 / Licensing](../LICENSING.md)
 
@@ -165,8 +165,8 @@ The package layout stays the same across releases because older updaters depend 
 
 ### 4.2 进程 / Processes
 
-图：用户启动启动器，启动器启动主程序。主程序在需要时启动其他进程：解压用 7-Zip，在线页里的 GameBanana 网页由 WebView2 运行，确认更新后启动更新器，终末地由启动组件经 `Games.exe` 启动。按键用 `SendInput` 发给选中的游戏窗口。
-Diagram: the user starts the launcher, which starts the app. The app starts other processes when needed: 7-Zip for archives, WebView2 for the GameBanana page in Online, the updater after an update is confirmed, and Endfield through `Games.exe`. Keys go to the chosen game window with `SendInput`.
+图：用户启动启动器，启动器启动主程序。主程序在需要时启动其他进程：解压用 7-Zip，在线页里的 GameBanana 网页由 WebView2 运行，确认更新后启动更新器，终末地由启动组件经 `Games.exe` 启动。按键用 `SendInput` 发给选中的游戏窗口；浮窗的角色识别从游戏窗口截取框选区域（优先 DXGI Desktop Duplication），文字识别用 Windows 自带的 OCR，这两样都在主程序进程里，不启动其他进程、不联网。
+Diagram: the user starts the launcher, which starts the app. The app starts other processes when needed: 7-Zip for archives, WebView2 for the GameBanana page in Online, the updater after an update is confirmed, and Endfield through `Games.exe`. Keys go to the chosen game window with `SendInput`; the overlay's character recognition captures a region of the game window (DXGI Desktop Duplication first) and reads text with Windows' own OCR, both inside the app's process and without the network.
 
 ```mermaid
 flowchart TB
@@ -178,6 +178,7 @@ flowchart TB
   Upd -->|"restart"| L
   App -->|"Endfield"| G["Games.exe"]
   App -.->|"SendInput"| W["Game window"]
+  W -.->|"region capture<br/>DXGI or screen DC"| App
 ```
 
 - `Program.cs` 替换了 XAML 生成的入口：先处理终末地启动命令（`--endfield-game-only --from-xxmi`，不创建窗口、不占用单实例），再检查单实例；同一目录的第二次启动会激活已有窗口后退出。
@@ -268,19 +269,19 @@ flowchart LR
 | `DialogService` | 显示所有对话框：设置 `XamlRoot`、主题和默认样式，同一时间只开一个。Shows every dialog: XamlRoot, theme, default style, one at a time. |
 | `StatusService` | 全局通知，由窗口显示在 `InfoBar`。App-wide notifications shown in the InfoBar. |
 | `DeploymentService`、`DownloadService`、`LaunchService` | 部署备份位置；下载任务（新建、进度、清除）及其记录；启动加载器或启动器。Deployment backups; download tasks (creating, progress, clearing) and their record; starting the loader or launcher. |
-| `OnlineDownloadService` | 在线 Mod 的下载和安装：刷新文件、选择位置、重复检查、下载、解压、安装记录、重试；没有在线页也能运行，在线页存在时显示进度（`IOnlineDownloadView`）。Downloading and installing online Mods, with or without the Online page; the page shows progress while it exists. |
+| `OnlineDownloadService` | 在线 Mod 的下载和安装：刷新文件、选择位置、重复检查、下载、解压、安装记录、重试，以及给没有预览图的 Mod 保存最多 8 张 GameBanana 展示图（安装后自动，或工作区里手动）；没有在线页也能运行，在线页存在时显示进度（`IOnlineDownloadView`）。Downloading and installing online Mods, and saving up to 8 GameBanana screenshots into a Mod without a preview (after an install, or by hand from the workspace), with or without the Online page; the page shows progress while it exists. |
 | `OnlineCharacterOptionsService` | 当前仓库的角色列表（内置终末地角色、Wiki 目录、列表里出现的角色）；没有在线页时也随目录加载更新，收藏、工作区头像和分类映射用它。The current repository's character list, kept up to date without the Online page. |
 | `SlotService`、`PresetPreviewService` | 状态槽位（各 Mod 的槽位、默认槽位、浮窗里用 F10 热切换、加载器自动保存间隔）和预设、槽位的图片（保存、截取、清理）。工作区的槽位卡片在工作区页面里，浮窗的图片墙和框选在 `ShortcutPanelService`。State slots (per-Mod slots, Default slots, switching from the overlay with F10, the loader's auto-save interval) and pictures of presets and slots; the workspace's slot card is in the workspace page, the overlay's gallery and framing in `ShortcutPanelService`. |
 | `CombinationService` | 组合预设：所有仓库的预设、当前选中的预设、保存或恢复时的忙碌状态（窗口锁住导航，工作区锁住按钮），以及捕获已启用的组合和加载器参数（工作区和浮窗共用）。预设卡片、恢复、组合包和预设分享在工作区页面里。Combination presets: every repository's presets, the selected one, the busy state while one is saved or restored (the window locks its navigation, the workspace its buttons), and capturing the enabled combination with its loader values (shared by the workspace and the overlay). The preset card, restoring, bundles and shared presets are in the workspace page. |
 | `WorkspaceService` | 工作区显示的内容，有没有工作区页面都在：上次扫描的角色和 Mod、当前角色的 Mod 列表和选中的 Mod、Mod 列表的视图和列宽、本地标签、状态行、扫描仓库（启动时、改路径后、刷新时，包括给新 Mod 建默认槽位）、角色头像（仪表盘也用），以及选择和打开 Mod 文件夹、加载器 Mods 文件夹和启动器、中断的导入记录。仪表盘、命令面板和浮窗读扫描结果；工作区页面显示时把它画出来。What the workspace shows, with or without its page: the characters and Mods of the last scan, the selected character's Mods and the selected Mod, the Mod list's view and widths, local tags, the status line, scanning the repository (at startup, after a path change, on refresh, with Default slots for new Mods), character avatars (the dashboard uses them too), choosing and opening the Mod folder, loader Mods folder and launcher, and interrupted import records. The dashboard, the command palette and the overlay read the scan; the workspace page draws it when it is shown. |
-| `ModTrackingService` | 追踪的在线 Mod、更新检查结果、检查更新和替换为新版本。Tracked online Mods, update checks and replacing a Mod with its newer version. |
+| `ModTrackingService` | 追踪的在线 Mod、更新检查结果、检查更新（Core 的 `GameBananaUpdateChecker` 每次最多查 25 个，见 8.7）和替换为新版本。Tracked online Mods, update checks (Core `GameBananaUpdateChecker`, up to 25 per request, see 8.7) and replacing a Mod with its newer version. |
 | `InstallService` | 安装流程：安装事务（备份、提交、撤销、按存储上限清理）、安装前的文件和 INI 冲突检查、断开链接清理、压缩包（格式、解压、导入为一个 Mod 文件夹）、复制归属记录（#107）。规则在 Core（`ModInstallTransactions`、`ModFileConflictDetector`、`ModIniConflictDetector`、`ArchiveImportLayout`、`CopyDeploymentLedger`、`InstallBackupPruning`）。The install pipeline: install transactions (backup, commit, undo, pruning by the storage limit), file and INI conflict checks before an install, broken link cleanup, archives (formats, extraction, import as one Mod folder) and the copy ownership records (#107); the rules are in Core. |
 | `OnlineState`、`OnlineSourceService`、`OnlineCategoryService`、`CharacterCatalogService`、`ImageService` | 在线页的状态、仓库的在线来源、游戏分类（缓存一天）、角色目录、在线图片缓存。Online page state, a repository's online source, categories (kept a day), character catalogs, the image cache. |
 | `GameBananaWebSession` | 点赞用的 GameBanana 网页的登录：保存位置、关闭网页、删除登录。The sign-in of the GameBanana page used for likes: where it lives, closing the page, deleting it. |
 | `EndfieldBridgeService` | 终末地仓库的内置启动：是否适用、XXMI 位置、启动设置。The integrated Endfield launch. |
 | `RepositoryLauncherService` | 运行当前仓库：终末地内置启动及其设置对话框、用游戏的导入器启动 XXMI、或仓库自己的启动器；仪表盘的启动卡片。Running the current repository: the integrated Endfield launch and its settings, XXMI with the game's importer, or the repository's own launcher; the dashboard's launch card. |
 | `DiagnosticsService`、`AppLog` | 设置页的诊断报告（去掉路径和密钥的摘要与日志压缩包）；`startup.log` 和 `app-errors.log`。Diagnostic reports from Settings (a sanitized summary and the logs in a zip); startup.log and app-errors.log. |
-| `ShortcutPanelService` | 快捷键页和浮窗的工作：读取仓库的 Mod 和它们的绑定、目标窗口、发送按键、全局快捷键、权限提示、以管理员身份重启；从浮窗保存组合预设和单个 Mod 的预设（先向所选窗口发 F10，加载器不写入时由用户决定是否按磁盘上的 `d3dx_user.ini` 保存）；角色跟随；槽位图片墙和框选。它实现 `IShortcutOverlayActions`。The Shortcuts page's and the overlay's work: the Mods and their bindings, the target window, sending keys, the global hotkey, the privilege notice, restarting elevated; saving presets from the overlay (F10 to the chosen window first); character follow; the slot gallery and framing. It implements `IShortcutOverlayActions`. |
+| `ShortcutPanelService` | 快捷键页和浮窗的工作：读取仓库的 Mod 和它们的绑定、目标窗口、发送按键、全局快捷键、权限提示、以管理员身份重启；从浮窗保存组合预设和单个 Mod 的预设（先向所选窗口发 F10，加载器不写入时由用户决定是否按磁盘上的 `d3dx_user.ini` 保存）；角色识别（`ShortcutPanelService.CharacterFollow.cs`：参考图和文字识别，见 8.6）；槽位图片墙和框选。它实现 `IShortcutOverlayActions`。The Shortcuts page's and the overlay's work: the Mods and their bindings, the target window, sending keys, the global hotkey, the privilege notice, restarting elevated; saving presets from the overlay (F10 to the chosen window first); character recognition (`ShortcutPanelService.CharacterFollow.cs`: reference pictures and text recognition, see 8.6); the slot gallery and framing. It implements `IShortcutOverlayActions`. |
 | `ShortcutBindingService` | 各 Mod 的快捷键说明和链接（`config.ini`），以及工作区编辑器和在线安装共用的规则：从 Mod 文件读取绑定、自动说明、升级旧版本写的自动说明。The Mods' bindings and links and the rules the workspace editor and the online install share: reading bindings from a Mod's files, automatic descriptions, upgrading old ones. |
 | `CharacterRenameReferences` | 角色改名（#108）时迁移各服务里指向该角色的引用，失败时全部还原。Moves every service's references to a renamed character (#108), and puts them back on failure. |
 | `AppUpdateService` | 应用自身的更新：检查间隔、读取 GitHub 最新版本、安装目录旁的更新包、下载并校验发布包、启动本地更新程序，以及设置页显示的更新状态。不能自更新的版本只打开发布页。App updates: check intervals, the latest GitHub release, a package beside the install, downloading and verifying a release, starting the local update agent, and what Settings shows about it. |
@@ -306,21 +307,46 @@ flowchart LR
 图：浮窗是不抢焦点的置顶窗口（`ShortcutOverlayWindow`，`WS_EX_NOACTIVATE`），内容由 `ShortcutOverlayController` 搭建。按钮的动作经 `IShortcutOverlayActions` 交给 `ShortcutPanelService`（发送按键、F10、保存预设、切换槽位；阶段 J finish 第 8b 步从窗口原样移出）；位置和贴边的计算在 Core 的 `OverlayLayoutPolicy`。
 Diagram: the overlay is a non-activating always-on-top window (`ShortcutOverlayWindow`, `WS_EX_NOACTIVATE`) whose content `ShortcutOverlayController` builds. Its actions go through `IShortcutOverlayActions` to `ShortcutPanelService` (send keys, F10, save presets, switch slots; moved unchanged from the window in stage J finish, step 8b); placement and snapping are computed by `OverlayLayoutPolicy` in Core.
 
+图（4.9.0）：导览和角色识别。导览由控制器的 `Guide` 部分搭建，“核心/常用”标签来自 `FeatureCatalog`；角色识别由 `ShortcutPanelService` 驱动，截图优先走 DXGI，比较和读名字的规则都在 Core，可以单独测试。
+Diagram (4.9.0): the tour and character recognition. The controller's `Guide` part builds the tour, with core and common marks from `FeatureCatalog`; `ShortcutPanelService` drives recognition, capturing through DXGI first, and the comparison and name rules live in Core where they are tested on their own.
+
 ```mermaid
 flowchart TB
-  OW["ShortcutOverlayWindow<br/>title bar, size, place"]
-  OC["ShortcutOverlayController<br/>content"]
+  subgraph win["Overlay window"]
+    direction TB
+    OW["ShortcutOverlayWindow<br/>title bar, size, place, fade"]
+    OC["ShortcutOverlayController<br/>content"]
+    GD["Controller.Guide<br/>first-use tour"]
+  end
   OLP["OverlayLayoutPolicy<br/>Core.Layout"]
+  FC["FeatureCatalog<br/>core and common"]
   VM["ShortcutPageViewModel"]
   SP["ShortcutPanelService"]
+  subgraph rec["Character recognition"]
+    direction TB
+    CF["CharacterFollow<br/>every 0.7 s"]
+    DD["DesktopDuplicationCapture<br/>DXGI"]
+    SC["CharacterScreenCapture<br/>screen DC"]
+    IM["CharacterImageMatcher<br/>Core.Online"]
+    TR["CharacterTextReader<br/>Windows.Media.Ocr"]
+    NR["CharacterNameReader<br/>Core.Online"]
+  end
   OW --> OC
   OW --> OLP
+  OC --> GD
+  GD --> FC
   OC --> VM
   OC -->|"IShortcutOverlayActions"| SP
+  SP --> CF
+  CF --> DD
+  CF -.->|"fallback"| SC
+  CF -->|"pictures first"| IM
+  CF -->|"then text"| TR
+  TR --> NR
 ```
 
-- 窗口：自己画的标题栏是拖动区域；高度跟随内容；可调大小；按显示器（设备名加分辨率）以 DIP 记住位置，保存在 `beta-shell.json` 的 `OverlayPlacements`；拖到工作区边缘 16 DIP 内贴边；跟随应用主题。
-  Window: its own title bar is the drag region; the height follows the content; it can be resized; its place is remembered per display in DIP (`OverlayPlacements` in `beta-shell.json`); it snaps within 16 DIP of an edge; it follows the app theme.
+- 窗口：自己画的标题栏是拖动区域；显示和收起时淡入淡出并轻微缩放（减少动画时不播放）；显示槽位图片时至少加宽到 580 DIP，这个宽度不保存；高度跟随内容；可调大小；按显示器（设备名加分辨率）以 DIP 记住位置，保存在 `beta-shell.json` 的 `OverlayPlacements`；拖到工作区边缘 16 DIP 内贴边；跟随应用主题。
+  Window: its own title bar is the drag region; it fades and scales slightly when shown and hidden (not with reduced motion); with slot pictures it widens to at least 580 DIP, a width that is never saved; the height follows the content; it can be resized; its place is remembered per display in DIP (`OverlayPlacements` in `beta-shell.json`); it snaps within 16 DIP of an edge; it follows the app theme.
 - 内容：标题栏（状态圆点、Mod 名称、状态图标、⋯ 菜单、关闭）、Mod 和目标窗口、发送开关、状态槽位、键帽、“保存预设”下拉按钮。需要用户处理的失败由 `ShortcutPageViewModel.ReportError` 标记，显示成红色 `InfoBar`。
   Content: title bar (status dot, Mod name, status icon, ⋯ menu, close), Mod and target window, send switch, state slots, key caps, the Save preset drop-down. Failures the user must act on are marked by `ShortcutPageViewModel.ReportError` and shown as a red InfoBar.
 - 角色识别（4.9.0）：浮窗的“自动识别角色”开关、状态行和“记住当前角色”由 `ShortcutPanelService.CharacterFollow.cs` 驱动。每 0.7 秒截取框选区域（`DesktopDuplicationCapture.cs` 用 DXGI Desktop Duplication，不行时退回 `CharacterScreenCapture.cs`），先和参考图比较（Core 的 `CharacterImageMatcher`，每个角色最多 6 张），没有把握时用 `CharacterTextReader.cs`（Windows.Media.Ocr）读文字，再由 Core 的 `CharacterNameReader` 和角色名、别名比较；连续 3 次一致才切换。
@@ -338,7 +364,7 @@ flowchart TB
 | `Dialogs/` | 每个对话框一个类，由 `DialogService` 显示。One class per dialog, shown by `DialogService`. |
 | `Controls/CommandPalette.cs` | Ctrl+K 命令面板：搜索页面、命令、全部功能（`Services/FeatureCatalog.cs`，写明位置和快捷键）、角色和当前仓库的所有 Mod，按组显示；“详细”样式不输入文字就按页面列出全部功能。选中一行只导航、选择或指出位置（`Controls/Spotlight.cs`），不部署。The Ctrl+K palette: one grouped search over pages, commands, every feature with its place and shortcut (`Services/FeatureCatalog.cs`), characters and Mods; the detailed style lists every feature before anything is typed. A pick only navigates, selects or points at a place (`Controls/Spotlight.cs`). |
 | `ShortcutInputService.cs`, `ShortcutProcessSecurity.cs`, `ShortcutPanelHotkey.cs` | 用 `SendInput` 发送按键、检查进程权限、注册全局快捷键。Sends keys with `SendInput`, checks process integrity, registers the global hotkey. |
-| `CharacterScreenCapture.cs` | 跟随出场角色时截取 HUD 区域。Captures the HUD region to follow the active character. |
+| `DesktopDuplicationCapture.cs`、`CharacterScreenCapture.cs`、`CharacterTextReader.cs` | 角色识别：用 DXGI Desktop Duplication 只把框选区域从显卡拷回内存（跨显示器、旋转屏、模式切换等情况退回屏幕截图）；用 Windows.Media.Ocr 读区域里的文字。Character recognition: copies only the chosen region from the graphics card with DXGI Desktop Duplication (falling back to a screen capture across displays, on a rotated display or after a mode change), and reads the region's text with Windows.Media.Ocr. |
 | `Online*Adapter.cs` | 在线页状态与图片加载的适配层（与 Core 测试共用）。Adapters for online page state and image loading, also compiled into Core tests. |
 | `UiCrashDiagnostics.cs` | 界面崩溃的本地诊断。Local diagnostics for UI crashes. |
 | `Models/` | 窗口使用的记录与配置类型，每个类型一个文件（如 `BetaShellConfig`、`WorkspaceRepository`、`ModPersistentSlot`）。Records and configuration types, one per file. |
@@ -392,14 +418,14 @@ flowchart TB
 
 | 目录 / Folder | 内容 / Contents |
 | --- | --- |
-| `Archives` | `ArchiveExtractor`（ZIP、7-Zip、Bandizip、Windows tar）、RAR5 与 7-Zip 清单校验、错误分类、导入布局。Extraction, listing checks, error kinds, import layout. |
+| `Archives` | `ArchiveExtractor`（ZIP、7-Zip、Bandizip、Windows tar）、RAR5 与 7-Zip 清单校验、错误分类、导入布局（`ArchiveImportLayout`：最多去掉 4 层单文件夹包装，更新时按原有 INI 路径保持深度）。Extraction, listing checks, error kinds, import layout (up to 4 levels of single-folder wrapping removed; updates keep the depth of the existing INI paths). |
 | `Configuration` | `config.ini` 读写、原子写入与损坏恢复（`ConfigurationFileStore`）、主题偏好、“新功能”何时显示（`WhatsNewPolicy`）。config.ini, atomic writes and recovery, theme preference, when What's New shows. |
 | `Deployment` | 部署布局与按角色单选/多选、目录联接、安装事务与回滚、复制记录（`CopyDeploymentLedger`）、文件与 INI 冲突检测、组合部署、旧库整理导入、角色文件夹规划。Layout and selection, junctions, transactions, copy records, conflicts, combination deployment, library import. |
 | `Presets` | 组合预设与恢复预览、组合包、持久参数引擎、变体导入、`d3dx_user.ini` 快照、热重载（`LoaderHotReload`）、保存前刷新加载器状态（`LoaderStateCapture`）、方案分享、默认槽位、菜单状态变量、预设图片、加载器自动保存间隔。Presets, bundles, persistent state, snapshots, hot reload, flush-before-capture, sharing, Default slots, preset pictures. |
-| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`；平时用 `SwitchableHttpHandler`：压缩、10 秒连接超时、连接最多复用 2 分钟、改代理后换新的连接池，翻译请求遇到 429 时只换自己的连接池）、图片和翻译的内存缓存（`OnlineImageMemoryCache`、`OnlineTranslationCache`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却，以及内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）。Every online request and its parsing, the HTTP client factory with sample mode and its handler (compression, connect timeout, bounded connection lifetime, a new pool after a proxy change), in-memory image and translation caches, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, browse and sort policies, cooldown, and which addresses the embedded GameBanana page may open. |
+| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`；平时用 `SwitchableHttpHandler`：压缩、10 秒连接超时、连接最多复用 2 分钟、改代理后换新的连接池，翻译请求遇到 429 时只换自己的连接池）、图片和翻译的内存缓存（`OnlineImageMemoryCache`、`OnlineTranslationCache`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却、内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）、批量检查更新（`GameBananaUpdateChecker`）、在线展示图的挑选和按同一张图分组（`OnlinePreviewSelectionPolicy`），以及角色识别的规则（`CharacterImageMatcher` 比较参考图，`CharacterNameReader` 把读到的文字对应到角色名和别名）。Every online request and its parsing, the HTTP client factory with sample mode and its handler (compression, connect timeout, bounded connection lifetime, a new pool after a proxy change), in-memory image and translation caches, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, browse and sort policies, cooldown, which addresses the embedded GameBanana page may open, batched update checks (`GameBananaUpdateChecker`), choosing and grouping online screenshots (`OnlinePreviewSelectionPolicy`), and the character recognition rules (`CharacterImageMatcher` for reference pictures, `CharacterNameReader` for matching read text to names and aliases). |
 | `Shortcuts` | INI 按键扫描与缓存、按键计划、描述格式化、游戏窗口识别、权限策略。Key binding scanning and cache, key plans, descriptions, game window detection, privilege policy. |
 | `Updates` | 版本与发布策略（`ApplicationReleasePolicy`）、读取最新版本、下载与 SHA-256 校验（`ApplicationUpdateClient`）、Mod 更新替换与恢复、更新页列表的状态、筛选、搜索与排序。Release policy, latest release, download and checksum, Mod update replacement, Updates list policies. |
-| `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录。Scanning, dashboard counts and path status, avatars, command palette search, workspace policies, XXMI launch, batch collections. |
+| `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、Mod 预览图（`ModPreviewImagePolicy`：排除 INI 引用的贴图、候选顺序、不覆盖已有文件的保存路径）、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录。Scanning, dashboard counts and path status, avatars, Mod previews (`ModPreviewImagePolicy`: leaving out textures referenced by INI files, candidate order, save paths that never overwrite), command palette search, workspace policies, XXMI launch, batch collections. |
 | `Endfield` | 桥接迁移与资格判断、干员目录解析、内置干员表（嵌入资源）、只读的 Mod 兼容检查（`EndfieldModCompatibility`：EFMI 版本、XXMI DLL、旧匹配写法、RabbitFX、Intel 合并骨架）。Bridge integration, operator catalog, embedded operator list, the read-only Mod compatibility check. |
 | `Layout` | 窗口、弹窗和页面布局策略：仪表盘、在线、设置（`SettingsLayoutPolicy`）、快捷键、更新、浮窗（`OverlayLayoutPolicy`）。Window, dialog and page layout policies, including the overlay's placement. |
 | `DeveloperTools` | 开发者工具和主程序共用的只读检查：安装位置（`DeveloperToolsLocation`）、复制记录与槽位检查（`StateRecordAudit`）、日志解析（`LogReader`）、缓存清单与清除规则（`CacheInventory`）、语言文件比较（`LanguageFileComparer`）、诊断统计（`DiagnosticSummary`）。Read-only checks shared by the Developer Tools and the app. |
@@ -420,6 +446,8 @@ flowchart LR
     GBW["GameBananaWebSession"]
     DEP["Core.Deployment"]
     PRE["Core.Presets"]
+    SPS["ShortcutPanelService"]
+    ODS["OnlineDownloadService"]
     UPD["Updater"]
   end
   subgraph app["WinUI3 folder"]
@@ -430,11 +458,13 @@ flowchart LR
     WVP["cache/<br/>gamebanana-webview2"]
     BK["backups/"]
     SN["snapshots/"]
+    CR["character-references/"]
   end
   subgraph user["User folders"]
     direction TB
     TM["Target Mods folder"]
     UI["d3dx_user.ini"]
+    MF["Mod folders<br/>preview images"]
   end
   SCS --> BSJ
   ADS --> DB
@@ -444,22 +474,25 @@ flowchart LR
   DEP --> BK
   PRE --> UI
   PRE --> SN
+  SPS --> CR
+  ODS --> MF
   UPD --> BK
 ```
 
 | 位置 / Location | 内容 / Contents | 写入方 / Written by |
 | --- | --- | --- |
 | `WinUI3/config.ini` | 主题、语言、快捷键说明、Mod 链接、在线安装来源（值为 Base64）。Theme, language, shortcut notes, Mod links, install origins (Base64 values). | `ConfigurationService`、`ShellConfigService` |
-| `WinUI3/beta-shell.json` | 仓库与路径（`Repositories`）、当前页面与界面状态、在线偏好、组合预设（`ConfigurationProfiles`）、状态槽位（`ModPersistentSlots`）、复制记录（`CopyDeployments`）、浮窗设置与位置（`OverlayPlacements`）、网络代理（`NetworkProxy`、`NetworkProxyAddress`）、已看过的“新功能”。Repositories, UI state, online preferences, presets, state slots, copy records, overlay settings and places, the network proxy, the What's New marker. | `ConfigurationService`、`ShellConfigService` |
+| `WinUI3/beta-shell.json` | 仓库与路径（`Repositories`）、当前页面与界面状态、在线偏好、组合预设（`ConfigurationProfiles`）、状态槽位（`ModPersistentSlots`）、复制记录（`CopyDeployments`）、浮窗设置与位置（`OverlayPlacements`）、网络代理（`NetworkProxy`、`NetworkProxyAddress`）、已看过的“新功能”和浮窗导览（`OverlayGuideSeen`）、本地标签和手动选的封面（`LocalLibraries`）。Repositories, UI state, online preferences, presets, state slots, copy records, overlay settings and places, the network proxy, the What's New and overlay tour markers (`OverlayGuideSeen`), local tags and chosen covers (`LocalLibraries`). | `ConfigurationService`、`ShellConfigService` |
 | `WinUI3/cache/app-index.db` | SQLite：在线分页、角色目录、详情、指标、收藏、仓库索引。Online pages, characters, details, metrics, favorites, repository index. | `AppDataStore` |
 | `WinUI3/cache/online-images` | 在线图片缓存，可重新生成。Re-creatable image cache. | `ImageService` |
 | `WinUI3/cache/gamebanana-webview2` | 点赞用的 GameBanana 网页的 WebView2 配置文件（含登录）。The WebView2 profile of the GameBanana page, including its sign-in. | WebView2；`GameBananaWebSession` 删除 / deletes |
 | `WinUI3/snapshots/user-ini`、`snapshots/preset-previews` | 整份 `d3dx_user.ini` 快照；状态槽位与组合预设的图片（不进诊断报告）。Whole `d3dx_user.ini` snapshots; preset pictures (never in diagnostics). | `Core.Presets` |
+| `WinUI3/character-references` | 每个仓库一个文件：角色识别的参考图（每个角色最多 6 张）和每个角色优先的 Mod。One file per repository: recognition references (up to 6 per character) and each character's preferred Mod. | `ShortcutPanelService` |
 | `WinUI3/backups` | 配置备份、安装事务备份、软件更新备份（`backups/updates`）、终末地启动设置与恢复点。Configuration, install, update and Endfield launch backups. | Core、更新器、启动组件 / Core, updater, launch component |
 | `WinUI3/diagnostics` | 快捷键发送记录、界面操作记录、崩溃诊断。Shortcut send log, UI action trail, crash diagnostics. | 主程序 / Application |
 | 加载器的 `d3dx_user.ini` / the loader's `d3dx_user.ini` | 加载器保存的 `global persist` 值；只在用户操作时读写，写入前备份。Loader-saved persistent values; read or written only on user actions, backed up first. | `ModPersistentPresetEngine`、`LoaderHotReload` |
 | 目标 Mods 文件夹 / target Mods folder | 部署的 Mod（复制或目录联接）。Deployed Mods (copies or junctions). | `Core.Deployment` |
-| Mod 文件夹 / Mod folders | `.imm_avatar.*` 头像、写入默认值时的 `.imm-persist-*.bak`。Avatars and default-write backups. | `CharacterFolderAvatars`、`ModPersistentPresetEngine` |
+| Mod 文件夹 / Mod folders | `.imm_avatar.*` 头像、写入默认值时的 `.imm-persist-*.bak`、从 GameBanana 下载的预览图（`preview*.*`，先写临时文件再改名，不覆盖已有文件或 INI 引用的贴图）。Avatars, default-write backups, and previews from GameBanana (`preview*.*`, written to a temporary file and renamed, never over an existing file or a texture referenced by an INI file). | `CharacterFolderAvatars`、`ModPersistentPresetEngine`、`OnlineDownloadService` |
 
 配置写入采用临时文件替换和轮换备份。外部网络只访问 GameBanana、米游社与 HoYoWiki、终末地官网、Google 翻译接口和 GitHub Releases；请求都在 Core 的客户端里，只有点赞用的 GameBanana 网页由 WebView2 直接加载。
 Configuration is written atomically with rotated backups. Network access is limited to GameBanana, the miHoYo wiki and HoYoWiki, the Endfield site, the Google translate endpoint and GitHub Releases; every request is made by a Core client, except the GameBanana page for likes, which WebView2 loads itself.
@@ -491,8 +524,8 @@ sequenceDiagram
 
 ### 8.2 在线下载与安装 / Online download and install
 
-图：在线页确认文件和目标文件夹后交给调度器排队；下载完成后解压、安装到角色或分类文件夹并记录来源。任务日志让中断的下载可以重试。
-Diagram: once the file and destination are confirmed, the Online page queues the task; after the download the archive is extracted, installed into the character or category folder, and its origin recorded. The task journal lets an interrupted download be retried.
+图：在线页确认文件和目标文件夹后交给调度器排队；下载完成后解压、安装到角色或分类文件夹并记录来源。Mod 自己没有预览图时，再保存最多 8 张 GameBanana 展示图。任务日志让中断的下载可以重试。
+Diagram: once the file and destination are confirmed, the Online page queues the task; after the download the archive is extracted, installed into the character or category folder, and its origin recorded. A Mod without its own preview gets up to 8 GameBanana screenshots. The task journal lets an interrupted download be retried.
 
 ```mermaid
 sequenceDiagram
@@ -507,6 +540,10 @@ sequenceDiagram
   Q->>X: extract
   X->>R: install Mod folder
   P->>P: record origin, update task
+  opt the Mod has no preview
+    Q->>G: screenshots (up to 8)
+    Q->>R: preview images
+  end
 ```
 
 ### 8.3 浮窗保存预设 / Overlay preset save
@@ -574,7 +611,58 @@ sequenceDiagram
   U->>A: start the launcher
 ```
 
-用户数据（`config.ini`、`beta-shell.json`、`cache/`、`backups/`、`snapshots/`、`diagnostics/`）不会被覆盖。User data folders are never overwritten.
+用户数据（`config.ini`、`beta-shell.json`、`cache/`、`backups/`、`snapshots/`、`diagnostics/`）不会被覆盖。更新器只删除它上一次装进来的文件（`.managed-files.txt`），所以 `character-references/` 这类运行后生成的文件夹也会保留。User data folders are never overwritten. The updater deletes only files it installed itself (`.managed-files.txt`), so folders created at run time such as `character-references/` stay too.
+
+### 8.6 浮窗角色识别 / Overlay character recognition
+
+图：每 0.7 秒截一次框选区域，先和参考图比较，没有把握时再读文字；同一个结果连续 3 次才切换到这个角色的 Mod。区域连续约 3.5 秒全黑或纯色时，状态行说明原因（独占全屏截不到画面）。尚未在真实游戏中核对。
+Diagram: every 0.7 seconds the chosen region is captured and compared with the reference pictures; without a confident match its text is read. The same result three times in a row switches to that character's Mod. About 3.5 seconds of black or flat frames make the status line explain why (an exclusive full-screen game cannot be captured). Not yet checked in a real game.
+
+```mermaid
+sequenceDiagram
+  participant F as CharacterFollow
+  participant C as Capture
+  participant M as ImageMatcher
+  participant O as TextReader
+  participant N as NameReader
+  participant S as Overlay
+  F->>C: region of the game window
+  C-->>F: pixels (DXGI or screen DC)
+  F->>M: compare with references
+  alt 85 % and 3 % ahead
+    M-->>F: character
+  else no confident match
+    F->>O: read text (Windows.Media.Ocr)
+    O-->>N: words
+    N-->>F: one character or none
+  end
+  F->>S: same character 3 times in a row
+  S->>S: select its Mod
+```
+
+### 8.7 检查 Mod 更新 / Checking Mods for updates
+
+图：已追踪的 Mod 每次最多 25 个一起查询，只取名字、更新时间、预览图和地址。遇到 429 在等待预算内只重试一次，否则停下剩余的批次；被截断时已查到的结果照常显示，但不记录这次检查的时间。离线测试样例模式（`IMM_ONLINE_FIXTURES`）仍然逐个查询。
+Diagram: tracked Mods are queried up to 25 at a time for only their name, update time, preview and address. A 429 is retried once within the wait budget, otherwise the remaining batches stop; a check cut short still shows what it found but does not record its time. The offline sample mode (`IMM_ONLINE_FIXTURES`) still asks one Mod at a time.
+
+```mermaid
+sequenceDiagram
+  participant U as Updates page
+  participant T as ModTrackingService
+  participant C as GameBananaUpdateChecker
+  participant G as GameBanana
+  U->>T: check tracked Mods
+  T->>C: item ids
+  loop up to 25 per request
+    C->>G: Core/Item/Data
+    G-->>C: name, mdate, preview, URL
+  end
+  opt rate limited (429)
+    C->>G: one retry, then stop
+  end
+  C-->>T: results and failed ids
+  T-->>U: new version, up to date or failed
+```
 
 ## 9. 构建、测试与发布 / Build, test and release
 

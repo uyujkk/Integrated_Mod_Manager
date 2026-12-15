@@ -16,7 +16,7 @@ The left navigation contains, from top to bottom:
 
 | Entry | Purpose |
 | --- | --- |
-| Search | Opens the search (`Ctrl+K`): in the detailed style it lists every feature and where it is, and takes you there; it also searches the pages and the current repository's characters and Mods, or runs Import Mod and Refresh repository |
+| Search | Opens the search (`Ctrl+K`): in the detailed style it lists every feature and where it is, and takes you there; it also searches the pages and the current repository's characters and Mods, or runs Import Mod and Refresh repository. Core and common features carry a label, and **Close** beside the search box closes it without `Esc` |
 | Dashboard | The current repository's status and counts, paths, a character overview, repository cards and quick actions; create or switch repositories; Endfield launch method |
 | Repositories | Characters, the Mod list and details; Files, Covers and combination presets; deployment, previews, shortcut notes and state slots |
 | Online | Browse GameBanana by character; a details drawer shows images, requirements and installed status, then download |
@@ -141,6 +141,13 @@ Supported: `.zip .zipx .7z .rar .cab .tar .tar.gz .tar.bz2 .tar.xz .tar.zst .gz 
 
 The app looks for `preview.*`, `cover.*`, `thumbnail.*` and `image.*`, then the first image in the Mod folder (PNG, JPG, BMP, GIF, WebP). The **Preview** tab in Details shows it at 16:9; drag an image onto the preview area to set it. Previews are kept when a Mod is updated.
 
+From 4.9.0:
+
+- Textures, normal maps, light maps and icons that a Mod's INI files refer to are never taken for previews.
+- A Mod with several previews shows arrows and "file name · N / M" in the preview area. Browsing does not change the cover; when the picture shown is not the cover, **Set as cover** in the corner saves it, and the choice follows a renamed character.
+- A Mod installed from the Online page without its own preview gets up to 8 of the GameBanana screenshots. A local Mod without a preview but with a known GameBanana source shows **Fetch preview from GameBanana**; nothing is fetched in bulk when a repository opens. When only some screenshots arrive, the button no longer shows; delete the `preview*` pictures in the Mod folder and fetch again to get the rest.
+- Saved or imported previews never overwrite an existing file or a texture an INI file refers to; they use a name such as `preview-2` instead.
+
 The information table below the preview shows:
 
 - **Source:** the source link, opened in the default browser; the pencil button edits it.
@@ -197,7 +204,7 @@ The top of the Updates page shows the check status of the tracked Mods and **Che
 
 ### 9.1 Tracked Mod updates
 
-Online installs record the remote ID, source link, preview and update time. Check manually or every day, three days or week (**Check interval** is below the list).
+Online installs record the remote ID, source link, preview and update time. Check manually or every day, three days or week (**Check interval** is below the list). From 4.9.0 up to 25 Mods are checked in one request; when GameBanana limits the requests, the Mods left out are checked next time.
 
 - Each row shows a thumbnail, the title, the recorded and latest dates, and a status: update available, check failed, not checked or up to date. Updates come first.
 - **All / Updates / Check failed / Up to date** above the list filter by status and show counts; the search box filters by name.
