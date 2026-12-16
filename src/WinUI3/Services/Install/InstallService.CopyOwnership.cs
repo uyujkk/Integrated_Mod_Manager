@@ -58,11 +58,18 @@ internal sealed partial class InstallService
     }
 
     /// <summary>The user took over external folders: from now on they are the named Mods' deployments.</summary>
-    public void AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
+    // Returns how many folders were taken over: one whose name no single repository Mod has is left alone.
+    public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
     {
         CopyDeploymentLedger ledger = CopyLedger(repository);
+        int adopted = 0;
         foreach (string deployed in deployedPaths)
-            if (CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed) is string source) ledger.Adopt(source, deployed);
-        _saveShellConfig();
+        {
+            if (CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed) is not string source) continue;
+            ledger.Adopt(source, deployed);
+            adopted++;
+        }
+        if (adopted > 0) _saveShellConfig();
+        return adopted;
     }
 }

@@ -100,15 +100,19 @@ internal sealed partial class WorkspaceService(AppServices services)
 
         string sourceDir = Paths.Source.Trim();
         string targetDir = Paths.Target.Trim();
+        // This scan is now the newest, so an older one still running leaves the progress to it: stopping here must
+        // clear it (core review of c11cd84, finding 23).
         if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir))
         {
             Status = T("LocalLibrary.ChooseAValidModStorageFolder");
+            SetScanning(false);
             return null;
         }
 
         if (!string.IsNullOrWhiteSpace(targetDir) && !Directory.Exists(targetDir))
         {
             Status = T("LocalLibrary.TheTargetFolderDoesNotExist");
+            SetScanning(false);
             return null;
         }
 

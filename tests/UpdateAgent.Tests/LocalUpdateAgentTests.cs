@@ -209,6 +209,87 @@ public sealed class LocalUpdateAgentTests
         Assert.False(File.Exists(Path.Combine(install, "WinUI3", "new.dll")));
     }
 
+    // Core review of c11cd84, finding 05: one locked file stopped the rollback, and the updater still said
+    // the previous version was restored.
+    [Fact]
+    public void PayloadTransaction_RollbackContinuesPastALockedFileAndNamesIt()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string backup = Path.Combine(directory.Path, "backup");
+        Directory.CreateDirectory(Path.Combine(payload, "WinUI3"));
+        Directory.CreateDirectory(Path.Combine(install, "WinUI3"));
+        foreach (string name in new[] { "a.dll", "b.dll", "c.dll" })
+        {
+            File.WriteAllText(Path.Combine(payload, "WinUI3", name), "new " + name);
+            File.WriteAllText(Path.Combine(install, "WinUI3", name), "old " + name);
+        }
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "added.dll"), "new file");
+        var createdFiles = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, []);
+        LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
+        string locked = Path.Combine(install, "WinUI3", "a.dll");
+
+        List<string> unrestored;
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            unrestored = LocalUpdateAgent.RollBackFiles(backup, install, createdFiles);
+        }
+
+        Assert.Contains(unrestored, entry => entry.StartsWith(locked, StringComparison.OrdinalIgnoreCase));
+        Assert.Single(unrestored);
+        Assert.Equal("new a.dll", File.ReadAllText(locked));
+        Assert.Equal("old b.dll", File.ReadAllText(Path.Combine(install, "WinUI3", "b.dll")));
+        Assert.Equal("old c.dll", File.ReadAllText(Path.Combine(install, "WinUI3", "c.dll")));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "added.dll")));
+        Assert.Equal("old a.dll", File.ReadAllText(Path.Combine(backup, "WinUI3", "a.dll")));
+
+        string message = LocalUpdateAgent.RollbackMessage(true, false, backup, unrestored, "copy failed");
+        Assert.DoesNotContain("were restored", message);
+        Assert.Contains(backup, message);
+        Assert.Contains(locked, message);
+        Assert.DoesNotContain("已恢复上一版本", LocalUpdateAgent.RollbackMessage(false, false, backup, unrestored, "copy failed"));
+        Assert.Contains("were restored", LocalUpdateAgent.RollbackMessage(true, true, backup, [], "copy failed"));
+    }
+
+    [Fact]
+    public void PayloadTransaction_RollbackDoesNotReportALockedFileTheUpdateNeverChanged()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string backup = Path.Combine(directory.Path, "backup");
+        Directory.CreateDirectory(payload);
+        Directory.CreateDirectory(install);
+        File.WriteAllText(Path.Combine(payload, "app.dll"), "new");
+        File.WriteAllText(Path.Combine(install, "app.dll"), "old");
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, []);
+        string locked = Path.Combine(install, "app.dll");
+
+        List<string> unrestored;
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            // The copy of the new file failed on the lock, so the installed file is still the old one.
+            unrestored = LocalUpdateAgent.RollBackFiles(backup, install, []);
+        }
+
+        Assert.Empty(unrestored);
+        Assert.Equal("old", File.ReadAllText(locked));
+    }
+
+    [Fact]
+    public void RollbackMessage_ListsAtMostEightFilesAndCountsTheRest()
+    {
+        List<string> files = Enumerable.Range(1, 11).Select(index => "file" + index + ".dll").ToList();
+
+        string message = LocalUpdateAgent.RollbackMessage(true, false, "backup", files, "error");
+
+        Assert.Contains("file8.dll", message);
+        Assert.DoesNotContain("file9.dll", message);
+        Assert.Contains("3 more", message);
+    }
+
     [Fact]
     public void PayloadTransaction_SuccessPreservesConfigurationAndRemovesObsoleteManagedFiles()
     {

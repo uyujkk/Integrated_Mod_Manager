@@ -137,25 +137,39 @@ internal static class LocalUpdateAgent
         }
         catch (Exception ex)
         {
+            // Only an empty list means the install is back as it was; anything left is named, never reported as restored
+            // (core review of c11cd84, finding 05).
+            List<string> unrestored;
             try
             {
-                RollBackFiles(backupFilesRoot, installRoot, createdFiles);
+                unrestored = RollBackFiles(backupFilesRoot, installRoot, createdFiles);
+            }
+            catch (Exception rollbackError)
+            {
+                unrestored = new List<string> { rollbackError.Message };
+            }
+
+            bool restored = unrestored.Count == 0;
+            try
+            {
                 File.WriteAllText(
                     LongPath(Path.Combine(installRoot, "update-rollback.log")),
-                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + ex);
-                TryRestartExistingApplication(launcherPath, installRoot);
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + ex
+                    + (restored ? string.Empty : Environment.NewLine + "Not restored:" + Environment.NewLine + string.Join(Environment.NewLine, unrestored)));
                 File.WriteAllText(Path.Combine(Path.GetTempPath(), "IntegratedModManagerUpdate-error.log"), ex.ToString());
             }
             catch
             {
-                // Reporting the failure must not hide it: the update has already been rolled back.
+                // Reporting the failure must not hide it.
             }
 
-            ShowError(
-                english
-                    ? "The local update failed. The previous version and configuration were restored.\n\n" + ex.Message
-                    : "本地更新失败，已恢复上一版本和现有配置。\n\n" + ex.Message,
-                english ? "Update Failed" : "更新失败");
+            // A half-restored install may mix old and new files: it is not started again.
+            if (restored)
+            {
+                TryRestartExistingApplication(launcherPath, installRoot);
+            }
+
+            ShowError(RollbackMessage(english, restored, backupFilesRoot, unrestored, ex.Message), english ? "Update Failed" : "更新失败");
             return 1;
         }
         finally
@@ -606,28 +620,93 @@ internal static class LocalUpdateAgent
         }
     }
 
-    internal static void RollBackFiles(string backupRoot, string installRoot, List<string> createdFiles)
+    /// <summary>
+    /// Removes the files the update added and copies every backed-up file back. Each file is tried on its own, so one
+    /// locked file does not stop the rest; returns the files that could not be put back (empty when all were).
+    /// </summary>
+    internal static List<string> RollBackFiles(string backupRoot, string installRoot, List<string> createdFiles)
     {
+        var unrestored = new List<string>();
         foreach (string createdFile in createdFiles)
         {
-            if (File.Exists(LongPath(createdFile)))
+            try
             {
-                File.Delete(LongPath(createdFile));
+                if (File.Exists(LongPath(createdFile)))
+                {
+                    File.Delete(LongPath(createdFile));
+                }
+            }
+            catch (Exception ex)
+            {
+                unrestored.Add(createdFile + " (" + ex.Message + ")");
             }
         }
 
         if (string.IsNullOrEmpty(backupRoot) || !Directory.Exists(LongPath(backupRoot)))
         {
-            return;
+            return unrestored;
         }
 
         foreach (string backupFile in GetFilesRecursive(backupRoot))
         {
-            string relativePath = GetRelativePath(backupRoot, backupFile);
-            string destinationFile = GetPathInsideRoot(installRoot, relativePath);
-            CreateDirectoryFor(destinationFile);
-            File.Copy(LongPath(backupFile), LongPath(destinationFile), true);
+            string destinationFile = backupFile;
+            try
+            {
+                string relativePath = GetRelativePath(backupRoot, backupFile);
+                destinationFile = GetPathInsideRoot(installRoot, relativePath);
+                // A file the update never changed (its copy failed, or it is preserved configuration) needs nothing,
+                // even when another program holds it open.
+                if (SameFileContent(backupFile, destinationFile))
+                {
+                    continue;
+                }
+
+                CreateDirectoryFor(destinationFile);
+                File.Copy(LongPath(backupFile), LongPath(destinationFile), true);
+            }
+            catch (Exception ex)
+            {
+                unrestored.Add(destinationFile + " (" + ex.Message + ")");
+            }
         }
+
+        return unrestored;
+    }
+
+    private static bool SameFileContent(string left, string right)
+    {
+        try
+        {
+            var leftInfo = new FileInfo(LongPath(left));
+            var rightInfo = new FileInfo(LongPath(right));
+            return rightInfo.Exists && leftInfo.Length == rightInfo.Length
+                && File.ReadAllBytes(LongPath(left)).SequenceEqual(File.ReadAllBytes(LongPath(right)));
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    internal static string RollbackMessage(bool english, bool restored, string backupFilesRoot, List<string> unrestored, string error)
+    {
+        if (restored)
+        {
+            return english
+                ? "The local update failed. The previous version and configuration were restored.\n\n" + error
+                : "本地更新失败，已恢复上一版本和现有配置。\n\n" + error;
+        }
+
+        const int shown = 8;
+        string files = string.Join("\n", unrestored.Take(shown));
+        if (unrestored.Count > shown)
+        {
+            files += english ? "\n... and " + (unrestored.Count - shown) + " more" : "\n……另有 " + (unrestored.Count - shown) + " 个";
+        }
+
+        return english
+            ? "The local update failed, and these files could not be restored. The app may now mix the old and new versions: do not start it. Copy them back from the backup folder, or reinstall.\n\nBackup folder: " + backupFilesRoot + "\n\n" + files + "\n\n" + error
+            : "本地更新失败，以下文件未能恢复。程序现在可能混有新旧两个版本，请先不要启动。请从备份文件夹把它们复制回去，或重新安装。\n\n备份文件夹：" + backupFilesRoot + "\n\n" + files + "\n\n" + error;
     }
 
     internal static bool IsPreserved(string relativePath)

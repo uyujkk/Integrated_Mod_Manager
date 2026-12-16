@@ -80,7 +80,9 @@ public interface ICharacterRenameReferences
     /// <summary>Rewrites the references in memory.</summary>
     void Migrate(CharacterRenamePlan plan);
 
-    /// <summary>Puts the references back as they were before <see cref="Migrate"/>.</summary>
+    /// <summary>
+    /// Puts the references back as they were before <see cref="Migrate"/>, also after a Migrate that failed partway.
+    /// </summary>
     void Revert();
 
     /// <summary>Writes the references to disk; throws when it cannot.</summary>
@@ -181,8 +183,10 @@ public static class CharacterRename
                 undo.Push(("remove link " + link.LinkPath, () => DirectoryLinkDeployment.RemoveLink(link.LinkPath)));
             }
 
-            references.Migrate(plan);
+            // Registered first: Migrate may change some references and then fail (a follow profile that cannot be
+            // read), and those must go back too (core review of c11cd84, finding 04).
             undo.Push(("saved references", references.Revert));
+            references.Migrate(plan);
             saveTried = true;
             references.Save();
         }
