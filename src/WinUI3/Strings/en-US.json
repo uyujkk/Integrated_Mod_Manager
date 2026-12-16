@@ -608,6 +608,7 @@
   "InstallTransactions.TheseBrokenLinksCouldNotBe": "These broken links could not be removed and were kept:\n",
   "InstallTransactions.UnableToCreateSafeRestoreStaging": "Unable to create safe restore staging directories.",
   "InstallTransactions.UnableToResolveAnInstalledDirectory": "Unable to resolve an installed directory junction.",
+  "InstallTransactions.RollbackIncomplete": "The restore failed, and these folders could not be put back as they were. Each line names the folder and, after the arrow, where its earlier content was kept; move it back by hand with the loader closed.\n{0}\n\nRestore error: {1}",
   "InstallTransactions.UndoModChange": "Undo Mod Change",
   "InstallTransactions.UndoTheMostRecentModCopy": "Undo the most recent mod copy, removal, or profile change and restore the previous files?",
   "InstallTransactions.Restored": "Restored the state before the last mod operation.",

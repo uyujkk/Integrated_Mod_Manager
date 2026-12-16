@@ -608,6 +608,7 @@
   "InstallTransactions.TheseBrokenLinksCouldNotBe": "以下失效联接无法移除，已保留：\n",
   "InstallTransactions.UnableToCreateSafeRestoreStaging": "无法创建安全恢复临时目录。",
   "InstallTransactions.UnableToResolveAnInstalledDirectory": "无法读取已安装目录联接的目标。",
+  "InstallTransactions.RollbackIncomplete": "还原失败，且以下文件夹未能恢复原状。每行列出文件夹，箭头后是它原先内容的保存位置；请在关闭加载器后手动移回。\n{0}\n\n还原错误：{1}",
   "InstallTransactions.UndoModChange": "撤销 Mod 操作",
   "InstallTransactions.UndoTheMostRecentModCopy": "撤销最近一次 Mod 复制、移除或方案切换，并恢复操作前文件？",
   "InstallTransactions.Restored": "已恢复上次 Mod 操作前的状态。",

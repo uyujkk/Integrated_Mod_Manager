@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
 namespace IntegratedModManager.Core.Infrastructure;
 
 public static class SafeDirectoryTree
@@ -85,7 +88,10 @@ public static class SafeDirectoryTree
     /// <summary>
     /// Deletes a directory tree without following links: a junction or symbolic link (the
     /// root or any nested one) is removed as a link, never by deleting what it points to.
-    /// A missing path is not an error.
+    /// Read-only files are deleted too, unless they have other hard links: the attribute belongs to the file, not the
+    /// name, so clearing it would change the copy kept elsewhere; such a file is refused with an
+    /// <see cref="IOException"/> naming it. A read-only file that cannot be deleted keeps its attribute (PR #192
+    /// re-check). A missing path is not an error.
     /// </summary>
     public static void Delete(string path)
     {
@@ -116,10 +122,74 @@ public static class SafeDirectoryTree
             }
             else
             {
-                File.Delete(entry.FullName);
+                // File.Delete refuses a read-only file; copies of Mods and their backups keep that attribute. Read
+                // from the file itself: a listing shows what the folder recorded, which for a hard link can be stale.
+                attributes = File.GetAttributes(entry.FullName);
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                {
+                    DeleteReadOnlyFile(entry.FullName, attributes);
+                }
+                else
+                {
+                    File.Delete(entry.FullName);
+                }
             }
         }
 
         Directory.Delete(path, false);
     }
+
+    private static void DeleteReadOnlyFile(string path, FileAttributes attributes)
+    {
+        if (HardLinkCount(path) > 1)
+        {
+            throw new IOException($"Not deleted: the read-only file has other hard links, and clearing its read-only attribute would change them too: {path}");
+        }
+
+        File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        try
+        {
+            File.Delete(path);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(path)) File.SetAttributes(path, attributes);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The delete's own error says more.
+            }
+            throw;
+        }
+    }
+
+    /// <summary>How many names the file has; 1 where it cannot be read (not NTFS, or not Windows).</summary>
+    internal static uint HardLinkCount(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return 1;
+        using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return GetFileInformationByHandle(handle, out ByHandleFileInformation information) ? information.NumberOfLinks : 1;
+    }
+
+    // BY_HANDLE_FILE_INFORMATION: its FILETIME fields are two DWORDs, so 4-byte packing keeps the layout.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public long CreationTime;
+        public long LastAccessTime;
+        public long LastWriteTime;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
 }
