@@ -13,6 +13,36 @@ public sealed class LocalUpdateAgentTests
         Assert.Single(result);
     }
 
+    // Core review of 4.9.0, P2: once the new version had started, a success log that could not be written threw into
+    // the rollback, which put the old files back under the running version.
+    [Fact]
+    public void RecordUpdateSuccess_AFailedLogDoesNotThrowAndOldBackupsAreStillPruned()
+    {
+        using var directory = new TemporaryDirectory();
+        string installRoot = Directory.CreateDirectory(Path.Combine(directory.Path, "install")).FullName;
+        Directory.CreateDirectory(Path.Combine(installRoot, "update-success.log"));
+        string backupsRoot = Path.Combine(directory.Path, "backups");
+        string[] backups = Enumerable.Range(1, 5).Select(index => Directory.CreateDirectory(Path.Combine(backupsRoot, "b" + index)).FullName).ToArray();
+        for (int index = 0; index < backups.Length; index++)
+            Directory.SetLastWriteTimeUtc(backups[index], new DateTime(2026, 12, 1 + index, 0, 0, 0, DateTimeKind.Utc));
+
+        LocalUpdateAgent.RecordUpdateSuccess(installRoot, Path.Combine(directory.Path, "update.zip"), backupsRoot, backups[0]);
+
+        Assert.True(Directory.Exists(Path.Combine(installRoot, "update-success.log")));
+        Assert.Equal(["b1", "b4", "b5"], Directory.GetDirectories(backupsRoot).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void RecordUpdateSuccess_WritesTheLog()
+    {
+        using var directory = new TemporaryDirectory();
+        string installRoot = Directory.CreateDirectory(Path.Combine(directory.Path, "install")).FullName;
+
+        LocalUpdateAgent.RecordUpdateSuccess(installRoot, Path.Combine(directory.Path, "update-4.9.1.zip"), Path.Combine(directory.Path, "none"), "x");
+
+        Assert.EndsWith("update-4.9.1.zip", File.ReadAllText(Path.Combine(installRoot, "update-success.log")));
+    }
+
     [Fact]
     public void NormalizeVersionLabel_ReplacesInvalidFileNameCharacters()
     {

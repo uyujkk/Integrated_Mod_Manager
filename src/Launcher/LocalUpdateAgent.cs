@@ -131,11 +131,8 @@ internal static class LocalUpdateAgent
                 throw new InvalidOperationException("The updated application did not start within 12 seconds.");
             }
 
-            File.WriteAllText(
-                LongPath(Path.Combine(installRoot, "update-success.log")),
-                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + Path.GetFileName(packagePath));
-            PruneUpdateBackups(updateBackupsRoot, updateBackupRoot, 3);
-
+            // The new version is running: from here nothing may roll it back.
+            RecordUpdateSuccess(installRoot, packagePath, updateBackupsRoot, updateBackupRoot);
             return 0;
         }
         catch (Exception ex)
@@ -312,6 +309,27 @@ internal static class LocalUpdateAgent
         {
             // If the old version cannot be restarted, the user starts it; the files are already restored.
         }
+    }
+
+    /// <summary>
+    /// Notes the update in update-success.log and prunes old update backups, once the new version has started. Neither
+    /// may fail the update: a log that could not be written rolled back a version that was already running (core review
+    /// of 4.9.0, P2).
+    /// </summary>
+    internal static void RecordUpdateSuccess(string installRoot, string packagePath, string backupsRoot, string currentBackupRoot)
+    {
+        try
+        {
+            File.WriteAllText(
+                LongPath(Path.Combine(installRoot, "update-success.log")),
+                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + Path.GetFileName(packagePath));
+        }
+        catch
+        {
+            // A note only: the update itself is done.
+        }
+
+        PruneUpdateBackups(backupsRoot, currentBackupRoot, 3);
     }
 
     private static void PruneUpdateBackups(string backupsRoot, string currentBackupRoot, int keepCount)
