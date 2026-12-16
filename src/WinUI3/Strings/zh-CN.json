@@ -309,6 +309,8 @@
   "Configuration.FailedToLoadConfigOlderConfig": "配置读取失败，已忽略旧配置。",
   "Configuration.FailedToSaveConfigButThe": "配置保存失败，但不影响当前使用。",
   "Configuration.FailedToSaveRepositoryConfig": "保存仓库配置失败。",
+  "Configuration.DamagedFileKeptAndBackupRestored": "{0} 已损坏，已自动恢复最近的备份。损坏前的内容保留在同一文件夹的 {1} 中。",
+  "Configuration.UnreadableShellConfigKept": "beta-shell.json 及其备份都无法读取，已载入默认设置。原内容已保留在同一文件夹的 {0} 中。",
   "Configuration.WasDamagedAndTheLatestBackup": "配置 {0} 损坏，已自动恢复最近备份。",
   "ConfigurationProfiles.CannotCreateProfile": "无法新建方案",
   "ConfigurationProfiles.DeleteConfigurationProfile": "删除配置方案",

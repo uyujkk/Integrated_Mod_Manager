@@ -21,12 +21,20 @@ internal sealed class ShellConfigService(string baseDirectory)
     public bool IsFirstInstall => !File.Exists(ConfigPath) && !File.Exists(ShellConfigPath);
 
     /// <summary>The file's text, or its latest valid backup when the file is damaged.</summary>
-    public string Read(string filePath, Func<string, bool> validator, out bool restoredFromBackup)
+    public string Read(string filePath, Func<string, bool> validator, out bool restoredFromBackup) =>
+        Read(filePath, validator, out restoredFromBackup, out _);
+
+    /// <param name="damagedCopy">When a backup was restored, the copy of what the damaged file held.</param>
+    public string Read(string filePath, Func<string, bool> validator, out bool restoredFromBackup, out string? damagedCopy)
     {
         ConfigurationReadResult result = _files.Read(filePath, validator);
         restoredFromBackup = result.RestoredFromBackup;
+        damagedCopy = result.DamagedCopy;
         return result.Text;
     }
 
     public void Write(string filePath, string content) => _files.Write(filePath, content);
+
+    /// <summary>See <see cref="ConfigurationFileStore.PreserveUnreadable"/>.</summary>
+    public string? PreserveUnreadable(string filePath) => _files.PreserveUnreadable(filePath);
 }

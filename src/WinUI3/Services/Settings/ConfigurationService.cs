@@ -95,7 +95,7 @@ internal sealed class ConfigurationService(AppServices services)
         bool loadedFromFile = false, repositoriesFromFile = false;
         try
         {
-            string shellJson = ReadConfigurationTextWithRecovery(_services.ShellConfig.ShellConfigPath, ConfigurationFileStore.IsJsonObject);
+            string shellJson = ReadConfigurationTextWithRecovery(_services.ShellConfig.ShellConfigPath, BetaShellConfig.IsValidText);
             BetaShellConfig? config = JsonSerializer.Deserialize<BetaShellConfig>(shellJson);
             _services.ShellConfig.ExtensionData = config?.ExtensionData;
             if (config is not null) RepositoryGameMigration.Apply(config, DefaultGameName, OnlineSourceRules.DefaultCategoryId);
@@ -238,8 +238,10 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, config?.GettingStartedTipsPending ?? false);
             loadedFromFile = true;
         }
-        catch
+        catch (Exception ex)
         {
+            _log("Load repository configuration", ex);
+            KeepUnreadableShellConfig();
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, savedPending: false);
             _services.Repositories.Items.Add(fallbackRepository);
             _services.Repositories.SelectedId = fallbackRepository.Id;
@@ -280,6 +282,21 @@ internal sealed class ConfigurationService(AppServices services)
         // Only with the user's own repositories loaded: they decide which copies count as duplicates, and a default
         // repository (no file, a broken one, or one whose list is empty or has no usable ID) would group them wrongly.
         if (loadedFromFile && repositoriesFromFile) DeduplicateTrackedMods();
+    }
+
+    // Neither the file nor a backup could be read, and the defaults loaded instead are written back on the next save.
+    // A copy keeps what the file held; the status says where.
+    private void KeepUnreadableShellConfig()
+    {
+        try
+        {
+            if (_services.ShellConfig.PreserveUnreadable(_services.ShellConfig.ShellConfigPath) is string copy)
+                _services.Workspace.Status = T("Configuration.UnreadableShellConfigKept", Path.GetFileName(copy));
+        }
+        catch (Exception ex)
+        {
+            _log("Keep unreadable repository configuration", ex);
+        }
     }
 
     /// <summary>
@@ -556,19 +573,43 @@ internal sealed class ConfigurationService(AppServices services)
         }
     }
 
+    /// <summary>
+    /// Writes config.ini and beta-shell.json, each tried even when the other fails. True only when both were written:
+    /// a failed beta-shell.json used to be logged and reported as saved (core review of c11cd84, finding 14). The
+    /// status names the file that failed.
+    /// </summary>
     public bool Save()
     {
         try
         {
             _saveSelectedRepositoryFromInputs();
-            WriteLegacyConfig();
-            SaveShell();
-            return true;
         }
         catch (Exception ex)
         {
             _log("Save configuration", ex);
             _services.Workspace.Status = T("Configuration.FailedToSaveConfigButThe");
+            return false;
+        }
+
+        bool legacySaved = TrySave("Save configuration", WriteLegacyConfig);
+        bool shellSaved = TrySave("Save repository configuration", () => SaveShell(throwOnError: true));
+        if (!legacySaved)
+            _services.Workspace.Status = T("Configuration.FailedToSaveConfigButThe");
+        else if (!shellSaved)
+            _services.Workspace.Status = T("Configuration.FailedToSaveRepositoryConfig");
+        return legacySaved && shellSaved;
+    }
+
+    private bool TrySave(string action, Action save)
+    {
+        try
+        {
+            save();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log(action, ex);
             return false;
         }
     }
@@ -593,10 +634,12 @@ internal sealed class ConfigurationService(AppServices services)
 
     private string ReadConfigurationTextWithRecovery(string filePath, Func<string, bool> validator)
     {
-        string text = _services.ShellConfig.Read(filePath, validator, out bool restoredFromBackup);
+        string text = _services.ShellConfig.Read(filePath, validator, out bool restoredFromBackup, out string? damagedCopy);
         if (restoredFromBackup)
         {
-            _services.Workspace.Status = T("Configuration.WasDamagedAndTheLatestBackup", Path.GetFileName(filePath));
+            _services.Workspace.Status = damagedCopy is null
+                ? T("Configuration.WasDamagedAndTheLatestBackup", Path.GetFileName(filePath))
+                : T("Configuration.DamagedFileKeptAndBackupRestored", Path.GetFileName(filePath), Path.GetFileName(damagedCopy));
         }
 
         return text;

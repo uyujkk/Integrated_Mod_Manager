@@ -1,5 +1,8 @@
+using System.Collections;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Online;
 using IntegratedModManager.Core.Repository;
 
@@ -164,4 +167,74 @@ public sealed class BetaShellConfig
     // Fields written by a newer version survive being saved by this one, so going back and forth loses nothing.
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Validator for beta-shell.json and its backups: the text must read as this class, no list or dictionary that is
+    /// declared non-nullable may be null ("Repositories": null failed in the game migration), and no list may hold an
+    /// empty entry where it holds settings objects. Unknown fields are fine (<see cref="ExtensionData"/>). Before, any
+    /// JSON object passed, so a field of the wrong type made loading fail later and the app start with a default
+    /// repository while a good backup was there (core review of c11cd84, finding 13).
+    /// </summary>
+    public static bool IsValidText(string text)
+    {
+        if (!ConfigurationFileStore.IsJsonObject(text)) return false;
+        BetaShellConfig? config;
+        try
+        {
+            config = JsonSerializer.Deserialize<BetaShellConfig>(text);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+
+        return config is not null && HasNoMissingSettings(config, new NullabilityInfoContext(), depth: 0);
+    }
+
+    // Walks the settings objects (this app's own classes) the file was read into.
+    private static bool HasNoMissingSettings(object settings, NullabilityInfoContext nullability, int depth)
+    {
+        if (depth > 16) return true;
+        foreach (PropertyInfo property in settings.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (property.GetIndexParameters().Length > 0 || property.GetMethod is null
+                || property.IsDefined(typeof(JsonIgnoreAttribute)) || property.IsDefined(typeof(JsonExtensionDataAttribute)))
+            {
+                continue;
+            }
+
+            Type type = property.PropertyType;
+            if (type.IsValueType || type == typeof(string)) continue;
+            object? value = property.GetValue(settings);
+            NullabilityInfo info = nullability.Create(property);
+            bool collection = typeof(IEnumerable).IsAssignableFrom(type);
+            if (value is null)
+            {
+                if (collection && info.ReadState == NullabilityState.NotNull) return false;
+                continue;
+            }
+
+            if (!collection)
+            {
+                if (IsSettingsClass(type) && !HasNoMissingSettings(value, nullability, depth + 1)) return false;
+                continue;
+            }
+
+            // A dictionary's entries are checked by value, a list's by element.
+            Type? elementType = type.IsGenericType ? type.GetGenericArguments()[^1] : null;
+            if (elementType is null || !IsSettingsClass(elementType)) continue;
+            IEnumerable entries = value is IDictionary dictionary ? dictionary.Values : (IEnumerable)value;
+            foreach (object? entry in entries)
+            {
+                if (entry is null || !HasNoMissingSettings(entry, nullability, depth + 1)) return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSettingsClass(Type type)
+        => type.IsClass && type != typeof(string)
+            && (type.Namespace?.StartsWith("ModFolderCopier", StringComparison.Ordinal) == true
+                || type.Namespace?.StartsWith("IntegratedModManager", StringComparison.Ordinal) == true);
 }

@@ -39,6 +39,41 @@ public sealed class BetaShellConfigCompatibilityTests
         AssertContains(JsonNode.Parse(original)!, JsonNode.Parse(saved)!, "$");
     }
 
+    // Core review of c11cd84, finding 13: any JSON object passed, so a field of the wrong type failed only later, and
+    // the app started with a default repository while a good backup was there.
+    [Theory]
+    [InlineData("v4.5.2")]
+    [InlineData("v4.6.1")]
+    public void IsValidText_AcceptsEveryReleasesFile(string version) => Assert.True(BetaShellConfig.IsValidText(Sample(version)));
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "OverlayPlacements": null, "LocalLibraries": null, "DefaultSlotSeeds": null }""")]
+    [InlineData("""{ "FromANewerVersion": { "Nested": [1, 2] }, "Repositories": [ { "Id": "a", "AlsoNewer": true } ] }""")]
+    public void IsValidText_AcceptsMissingListsAndUnknownFields(string text) => Assert.True(BetaShellConfig.IsValidText(text));
+
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData("[]")]
+    [InlineData("""{ "Repositories": "bad" }""")]
+    [InlineData("""{ "Repositories": [ { "Id": 5 } ] }""")]
+    [InlineData("""{ "WindowX": "left" }""")]
+    [InlineData("""{ "Repositories": [ null ] }""")]
+    [InlineData("""{ "ConfigurationProfiles": [ null ] }""")]
+    [InlineData("""{ "ModPersistentSlots": [ null ] }""")]
+    [InlineData("""{ "ModPersistentSlots": [ { "Id": "s", "Values": [ null ] } ] }""")]
+    [InlineData("""{ "CopyDeployments": [ null ] }""")]
+    [InlineData("""{ "LocalLibraries": { "repo": null } }""")]
+    // PR #194 re-check: a non-nullable list that is null passed, then failed in the game migration, so the app started
+    // with a default repository and skipped a good backup.
+    [InlineData("""{ "Repositories": null }""")]
+    [InlineData("""{ "ConfigurationProfiles": null }""")]
+    [InlineData("""{ "ModPersistentSlots": null }""")]
+    [InlineData("""{ "CopyDeployments": null }""")]
+    [InlineData("""{ "ModPersistentSlots": [ { "Id": "s", "Values": null } ] }""")]
+    [InlineData("""{ "Repositories": [ { "Id": "a", "CharacterCategoryMappings": null } ] }""")]
+    public void IsValidText_RejectsWrongTypesAndEmptyEntries(string text) => Assert.False(BetaShellConfig.IsValidText(text));
+
     [Fact]
     public void Sample_v452_ReadsItsSettingsAndLeavesLaterOnesUnset()
     {
