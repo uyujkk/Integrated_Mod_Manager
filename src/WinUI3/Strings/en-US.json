@@ -170,6 +170,7 @@
   "CombinationPresets.ExternalFoldersFound": "{0} folder(s) in the loader folder have a repository Mod's name but are not recognised as the manager's copies; they will not be removed. If they are copies you deployed earlier and then edited, choose “Take over”.",
   "CombinationPresets.TakeOverExternalFolders": "Take over {0} external folder(s)",
   "CombinationPresets.TakeOverExternalFoldersHint": "Treat these folders as the deployments of their Mods, so restoring a preset may remove or keep them.",
+  "CombinationPresets.NoExternalFolderTakenOver": "None of these folders could be taken over: each name matches no repository Mod, or several. Rename or move the folders, then restore again.",
   "CommandPalette.Close": "Close",
   "CommandPalette.CloseHint": "Close all features (Esc)",
   "Features.OverlayGuide": "Overlay tour (its core and common parts, one by one)",

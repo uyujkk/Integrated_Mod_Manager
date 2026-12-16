@@ -304,6 +304,40 @@ public sealed class CharacterRenameTests : IDisposable
         Assert.False(references.Saved);
     }
 
+    // Core review of c11cd84, finding 04: the presets were rewritten, then reading the follow profile failed.
+    [Fact]
+    public void Execute_AMigrationThatFailsPartwayPutsTheChangedReferencesBack()
+    {
+        string link = Link("TestModA", Path.Combine(OldCharacter, "TestModA"));
+        CharacterRenamePlan plan = CharacterRename.Prepare(OldCharacter, "RenamedCharacter", Loader);
+        var references = new PartlyFailingMigration();
+
+        var error = Assert.Throws<CharacterRenameException>(() => CharacterRename.Execute(plan, references));
+
+        Assert.True(error.RolledBack);
+        Assert.IsType<InvalidDataException>(error.InnerException);
+        Assert.True(Directory.Exists(OldCharacter));
+        Assert.Equal(Path.Combine(OldCharacter, "TestModA"), DirectoryLinkDeployment.TryGetStoredTarget(link), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal([@"TestCharacter\TestModA", @"OtherCharacter\OtherMod"], references.PresetPaths);
+        Assert.Equal(0, references.Saves);
+    }
+
+    private sealed class PartlyFailingMigration : ICharacterRenameReferences
+    {
+        private readonly ReferenceUndoLog _log = new();
+        public List<string> PresetPaths { get; } = [@"TestCharacter\TestModA", @"OtherCharacter\OtherMod"];
+        public int Saves { get; private set; }
+
+        public void Migrate(CharacterRenamePlan plan)
+        {
+            _log.RewriteAll(PresetPaths, plan.MapRelative);
+            throw new InvalidDataException("follow profile is not valid JSON");
+        }
+
+        public void Revert() => _log.Undo();
+        public void Save() => Saves++;
+    }
+
     private sealed class FailingMigration : ICharacterRenameReferences
     {
         public bool Saved { get; private set; }

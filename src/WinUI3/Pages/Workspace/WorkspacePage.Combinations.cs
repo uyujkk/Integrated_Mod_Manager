@@ -231,14 +231,21 @@ public sealed partial class WorkspacePage
 
     private async Task RestoreCombinationProfileAsync()
     {
-        if (_services.Combinations.IsApplying || _services.Slots.IsRestoring) return;
+        // Taking over external folders records them and shows the preview again (core review of c11cd84, finding 21).
+        while (await RestoreCombinationProfileOnceAsync()) { }
+    }
+
+    // True when the user took over external folders and the preview should be prepared again.
+    private async Task<bool> RestoreCombinationProfileOnceAsync()
+    {
+        if (_services.Combinations.IsApplying || _services.Slots.IsRestoring) return false;
         ModConfigurationProfile? profile = _services.Combinations.Selected();
         WorkspaceRepository? repository = _services.Repositories.Selected;
-        if (profile is null || repository is null) return;
+        if (profile is null || repository is null) return false;
         string userIni = CombinationUserIniTextBox.Text.Trim();
         string? transaction = null, stateBackup = null;
         ModPersistentRuntimeRestorePlan? runtimePlan = null;
-        bool started = false, committed = false, adopted = false;
+        bool started = false, committed = false;
         // The copy records go back with the folders when the restore is rolled back.
         List<CopyDeploymentRecord> copyRecords = _services.Install.CopyRecordsSnapshot();
         _services.Combinations.SetBusy(true);
@@ -258,13 +265,13 @@ public sealed partial class WorkspacePage
             if (choice == CombinationRestoreChoice.TakeOver)
             {
                 // The user recognises the external folders as old copies: record them and show the preview again.
-                _services.Install.AdoptCopies(repository, preview.Deployment!.Unowned);
-                adopted = true;
-                return;
+                if (_services.Install.AdoptCopies(repository, preview.Deployment!.Unowned) > 0) return true;
+                await ShowMessageAsync(T("CombinationPresets.NoExternalFolderTakenOver"), T("CombinationPresets.TakeOverExternalFolders", preview.Deployment!.Unowned.Count));
+                return false;
             }
-            if (choice != CombinationRestoreChoice.Restore) return;
+            if (choice != CombinationRestoreChoice.Restore) return false;
             if (repository.UseDirectoryLinks
-                && !await ConfirmSingleSelectionViolationsAsync(repository, preview.Deployment!.DesiredSources)) return;
+                && !await ConfirmSingleSelectionViolationsAsync(repository, preview.Deployment!.DesiredSources)) return false;
             ModCombinationDeploymentPlan deployment = preview.Deployment!;
             runtimePlan = preview.Runtime;
 
@@ -279,7 +286,7 @@ public sealed partial class WorkspacePage
                     .SelectMany(source => _services.Install.DetectModIniConflictsSafely(source, repository.TargetPath, deploymentTargets)
                         .Select(summary => ((string?)Path.GetFileName(source), summary)))
                     .ToList());
-                if ((conflicts.Count > 0 || iniConflicts.Count > 0) && !await _services.Install.ConfirmInstallConflictsAsync(conflicts, iniConflicts)) return;
+                if ((conflicts.Count > 0 || iniConflicts.Count > 0) && !await _services.Install.ConfirmInstallConflictsAsync(conflicts, iniConflicts)) return false;
             }
             // No confirmation dialog is a lock. Revalidate AFTER all confirmations.
             CombinationRestorePreview fresh = await Task.Run(() => CombinationRestorePreviewService.Prepare(request));
@@ -349,7 +356,7 @@ public sealed partial class WorkspacePage
             if (started) await RefreshListsAsync();
             _services.Combinations.SetBusy(false);
         }
-        if (adopted) await RestoreCombinationProfileAsync();
+        return false;
     }
 
     private Button? _exportCombinationBundleButton, _importCombinationBundleButton, _cancelCombinationBundleButton;
