@@ -7,6 +7,45 @@ public sealed class LegacyConfigFileTests
 {
     private static string E(string value) => LegacyConfigFile.Encode(value);
 
+    // PR #190 review, R4: the startup cleanup rewrote the whole file before the theme was loaded and turned a dark
+    // theme into light. Only the tracked Mods change now.
+    [Fact]
+    public void ReplaceOrigins_ChangesOnlyTheTrackedModsAndKeepsEveryOtherLine()
+    {
+        string kept = @"D:\Mods\Hero\Mod1", dropped = @"D:\Mods\HeroB\Mod2";
+        var config = new LegacyConfig { SourceDirectory = @"D:\Mods", TargetDirectory = @"D:\XXMI\Mods", DarkTheme = true, Language = "en" };
+        config.Bindings[kept] = [new ShortcutBinding("Ctrl+1", "toggle")];
+        config.ModLinks[kept] = "https://example.invalid/mod";
+        config.ModOrigins[kept] = new TrackedModOrigin { Path = kept, SourceSite = "GameBanana", ItemId = 42, DownloadFileId = "100" };
+        config.ModOrigins[dropped] = new TrackedModOrigin { Path = dropped, SourceSite = "GameBanana", ItemId = 42, DownloadFileId = "200" };
+        string text = LegacyConfigFile.Format(config) + "unknown_key=" + E("kept") + Environment.NewLine;
+        var remaining = new Dictionary<string, TrackedModOrigin> { [kept] = config.ModOrigins[kept] };
+
+        string result = LegacyConfigFile.ReplaceOrigins(text, remaining);
+
+        string[] before = text.Split(Environment.NewLine), after = result.Split(Environment.NewLine);
+        Assert.Equal(before.Where(line => !line.StartsWith("mod_origin=", StringComparison.Ordinal)),
+            after.Where(line => !line.StartsWith("mod_origin=", StringComparison.Ordinal)));
+        LegacyConfig parsed = LegacyConfigFile.Parse(result);
+        Assert.True(parsed.DarkTheme);
+        Assert.Equal("en", parsed.Language);
+        Assert.Equal("100", Assert.Single(parsed.ModOrigins).Value.DownloadFileId);
+        Assert.Equal(Array.IndexOf(before, before.First(line => line.StartsWith("mod_origin=", StringComparison.Ordinal))),
+            Array.IndexOf(after, after.First(line => line.StartsWith("mod_origin=", StringComparison.Ordinal))));
+    }
+
+    [Fact]
+    public void ReplaceOrigins_AddsTheLinesAtTheEndWhenTheFileHadNone()
+    {
+        string text = "source_dir=" + E(@"D:\Mods") + "\r\ntheme=" + E("dark") + "\r\n";
+        var origins = new Dictionary<string, TrackedModOrigin> { [@"D:\Mods\A\B"] = new() { SourceSite = "GameBanana", ItemId = 7 } };
+
+        string[] lines = LegacyConfigFile.ReplaceOrigins(text, origins).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("mod_origin=", lines[2], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Parse_ReadsEveryFieldOfAFileWrittenByEarlierVersions()
     {

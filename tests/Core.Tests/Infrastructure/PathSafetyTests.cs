@@ -52,6 +52,29 @@ public sealed class PathSafetyTests
         Assert.Throws<InvalidDataException>(() => PathSafety.ResolveInsideDirectory(root, sibling));
     }
 
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("A\\", true)]
+    [InlineData("", false)]
+    [InlineData("A\\B", false)]
+    [InlineData("..\\mods-old", false)]
+    public void IsDirectChild_AcceptsOnlyAFolderDirectlyInTheRoot(string relative, bool expected)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "imm-path-tests", "mods");
+
+        Assert.Equal(expected, PathSafety.IsDirectChild(Path.Combine(root, relative), root));
+        Assert.Equal(expected, PathSafety.IsDirectChild(Path.Combine(root, relative), root + Path.DirectorySeparatorChar));
+    }
+
+    [Fact]
+    public void IsDirectChild_WorksForADriveRoot()
+    {
+        string drive = Path.GetPathRoot(Path.GetTempPath())!;
+
+        Assert.True(PathSafety.IsDirectChild(Path.Combine(drive, "Mods"), drive));
+        Assert.False(PathSafety.IsDirectChild(drive, drive));
+    }
+
     [Fact]
     public void ResolveInsideDirectory_RejectsMissingRoot()
     {
