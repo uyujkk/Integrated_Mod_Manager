@@ -369,6 +369,8 @@ internal sealed partial class InstallService(AppServices services)
                 T("InstallTransactions.UnableToCreateSafeRestoreStaging"), ex),
             InstallTransactionErrorKind.UnresolvedInstalledLink => new IOException(
                 T("InstallTransactions.UnableToResolveAnInstalledDirectory"), ex),
+            InstallTransactionErrorKind.RollbackIncomplete => new IOException(
+                T("InstallTransactions.RollbackIncomplete", ErrorTags.DetailOf(ex) ?? string.Empty, ex.InnerException?.Message ?? string.Empty), ex),
             _ => null
         };
     }

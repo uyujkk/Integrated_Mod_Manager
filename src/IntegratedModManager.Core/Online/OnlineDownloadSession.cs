@@ -98,11 +98,26 @@ public sealed record OnlineTrackedInstallation(string Path, string Identity, boo
 
 public static class OnlineTrackingScopePolicy
 {
+    /// <summary>
+    /// The records to drop: a missing folder whose online Mod has a folder that exists in the same repository (or,
+    /// outside every repository, the same parent folder). When none of a group's folders exists, as with a drive that
+    /// is not mounted yet, every record stays (PR #190 review, R2). Records in <paramref name="unconfirmedRepositoryPaths"/>,
+    /// a repository the app made up because the saved list was missing or unusable, all stay too: which Mods belong
+    /// together is not known there (PR #190 re-check, R3).
+    /// </summary>
     public static IReadOnlyList<string> FindStaleDuplicatePaths(
-        IEnumerable<OnlineTrackedInstallation> installations, IEnumerable<string> repositoryPaths)
+        IEnumerable<OnlineTrackedInstallation> installations, IEnumerable<string> repositoryPaths,
+        IEnumerable<string>? unconfirmedRepositoryPaths = null)
     {
         string[] roots = repositoryPaths.ToArray();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unconfirmed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in unconfirmedRepositoryPaths ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            try { unconfirmed.Add(Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
+        }
+        var live = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stale = new List<string>();
         foreach (OnlineTrackedInstallation item in installations.OrderByDescending(item => item.Exists)
             .ThenByDescending(item => item.UpdatedAt ?? DateTimeOffset.MinValue)
@@ -112,8 +127,11 @@ public static class OnlineTrackingScopePolicy
             string scope;
             try { scope = GetScope(item.Path, roots); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
-            if (!seen.Add(scope + "\n" + item.Identity) && !item.Exists)
-                stale.Add(item.Path);
+            if (unconfirmed.Contains(scope)) continue;
+            // Existing folders come first, so a group's live copies are known before its missing ones.
+            string group = scope + "\n" + item.Identity;
+            if (item.Exists) live.Add(group);
+            else if (live.Contains(group)) stale.Add(item.Path);
         }
         return stale;
     }

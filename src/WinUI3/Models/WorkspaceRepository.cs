@@ -9,6 +9,14 @@ public sealed class WorkspaceRepository
 
     public string Name { get; set; } = "新建仓库";
 
+    /// <summary>
+    /// Made up by the app because the saved repository list was missing, unreadable, empty or without a usable ID,
+    /// and not confirmed by the user since. Tracked Mods in it are never dropped as duplicates (PR #190 re-check, R3).
+    /// Cleared when the user saves the repository in the editor. Not written while false.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Provisional { get; set; }
+
     public string SourcePath { get; set; } = string.Empty;
 
     public string TargetPath { get; set; } = string.Empty;

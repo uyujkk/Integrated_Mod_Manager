@@ -6,7 +6,7 @@ namespace IntegratedModManager.Core.Deployment;
 
 public enum InstallTransactionErrorKind
 {
-    /// <summary>A path to back up is outside the loader's target folder.</summary>
+    /// <summary>A path to back up is not a folder directly in the loader's target folder.</summary>
     TargetOutsideTargetRoot,
 
     /// <summary>A directory junction to back up points outside the repository.</summary>
@@ -18,7 +18,7 @@ public enum InstallTransactionErrorKind
     /// <summary>transaction.json is empty or an entry lacks its backup path.</summary>
     ManifestInvalid,
 
-    /// <summary>A recorded target is outside the target folder; rollback stops before any change.</summary>
+    /// <summary>A recorded target is not a folder directly in the current target folder; rollback stops before any change.</summary>
     RestoreTargetOutsideTargetRoot,
 
     /// <summary>The manifest names the same target twice.</summary>
@@ -53,7 +53,13 @@ public enum InstallTransactionErrorKind
     UnverifiedEarlierBackup,
 
     /// <summary>Conflict detection met an installed junction whose target cannot be read. Detail: the link path.</summary>
-    UnresolvedInstalledLink
+    UnresolvedInstalledLink,
+
+    /// <summary>
+    /// A restore failed, and putting some folders back failed too. Detail: each such folder and where its content
+    /// from before the restore was left, one per line. The inner exception is the restore's own failure.
+    /// </summary>
+    RollbackIncomplete
 }
 
 /// <summary>
@@ -93,10 +99,11 @@ public static class ModInstallTransactions
             foreach (string targetPath in affectedTargets.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string fullTargetPath = Path.GetFullPath(targetPath);
-                if (!PathSafety.IsSameOrInside(fullTargetPath, targetRoot))
+                // Every deployed Mod is a folder directly in the target root; never the root itself or deeper.
+                if (!PathSafety.IsDirectChild(fullTargetPath, targetRoot))
                 {
                     throw ErrorTags.Tag(
-                        new InvalidOperationException("Refused to back up a path outside the target folder."),
+                        new InvalidOperationException("Refused to back up a path that is not a folder directly in the target folder."),
                         InstallTransactionErrorKind.TargetOutsideTargetRoot);
                 }
 
@@ -202,6 +209,18 @@ public static class ModInstallTransactions
         string sourceRoot,
         Action<string, Exception>? log = null,
         bool keepReplacedFolders = false)
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders);
+
+    // deleteRestored removes a restored folder when the restore is undone, and move renames a folder; tests make them fail.
+    internal static IReadOnlyList<string> Rollback(
+        string transactionPath,
+        ModInstallTransaction transaction,
+        string targetRoot,
+        string sourceRoot,
+        Action<string, Exception>? log,
+        Action<string> deleteRestored,
+        Action<string, string> move,
+        bool keepReplacedFolders = false)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot);
@@ -218,65 +237,55 @@ public static class ModInstallTransactions
         }
         var kept = new List<string>();
 
-        foreach (RestoreItem item in restoreItems.Where(item => item.ExistedBefore))
-        {
-            if (!string.IsNullOrWhiteSpace(item.LinkTarget))
-            {
-                DirectoryLinkDeployment.CreateJunction(item.StagingPath, item.LinkTarget);
-            }
-            else
-            {
-                SafeDirectoryTree.Copy(item.BackupPath!, item.StagingPath);
-            }
-        }
-
         var switchedItems = new List<RestoreItem>();
         try
         {
+            // Staged inside the try: a copy that fails partway (a locked file) leaves no staging folder in the loader
+            // folder (core review of c11cd84, finding 08).
+            foreach (RestoreItem item in restoreItems.Where(item => item.ExistedBefore))
+            {
+                if (!string.IsNullOrWhiteSpace(item.LinkTarget))
+                {
+                    DirectoryLinkDeployment.CreateJunction(item.StagingPath, item.LinkTarget);
+                }
+                else
+                {
+                    SafeDirectoryTree.Copy(item.BackupPath!, item.StagingPath);
+                }
+            }
+
+            // The folder being swapped when something fails: its current content was moved aside, the backup is not
+            // in place yet. It is put back on its own, before the finished ones (PR #192 re-check).
+            RestoreItem? halfSwitched = null;
             try
             {
                 foreach (RestoreItem item in restoreItems)
                 {
-                    bool displacedCurrent = false;
                     if (Directory.Exists(item.TargetPath))
                     {
-                        Directory.Move(item.TargetPath, item.DisplacedPath);
-                        displacedCurrent = true;
+                        move(item.TargetPath, item.DisplacedPath);
+                        halfSwitched = item;
                     }
 
-                    try
+                    if (item.ExistedBefore)
                     {
-                        if (item.ExistedBefore)
-                        {
-                            Directory.Move(item.StagingPath, item.TargetPath);
-                        }
-                        switchedItems.Add(item);
+                        move(item.StagingPath, item.TargetPath);
                     }
-                    catch
-                    {
-                        if (displacedCurrent && Directory.Exists(item.DisplacedPath) && !Directory.Exists(item.TargetPath))
-                        {
-                            Directory.Move(item.DisplacedPath, item.TargetPath);
-                        }
-                        throw;
-                    }
+                    switchedItems.Add(item);
+                    halfSwitched = null;
                 }
             }
-            catch
+            catch (Exception failure)
             {
-                for (int index = switchedItems.Count - 1; index >= 0; index--)
-                {
-                    RestoreItem item = switchedItems[index];
-                    if (Directory.Exists(item.TargetPath))
-                    {
-                        SafeDirectoryTree.Delete(item.TargetPath);
-                    }
-                    if (Directory.Exists(item.DisplacedPath))
-                    {
-                        Directory.Move(item.DisplacedPath, item.TargetPath);
-                    }
-                }
-                throw;
+                var unrestored = new List<string>();
+                if (halfSwitched is not null) unrestored.AddRange(PutBackDisplaced(halfSwitched, move));
+                unrestored.AddRange(PutBack(switchedItems, deleteRestored, move));
+                if (unrestored.Count == 0) throw;
+                throw ErrorTags.Tag(
+                    new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
+                        + string.Join(Environment.NewLine, unrestored), failure),
+                    InstallTransactionErrorKind.RollbackIncomplete,
+                    string.Join(Environment.NewLine, unrestored));
             }
 
             foreach (RestoreItem item in switchedItems)
@@ -308,14 +317,66 @@ public static class ModInstallTransactions
         {
             foreach (RestoreItem item in restoreItems)
             {
-                if (Directory.Exists(item.StagingPath))
+                try
                 {
                     SafeDirectoryTree.Delete(item.StagingPath);
+                }
+                catch (Exception ex)
+                {
+                    // A cleanup failure must not hide the restore's own result.
+                    log?.Invoke("Restore cleanup", ex);
                 }
             }
         }
 
         return kept;
+    }
+
+    // Undoes the swaps newest first. Each folder is put back on its own, so one that cannot be (a locked file) does not
+    // leave the others in their restored state; returns the ones left behind (core review of c11cd84, finding 07).
+    // Moves the content set aside back. Whatever is at the target now was not put there by this restore, so it is
+    // never deleted: the content stays where it was set aside and the message says where.
+    private static IReadOnlyList<string> PutBackDisplaced(RestoreItem item, Action<string, string> move)
+    {
+        if (!Directory.Exists(item.DisplacedPath)) return [];
+        if (Directory.Exists(item.TargetPath) || File.Exists(item.TargetPath))
+            return [$"{item.TargetPath} <- {item.DisplacedPath} (another folder is at the target now)"];
+        try
+        {
+            move(item.DisplacedPath, item.TargetPath);
+            return [];
+        }
+        catch (Exception ex)
+        {
+            return [$"{item.TargetPath} <- {item.DisplacedPath} ({ex.Message})"];
+        }
+    }
+
+    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored, Action<string, string> move)
+    {
+        var unrestored = new List<string>();
+        for (int index = switchedItems.Count - 1; index >= 0; index--)
+        {
+            RestoreItem item = switchedItems[index];
+            try
+            {
+                if (Directory.Exists(item.TargetPath))
+                {
+                    deleteRestored(item.TargetPath);
+                }
+                if (Directory.Exists(item.DisplacedPath))
+                {
+                    move(item.DisplacedPath, item.TargetPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                unrestored.Add(Directory.Exists(item.DisplacedPath)
+                    ? $"{item.TargetPath} <- {item.DisplacedPath} ({ex.Message})"
+                    : $"{item.TargetPath} ({ex.Message})");
+            }
+        }
+        return unrestored;
     }
 
     private static List<RestoreItem> PlanRestore(
@@ -331,10 +392,12 @@ public static class ModInstallTransactions
         foreach (ModInstallBackupEntry entry in transaction.Entries)
         {
             string targetPath = Path.GetFullPath(entry.TargetPath);
-            if (!PathSafety.IsSameOrInside(targetPath, targetRoot))
+            // The target root may have moved since the backup: an entry that is now the root itself or a folder
+            // deeper inside it is not a deployed Mod of this root, and restoring it would remove unrelated files.
+            if (!PathSafety.IsDirectChild(targetPath, targetRoot))
             {
                 throw ErrorTags.Tag(
-                    new InvalidOperationException("The backup contains a path outside the target folder. Rollback was stopped."),
+                    new InvalidOperationException("The backup contains a path that is not a folder directly in the target folder. Rollback was stopped."),
                     InstallTransactionErrorKind.RestoreTargetOutsideTargetRoot);
             }
 

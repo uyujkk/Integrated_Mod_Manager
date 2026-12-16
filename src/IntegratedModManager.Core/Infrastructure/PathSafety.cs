@@ -38,6 +38,16 @@ public static class PathSafety
             && IsSameOrInsideNormalized(candidate, root);
     }
 
+    /// <summary>True only when <paramref name="candidatePath"/> sits directly in <paramref name="rootPath"/>: not the root, not deeper.</summary>
+    public static bool IsDirectChild(string candidatePath, string rootPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(candidatePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
+        string candidate = Normalize(candidatePath);
+        return Path.GetDirectoryName(candidate) is string parent
+            && string.Equals(Normalize(parent), Normalize(rootPath), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     private static bool IsSameOrInsideNormalized(string candidate, string root)

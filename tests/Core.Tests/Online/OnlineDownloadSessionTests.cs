@@ -157,12 +157,47 @@ public sealed class OnlineDownloadSessionTests
     }
 
     [Fact]
-    public void DedupWithoutRepositoryUsesConfirmedParent_AndNewestStaleRecordWins()
+    public void DedupWithoutRepositoryUsesConfirmedParent()
     {
-        var first = new OnlineTrackedInstallation(Child("first"), "id:42", false, DateTimeOffset.UnixEpoch);
-        var newest = new OnlineTrackedInstallation(Child("newest"), "ID:42", false, DateTimeOffset.UnixEpoch.AddDays(1));
+        var live = new OnlineTrackedInstallation(Child("live"), "ID:42", true);
+        var missing = new OnlineTrackedInstallation(Child("missing"), "id:42", false, DateTimeOffset.UnixEpoch.AddDays(1));
         var otherParent = new OnlineTrackedInstallation(Path.Combine(Destination, "other", "mod"), "id:42", false);
-        Assert.Equal([first.Path], OnlineTrackingScopePolicy.FindStaleDuplicatePaths([first, newest, otherParent], []));
+        Assert.Equal([missing.Path], OnlineTrackingScopePolicy.FindStaleDuplicatePaths([missing, live, otherParent], []));
+    }
+
+    // PR #190 review, R2: the repository's drive is not mounted, so no copy exists. Dropping one record then lost its
+    // download for good; with no live copy every record stays.
+    // PR #190 re-check, R3: with the saved repository list missing or unusable the app makes one up from the source
+    // folder. Which Mods belong together is unknown there, so the update check must not drop any of its records.
+    [Fact]
+    public void DedupKeepsEveryRecordInAnUnconfirmedRepository()
+    {
+        string madeUp = Child("MadeUp"), confirmed = Child("Confirmed");
+        OnlineTrackedInstallation[] installations =
+        [
+            new(Path.Combine(madeUp, "Hero", "Mod1"), "id:42", true),
+            new(Path.Combine(madeUp, "HeroB", "Mod2"), "id:42", false),
+            new(Path.Combine(confirmed, "Hero", "Mod1"), "id:42", true),
+            new(Path.Combine(confirmed, "HeroB", "Mod2"), "id:42", false)
+        ];
+
+        Assert.Equal([Path.Combine(confirmed, "HeroB", "Mod2")],
+            OnlineTrackingScopePolicy.FindStaleDuplicatePaths(installations, [madeUp, confirmed], [madeUp + Path.DirectorySeparatorChar, "", "bad\0path"]));
+    }
+
+    [Fact]
+    public void DedupKeepsEveryRecordOfAGroupWithoutAnExistingCopy()
+    {
+        string offline = Child("Offline"), online = Child("Online");
+        OnlineTrackedInstallation[] installations =
+        [
+            new(Path.Combine(offline, "Hero", "Mod1"), "id:42", false, DateTimeOffset.UnixEpoch),
+            new(Path.Combine(offline, "HeroB", "Mod2"), "id:42", false, DateTimeOffset.UnixEpoch.AddDays(1)),
+            new(Path.Combine(online, "Hero", "Mod1"), "id:42", true),
+            new(Path.Combine(online, "HeroB", "Mod2"), "id:42", false)
+        ];
+
+        Assert.Equal([Path.Combine(online, "HeroB", "Mod2")], OnlineTrackingScopePolicy.FindStaleDuplicatePaths(installations, [offline, online]));
     }
 
     [Fact]
