@@ -57,6 +57,42 @@ internal sealed partial class InstallService
         _saveShellConfig();
     }
 
+    /// <summary>
+    /// After a rollback that did not put every folder back: the records from before go back for the folders it did not
+    /// touch, and the touched ones get none, so whatever is there now counts as an external folder (kept, and taken over
+    /// only when the user says so) instead of the Mod an old record names.
+    /// </summary>
+    public void RestoreCopyRecordsExcept(IReadOnlyCollection<CopyDeploymentRecord> records, IEnumerable<string> unverifiedFolders)
+    {
+        var unverified = unverifiedFolders.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        RestoreCopyRecords(records.Where(record =>
+            !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
+    }
+
+    /// <summary>
+    /// What the loader folder holds under the Mod's name (core review of c11cd84, finding 03). An old copy claimed by
+    /// its content while checking is saved here, on the caller's thread.
+    /// </summary>
+    public async Task<ModDeploymentKind> DeploymentKindAsync(WorkspaceRepository repository, string modPath)
+    {
+        if (string.IsNullOrWhiteSpace(repository.TargetPath)) return ModDeploymentKind.NotDeployed;
+        string deployed = ModDeploymentLayout.DeployedPath(repository.TargetPath, modPath);
+        Func<string, string, bool> owns = OwnsCopy(repository);
+        ModDeploymentKind kind = await Task.Run(() => ModDeploymentIdentity.Of(modPath, deployed, owns));
+        SaveCopyRecordsIfChanged();
+        return kind;
+    }
+
+    /// <summary>Throws, naming the folder, unless the loader folder holds this Mod under its name.</summary>
+    public async Task EnsureDeployedAsThisModAsync(WorkspaceRepository repository, string modPath)
+    {
+        ModDeploymentKind kind = await DeploymentKindAsync(repository, modPath);
+        if (kind == ModDeploymentKind.NotDeployed) throw new InvalidDataException(T("PersistentSlots.DeployThisModUnderItsMatching"));
+        if (!ModDeploymentIdentity.IsThisMod(kind))
+            throw new InvalidDataException(T("PersistentSlots.DeployedFolderIsNotThisMod", ModDeploymentLayout.DeployedName(modPath)));
+    }
+
     /// <summary>The user took over external folders: from now on they are the named Mods' deployments.</summary>
     // Returns how many folders were taken over: one whose name no single repository Mod has is left alone.
     public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)

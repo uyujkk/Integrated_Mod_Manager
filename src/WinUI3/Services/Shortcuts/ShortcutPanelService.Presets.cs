@@ -91,9 +91,9 @@ internal sealed partial class ShortcutPanelService
                 ? configured : SlotService.TryGetDefaultPersistentIniPath(repository);
             if (userIni is null || !File.Exists(userIni))
                 throw new InvalidDataException(T("HotReload.SetTheUserIniFirst"));
-            if (string.IsNullOrWhiteSpace(repository.TargetPath)
-                || !Directory.Exists(ModDeploymentLayout.DeployedPath(repository.TargetPath, modPath)))
-                throw new InvalidDataException(T("PersistentSlots.DeployThisModUnderItsMatching"));
+            // The loader's values are read under the folder's name: only this Mod's own deployment counts
+            // (core review of c11cd84, finding 03).
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
 
             (ContentDialog dialog, TextBox nameBox) = SingleModPresetDialog.Create(_services, root.XamlRoot, relative,
                 candidate => _services.Slots.Items.Any(slot => slot.RepositoryId == repository.Id

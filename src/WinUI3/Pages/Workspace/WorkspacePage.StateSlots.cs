@@ -252,9 +252,7 @@ public sealed partial class WorkspacePage
             string? resultText = null;
             try
             {
-                if (string.IsNullOrWhiteSpace(repository.TargetPath)
-                    || !Directory.Exists(Path.Combine(repository.TargetPath, deployedName)))
-                    throw new InvalidDataException(T("PersistentSlots.DeployThisModUnderItsMatching"));
+                await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
                 IReadOnlyList<ModPersistentValue> values = await Task.Run(() => _services.Slots.ValuesToRestore(slot, modPath));
                 ModPersistentRuntimeRestorePlan plan = await Task.Run(() =>
                     ModPersistentPresetEngine.PlanRuntimeRestore(modPath, deployedName, userIni, values));
@@ -264,6 +262,8 @@ public sealed partial class WorkspacePage
                     T("PersistentSlots.SlotFileChangeAddAlreadyEqual", slot.Name, plan.Edit.Path, plan.ChangedCount, plan.AddedCount, plan.UnchangedCount),
                     _services.Slots.CanHotReloadLoader);
                 if (!restore) return;
+                // The dialog is no lock: the folder is checked again before anything is written.
+                await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
                 string? backup = await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan));
                 slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
                 repository.PersistentUserIniPath = userIni;
@@ -451,16 +451,16 @@ public sealed partial class WorkspacePage
         if (SelectedSlotContext() is not { } context) return;
         string deployedName = ModDeploymentLayout.DeployedName(context.ModPath);
         var directories = new List<string> { context.ModPath };
-        string? deployed = string.IsNullOrWhiteSpace(context.Repository.TargetPath)
-            ? null : ModDeploymentLayout.DeployedPath(context.Repository.TargetPath, context.ModPath);
-        if (deployed is not null && Directory.Exists(deployed) && !DirectoryLinkDeployment.IsDirectoryLink(deployed))
-        {
-            directories.Add(deployed);
-        }
-
         ModIniDefaultsPlan[] plans;
         try
         {
+            // The deployed copy is written only when it is this Mod's own; an external copy of the same name is never
+            // written (core review of c11cd84, finding 03). A link is this Mod's folder itself.
+            ModDeploymentKind kind = await _services.Install.DeploymentKindAsync(context.Repository, context.ModPath);
+            if (kind is ModDeploymentKind.ExternalCopy or ModDeploymentKind.ForeignLink)
+                throw new InvalidDataException(T("PersistentSlots.DeployedFolderIsNotThisMod", deployedName));
+            if (kind == ModDeploymentKind.OwnedCopy)
+                directories.Add(ModDeploymentLayout.DeployedPath(context.Repository.TargetPath, context.ModPath));
             plans = await Task.Run(() => directories
                 .Select(directory => ModPersistentPresetEngine.PlanModIniDefaults(directory, deployedName, context.Slot.Values))
                 .ToArray());
@@ -479,9 +479,17 @@ public sealed partial class WorkspacePage
         }
 
         string files = string.Join("\n", plans.SelectMany(plan => plan.Edits).Select(edit => edit.Path));
-        if (!await ShowDangerConfirmAsync(T("PersistentVariants.ConfirmWriteModDefaults", context.Slot.Name, plans[0].ChangedCount, files),
+        if (!await ShowDangerConfirmAsync(T("PersistentVariants.ConfirmWriteModDefaults", context.Slot.Name, changed, files),
                 T("PersistentVariants.WriteSlotAsModDefaults"), T("Dialogs.Write")))
         {
+            return;
+        }
+
+        // The dialog is no lock: the deployed folder must still be what was planned for.
+        ModDeploymentKind now = await _services.Install.DeploymentKindAsync(context.Repository, context.ModPath);
+        if ((now == ModDeploymentKind.OwnedCopy) != (directories.Count > 1) || now is ModDeploymentKind.ExternalCopy or ModDeploymentKind.ForeignLink)
+        {
+            await ShowMessageAsync(T("PersistentSlots.DeployedFolderIsNotThisMod", deployedName), T("PersistentVariants.CannotWriteModDefaults"));
             return;
         }
 
