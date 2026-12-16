@@ -38,6 +38,35 @@ public sealed class StartupLoadOrderTests
         Assert.Equal(SyntaxKind.LogicalAndExpression, guard.Condition.Kind());
     }
 
+    // Core review of c11cd84, finding 13: the shell file and its backups are checked as the class they are read into,
+    // and a file that cannot be read at all is copied aside before defaults are saved over it.
+    [Fact]
+    public void LoadShell_ChecksTheFileAsItsClassAndKeepsAnUnreadableOne()
+    {
+        MethodDeclarationSyntax load = Method("LoadShell");
+        InvocationExpressionSyntax read = Assert.Single(load.DescendantNodes().OfType<InvocationExpressionSyntax>(),
+            invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "ReadConfigurationTextWithRecovery" });
+        Assert.Equal("BetaShellConfig.IsValidText", read.ArgumentList.Arguments[1].ToString());
+
+        CatchClauseSyntax failure = Assert.Single(load.DescendantNodes().OfType<CatchClauseSyntax>());
+        Assert.Contains("KeepUnreadableShellConfig", CalledNames(failure));
+        Assert.Contains("PreserveUnreadable", CalledNames(Method("KeepUnreadableShellConfig")));
+    }
+
+    // Core review of c11cd84, finding 14: Save called SaveShell without throwOnError, so a beta-shell.json that could
+    // not be written was only logged and Save still returned true.
+    [Fact]
+    public void Save_WritesTheShellStrictlyAndReturnsBothResults()
+    {
+        MethodDeclarationSyntax save = Method("Save");
+        InvocationExpressionSyntax shell = Assert.Single(save.DescendantNodes().OfType<InvocationExpressionSyntax>(),
+            invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "SaveShell" });
+        Assert.Equal("throwOnError: true", Assert.Single(shell.ArgumentList.Arguments).ToString());
+        Assert.Contains(save.DescendantNodes().OfType<IdentifierNameSyntax>(), name => name.Identifier.ValueText == "WriteLegacyConfig");
+        ReturnStatementSyntax last = save.Body!.Statements.OfType<ReturnStatementSyntax>().Last();
+        Assert.Equal("legacySaved && shellSaved", last.Expression!.ToString());
+    }
+
     // PR #190 review, R4: rewriting the whole config.ini at startup stored the default theme.
     [Fact]
     public void TrackedModDeduplication_RewritesOnlyTheTrackedModsOfConfigIni()
@@ -53,7 +82,7 @@ public sealed class StartupLoadOrderTests
     private static MethodDeclarationSyntax Method(string name)
         => Assert.Single(Methods, method => method.Identifier.ValueText == name);
 
-    private static string[] CalledNames(MethodDeclarationSyntax method)
+    private static string[] CalledNames(SyntaxNode method)
         => method.DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Select(invocation => invocation.Expression switch
             {

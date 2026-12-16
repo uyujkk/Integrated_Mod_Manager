@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Online;
 using IntegratedModManager.Core.Repository;
 
@@ -164,4 +165,31 @@ public sealed class BetaShellConfig
     // Fields written by a newer version survive being saved by this one, so going back and forth loses nothing.
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Validator for beta-shell.json and its backups: the text must read as this class, and the lists the app relies
+    /// on must have no empty entries. Unknown fields are fine (<see cref="ExtensionData"/>). Before, any JSON object
+    /// passed, so a field of the wrong type made loading fail later and the app start with a default repository while
+    /// a good backup was there (core review of c11cd84, finding 13).
+    /// </summary>
+    public static bool IsValidText(string text)
+    {
+        if (!ConfigurationFileStore.IsJsonObject(text)) return false;
+        BetaShellConfig? config;
+        try
+        {
+            config = JsonSerializer.Deserialize<BetaShellConfig>(text);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+
+        return config is not null
+            && config.Repositories?.Contains(null!) != true
+            && config.ConfigurationProfiles?.Contains(null!) != true
+            && config.ModPersistentSlots?.All(slot => slot is not null && slot.Values?.Contains(null!) != true) != false
+            && config.CopyDeployments?.Contains(null!) != true
+            && config.LocalLibraries?.Values.Contains(null!) != true;
+    }
 }

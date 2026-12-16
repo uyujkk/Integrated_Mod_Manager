@@ -22,6 +22,48 @@ public sealed class ConfigurationFileStoreTests : IDisposable
         }
     }
 
+    // Core review of c11cd84, finding 13: with the shell validator a file whose field has the wrong type falls back to
+    // the newest backup that reads, instead of passing as "a JSON object" and failing later.
+    [Fact]
+    public void Read_WithTheShellValidatorRestoresTheBackupOfAFileWithAWrongType()
+    {
+        string shell = Path.Combine(_root, "beta-shell.json");
+        const string good = """{ "Repositories": [ { "Id": "repoA", "SourcePath": "D:\\Mods" } ] }""";
+        ConfigurationFileStore store = Store();
+        store.Write(shell, good);
+        store.Write(shell, """{ "Repositories": [] }""");
+        File.WriteAllText(shell, """{ "Repositories": "bad" }""");
+
+        ConfigurationReadResult result = store.Read(shell, ModFolderCopier.WinUI.BetaShellConfig.IsValidText);
+
+        // The second write backed up the first; the second's content was then overwritten by the damaged one.
+        Assert.True(result.RestoredFromBackup);
+        Assert.Equal(good, result.Text);
+        Assert.Equal(result.Text, File.ReadAllText(shell));
+    }
+
+    [Fact]
+    public void PreserveUnreadable_KeepsACopyOnceAndNothingForAMissingFile()
+    {
+        string shell = Path.Combine(_root, "beta-shell.json");
+        ConfigurationFileStore store = Store();
+        Assert.Null(store.PreserveUnreadable(shell));
+        File.WriteAllText(shell, """{ "Repositories": "bad" }""");
+
+        string copy = Assert.IsType<string>(store.PreserveUnreadable(shell));
+        _now = _now.AddMinutes(1);
+        string again = Assert.IsType<string>(store.PreserveUnreadable(shell));
+        File.WriteAllText(shell, """{ "Repositories": 7 }""");
+        string other = Assert.IsType<string>(store.PreserveUnreadable(shell));
+
+        Assert.Equal(_root, Path.GetDirectoryName(copy));
+        Assert.StartsWith("beta-shell.json.unreadable-", Path.GetFileName(copy), StringComparison.Ordinal);
+        Assert.Equal("""{ "Repositories": "bad" }""", File.ReadAllText(copy));
+        Assert.Equal(copy, again);
+        Assert.NotEqual(copy, other);
+        Assert.Equal("""{ "Repositories": 7 }""", File.ReadAllText(other));
+    }
+
     [Fact]
     public void Write_ReplacesTheFileWithoutBomOrTemporaryLeftovers()
     {

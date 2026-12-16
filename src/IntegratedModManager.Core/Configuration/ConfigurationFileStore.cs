@@ -109,6 +109,30 @@ public sealed class ConfigurationFileStore
         }
     }
 
+    /// <summary>
+    /// Copies a file that neither it nor any backup could be read from to "name.unreadable-time" beside it, before the
+    /// app writes defaults over it, so what it held can still be repaired by hand (core review of c11cd84, finding
+    /// 13). Returns the copy, or null when there is no such file. An identical earlier copy is reused.
+    /// </summary>
+    public string? PreserveUnreadable(string filePath)
+    {
+        lock (_sync)
+        {
+            if (!File.Exists(filePath)) return null;
+            byte[] content = File.ReadAllBytes(filePath);
+            string directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? AppContext.BaseDirectory;
+            string name = Path.GetFileName(filePath);
+            foreach (string earlier in Directory.EnumerateFiles(directory, name + ".unreadable-*", SearchOption.TopDirectoryOnly))
+            {
+                if (File.ReadAllBytes(earlier).AsSpan().SequenceEqual(content)) return earlier;
+            }
+
+            string copy = Path.Combine(directory, $"{name}.unreadable-{_clock():yyyyMMdd-HHmmssfff}");
+            File.WriteAllBytes(copy, content);
+            return copy;
+        }
+    }
+
     /// <summary>Validator for JSON configuration: the text must parse to a JSON object.</summary>
     public static bool IsJsonObject(string text)
     {

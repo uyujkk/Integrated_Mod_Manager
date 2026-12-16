@@ -29,4 +29,7 @@ internal sealed class ShellConfigService(string baseDirectory)
     }
 
     public void Write(string filePath, string content) => _files.Write(filePath, content);
+
+    /// <summary>See <see cref="ConfigurationFileStore.PreserveUnreadable"/>.</summary>
+    public string? PreserveUnreadable(string filePath) => _files.PreserveUnreadable(filePath);
 }
