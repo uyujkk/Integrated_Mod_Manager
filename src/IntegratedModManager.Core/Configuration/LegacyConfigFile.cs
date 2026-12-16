@@ -183,22 +183,37 @@ public static class LegacyConfigFile
             }
         }
 
-        foreach ((string path, TrackedModOrigin origin) in config.ModOrigins.OrderBy(item => item.Key, StringComparer.CurrentCultureIgnoreCase))
-        {
-            lines.Add(ModOriginKey + Join(
-                path,
-                origin.SourceSite,
-                origin.ItemId.ToString(CultureInfo.InvariantCulture),
-                origin.Title,
-                origin.ProfileUrl,
-                origin.PreviewUrl ?? string.Empty,
-                origin.LastKnownUpdatedAt?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
-                origin.DownloadFileId,
-                origin.DownloadFileName));
-        }
-
+        lines.AddRange(OriginLines(config.ModOrigins));
         return string.Join(Environment.NewLine, lines) + Environment.NewLine;
     }
+
+    /// <summary>
+    /// Rewrites only the tracked Mods (the mod_origin lines) of a config.ini text; every other line, the paths, theme,
+    /// language, bindings and links, stays exactly as written. The new lines take the place of the first old one.
+    /// </summary>
+    public static string ReplaceOrigins(string text, IReadOnlyDictionary<string, TrackedModOrigin> origins)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(origins);
+        List<string> lines = SplitLines(text).ToList();
+        int first = lines.FindIndex(line => line.StartsWith(ModOriginKey, StringComparison.Ordinal));
+        lines.RemoveAll(line => line.StartsWith(ModOriginKey, StringComparison.Ordinal));
+        lines.InsertRange(first < 0 ? lines.Count : first, OriginLines(origins));
+        return string.Join(Environment.NewLine, lines) + Environment.NewLine;
+    }
+
+    private static IEnumerable<string> OriginLines(IEnumerable<KeyValuePair<string, TrackedModOrigin>> origins)
+        => origins.OrderBy(item => item.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(item => ModOriginKey + Join(
+                item.Key,
+                item.Value.SourceSite,
+                item.Value.ItemId.ToString(CultureInfo.InvariantCulture),
+                item.Value.Title,
+                item.Value.ProfileUrl,
+                item.Value.PreviewUrl ?? string.Empty,
+                item.Value.LastKnownUpdatedAt?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
+                item.Value.DownloadFileId,
+                item.Value.DownloadFileName));
 
     public static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
 

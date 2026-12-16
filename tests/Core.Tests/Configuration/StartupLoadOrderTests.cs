@@ -6,7 +6,9 @@ namespace IntegratedModManager.Core.Tests;
 
 // Core review of c11cd84, finding 02: config.ini loads before beta-shell.json. A save from LoadLegacy wrote the
 // still-empty repositories, presets, slots and copy records into beta-shell.json, and LoadShell then pruned the
-// preset pictures as orphans. ConfigurationService needs the whole window to run, so its order is checked in source.
+// preset pictures as orphans. ConfigurationService needs the whole window to run, so its order is checked in source;
+// the behaviour it relies on is tested in OnlineDownloadSessionTests (which records go) and LegacyConfigFileTests
+// (which lines of config.ini change).
 public sealed class StartupLoadOrderTests
 {
     private static readonly MethodDeclarationSyntax[] Methods = ReadConfigurationServiceMethods();
@@ -23,14 +25,27 @@ public sealed class StartupLoadOrderTests
         Assert.DoesNotContain("DeduplicateTrackedMods", calls);
     }
 
+    // PR #190 review, R3: a default repository (empty list, no usable ID) must not decide what counts as a duplicate.
     [Fact]
-    public void TrackedModDeduplication_RunsAfterTheShellLoadsAndWritesOnlyConfigIni()
+    public void TrackedModDeduplication_RunsOnlyWhenTheShellAndItsRepositoriesCameFromTheFile()
     {
-        Assert.Contains("DeduplicateTrackedMods", CalledNames(Method("LoadShell")));
+        InvocationExpressionSyntax call = Assert.Single(Method("LoadShell").DescendantNodes().OfType<InvocationExpressionSyntax>(),
+            invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "DeduplicateTrackedMods" });
+        IfStatementSyntax guard = Assert.IsType<IfStatementSyntax>(call.Ancestors().First(node => node is StatementSyntax and not ExpressionStatementSyntax));
+        string[] conditions = guard.Condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Select(name => name.Identifier.ValueText).ToArray();
+        Assert.Equal(["loadedFromFile", "repositoriesFromFile"], conditions);
+        Assert.IsType<BinaryExpressionSyntax>(guard.Condition);
+        Assert.Equal(SyntaxKind.LogicalAndExpression, guard.Condition.Kind());
+    }
 
+    // PR #190 review, R4: rewriting the whole config.ini at startup stored the default theme.
+    [Fact]
+    public void TrackedModDeduplication_RewritesOnlyTheTrackedModsOfConfigIni()
+    {
         string[] calls = CalledNames(Method("DeduplicateTrackedMods"));
         Assert.Contains("Deduplicate", calls);
-        Assert.Contains("WriteLegacyConfig", calls);
+        Assert.Contains("ReplaceOrigins", calls);
+        Assert.DoesNotContain("WriteLegacyConfig", calls);
         Assert.DoesNotContain("Save", calls);
         Assert.DoesNotContain("SaveShell", calls);
     }

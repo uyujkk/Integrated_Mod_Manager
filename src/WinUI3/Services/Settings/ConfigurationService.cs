@@ -91,7 +91,7 @@ internal sealed class ConfigurationService(AppServices services)
             return;
         }
 
-        bool loadedFromFile = false;
+        bool loadedFromFile = false, repositoriesFromFile = false;
         try
         {
             string shellJson = ReadConfigurationTextWithRecovery(_services.ShellConfig.ShellConfigPath, ConfigurationFileStore.IsJsonObject);
@@ -103,6 +103,9 @@ internal sealed class ConfigurationService(AppServices services)
             {
                 _services.Repositories.Items.AddRange(config.Repositories.Where(repository => !string.IsNullOrWhiteSpace(repository.Id)));
             }
+
+            // Recorded before the default repository below fills an empty list (PR #190 review, R3).
+            repositoriesFromFile = _services.Repositories.Items.Count > 0;
 
             if (_services.Repositories.Items.Count == 0)
             {
@@ -273,23 +276,26 @@ internal sealed class ConfigurationService(AppServices services)
 
         _applySelectedRepositoryToInputs();
 
-        // Only with the real repositories loaded: they decide which copies count as duplicates, and a fallback
-        // repository would group them wrongly.
-        if (loadedFromFile) DeduplicateTrackedMods();
+        // Only with the user's own repositories loaded: they decide which copies count as duplicates, and a default
+        // repository (no file, a broken one, or one whose list is empty or has no usable ID) would group them wrongly.
+        if (loadedFromFile && repositoriesFromFile) DeduplicateTrackedMods();
     }
 
     /// <summary>
-    /// Stops tracking a missing folder when another folder of the same repository tracks the same online Mod.
-    /// The tracked Mods live in config.ini only, so only config.ini is written. It used to run inside
-    /// <see cref="LoadLegacy"/> and call <see cref="Save"/>, which wrote beta-shell.json before it was loaded and
-    /// emptied the repositories, presets, slots and copy records (core review of c11cd84, finding 02).
+    /// Stops tracking a missing folder when another folder of the same repository, one that exists, tracks the same
+    /// online Mod. The tracked Mods live in config.ini, and only their lines are rewritten: at startup the theme and
+    /// other settings are not applied yet, so writing the whole file would store defaults (PR #190 review, R4). It used
+    /// to run inside <see cref="LoadLegacy"/> and call <see cref="Save"/>, which wrote beta-shell.json before it was
+    /// loaded and emptied the repositories, presets, slots and copy records (core review of c11cd84, finding 02).
     /// </summary>
     internal void DeduplicateTrackedMods()
     {
         if (!_services.Tracking.Deduplicate()) return;
         try
         {
-            WriteLegacyConfig();
+            string path = _services.ShellConfig.ConfigPath;
+            string text = ReadConfigurationTextWithRecovery(path, LegacyConfigFile.IsValid);
+            WriteConfigurationTextWithBackup(path, LegacyConfigFile.ReplaceOrigins(text, _services.Tracking.Origins));
         }
         catch (Exception ex)
         {
