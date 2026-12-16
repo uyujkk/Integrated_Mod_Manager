@@ -25,15 +25,24 @@ public sealed class CopyDeploymentRecord
 public static class CopyDeploymentOrigin
 {
     public const string Copied = "copied";
-    public const string ClaimedByContent = "claimed";
+
+    /// <summary>Claimed because every file's content was identical.</summary>
+    public const string ClaimedByContent = "claimed-content";
+
+    /// <summary>
+    /// Claimed by 4.9.0 and earlier, by file names and sizes only. Such a record is checked again before it is trusted
+    /// (PR #195 re-check).
+    /// </summary>
+    public const string ClaimedBySize = "claimed";
+
     public const string Adopted = "adopted";
 }
 
 /// <summary>
 /// Which copied folders in a loader folder belong to the manager. A folder with a repository Mod's name is the
 /// manager's only when it was recorded, or, for copies made before the records existed, when its file list and
-/// every file's size equal the repository Mod's (the user's choice A: strict); such a copy is recorded the first time
-/// it is seen. Anything else is an external folder: it is shown, kept, and taken over only when the user says so.
+/// every file's content equal the repository Mod's (the user's choice A: strict); such a copy is recorded the first
+/// time it is seen. Anything else is an external folder: it is shown, kept, and taken over only when the user says so.
 /// </summary>
 public sealed class CopyDeploymentLedger
 {
@@ -41,12 +50,15 @@ public sealed class CopyDeploymentLedger
     private readonly string _sourceRoot;
     // Several ledgers may share the settings' list (and the window reads it to save): it is the lock.
     private readonly IList<CopyDeploymentRecord> _records;
+    private readonly Func<string, string, bool> _sameContent;
 
-    public CopyDeploymentLedger(string repositoryId, string sourceRoot, IList<CopyDeploymentRecord> records)
+    /// <param name="sameContent">Compares a source Mod with a deployed folder; <see cref="SameContent"/> unless a test passes its own.</param>
+    public CopyDeploymentLedger(string repositoryId, string sourceRoot, IList<CopyDeploymentRecord> records, Func<string, string, bool>? sameContent = null)
     {
         _repositoryId = repositoryId;
         _sourceRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceRoot));
         _records = records;
+        _sameContent = sameContent ?? SameContent;
     }
 
     /// <summary>A record was added or removed; the settings need saving.</summary>
@@ -54,19 +66,52 @@ public sealed class CopyDeploymentLedger
 
     /// <summary>
     /// Whether <paramref name="deployedPath"/> is the manager's copy of <paramref name="sourcePath"/>. A recorded copy
-    /// is, whatever was edited in it since; an unrecorded one is claimed when its content is identical.
+    /// is, whatever was edited in it since; an unrecorded one is claimed when its content is identical. A record from
+    /// an earlier version's claim by names and sizes is trusted only when the content is identical now; otherwise it is
+    /// dropped and the folder counts as external: kept, and taken over only when the user says so.
     /// </summary>
     public bool Owns(string sourcePath, string deployedPath)
     {
         string relative = Relative(sourcePath);
-        lock (_records)
+        while (true)
         {
-            if (Find(deployedPath) is { } record)
-                return string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase);
+            // The content is compared outside the lock (it reads every file), so the record seen before is checked to
+            // be still there, unchanged, before anything is written back; if another operation recorded, adopted,
+            // forgot or rewrote it meanwhile, the question is asked again (PR #195 re-check).
+            RecordState seen;
+            lock (_records)
+            {
+                seen = RecordState.Of(Find(deployedPath));
+                if (seen.Record is { } record)
+                {
+                    bool sameSource = string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase);
+                    if (!sameSource || record.Origin != CopyDeploymentOrigin.ClaimedBySize) return sameSource;
+                }
+            }
+
+            bool same = _sameContent(sourcePath, deployedPath);
+            lock (_records)
+            {
+                if (RecordState.Of(Find(deployedPath)) != seen) continue;
+                if (seen.Record is null)
+                {
+                    if (!same) return false;
+                    AddLocked(relative, deployedPath, CopyDeploymentOrigin.ClaimedByContent);
+                    return true;
+                }
+
+                if (same) seen.Record.Origin = CopyDeploymentOrigin.ClaimedByContent;
+                else _records.Remove(seen.Record);
+                Changed = true;
+                return same;
+            }
         }
-        if (!SameContent(sourcePath, deployedPath)) return false;
-        Add(sourcePath, deployedPath, CopyDeploymentOrigin.ClaimedByContent);
-        return true;
+    }
+
+    // A record and the fields Owns decides by, as they were when it looked.
+    private readonly record struct RecordState(CopyDeploymentRecord? Record, string? SourceRelativePath, string? Origin)
+    {
+        public static RecordState Of(CopyDeploymentRecord? record) => new(record, record?.SourceRelativePath, record?.Origin);
     }
 
     /// <summary>The manager copied the Mod there.</summary>
@@ -123,8 +168,9 @@ public sealed class CopyDeploymentLedger
     }
 
     /// <summary>
-    /// The same files, by relative path, with the same sizes. Links inside either folder are not followed, and a
-    /// folder that cannot be read is not the same.
+    /// The same files, by relative path, with the same content. Links inside either folder are not followed, and a
+    /// folder that cannot be read is not the same. Sizes alone let a copy edited without changing a file's length be
+    /// claimed, and a later preset restore remove the user's folder (core review of 4.9.0, P1).
     /// </summary>
     public static bool SameContent(string sourcePath, string deployedPath)
     {
@@ -134,11 +180,28 @@ public sealed class CopyDeploymentLedger
             if ((File.GetAttributes(deployedPath) & FileAttributes.ReparsePoint) != 0) return false;
             Dictionary<string, long> source = Snapshot(sourcePath), deployed = Snapshot(deployedPath);
             return source.Count == deployed.Count
-                && source.All(file => deployed.TryGetValue(file.Key, out long length) && length == file.Value);
+                && source.All(file => deployed.TryGetValue(file.Key, out long length) && length == file.Value)
+                && source.Keys.All(relative => SameBytes(Path.Combine(sourcePath, relative), Path.Combine(deployedPath, relative)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    private static bool SameBytes(string first, string second)
+    {
+        const int BufferSize = 81920;
+        using var a = new FileStream(first, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize);
+        using var b = new FileStream(second, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize);
+        if (a.Length != b.Length) return false;
+        byte[] left = new byte[BufferSize], right = new byte[BufferSize];
+        while (true)
+        {
+            int read = a.ReadAtLeast(left, BufferSize, throwOnEndOfStream: false);
+            if (read == 0) return b.ReadByte() == -1;
+            if (b.ReadAtLeast(right, read, throwOnEndOfStream: false) != read) return false;
+            if (!left.AsSpan(0, read).SequenceEqual(right.AsSpan(0, read))) return false;
         }
     }
 
@@ -151,18 +214,22 @@ public sealed class CopyDeploymentLedger
 
     private void Add(string sourcePath, string deployedPath, string origin)
     {
-        lock (_records)
+        string relative = Relative(sourcePath);
+        lock (_records) AddLocked(relative, deployedPath, origin);
+    }
+
+    // The caller holds the lock.
+    private void AddLocked(string sourceRelativePath, string deployedPath, string origin)
+    {
+        if (Find(deployedPath) is { } old) _records.Remove(old);
+        _records.Add(new CopyDeploymentRecord
         {
-            if (Find(deployedPath) is { } old) _records.Remove(old);
-            _records.Add(new CopyDeploymentRecord
-            {
-                RepositoryId = _repositoryId,
-                SourceRelativePath = Relative(sourcePath),
-                DeployedPath = Normalize(deployedPath),
-                Origin = origin
-            });
-            Changed = true;
-        }
+            RepositoryId = _repositoryId,
+            SourceRelativePath = sourceRelativePath,
+            DeployedPath = Normalize(deployedPath),
+            Origin = origin
+        });
+        Changed = true;
     }
 
     private CopyDeploymentRecord? Find(string deployedPath)

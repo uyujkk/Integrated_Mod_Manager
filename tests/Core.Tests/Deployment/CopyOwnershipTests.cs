@@ -84,6 +84,150 @@ public sealed class CopyOwnershipTests : IDisposable
         Assert.Empty(_records);
     }
 
+    // Core review of 4.9.0, P1: names and sizes alone claimed a copy whose file was edited without changing its
+    // length, and a later preset restore could then remove the user's folder.
+    [Fact]
+    public void Ledger_DoesNotClaimACopyEditedWithoutChangingAnySize()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"), ("texture.dds", "bytes"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+
+        Assert.False(CopyDeploymentLedger.SameContent(source, copy));
+        Assert.False(Ledger.Owns(source, copy));
+        Assert.Empty(_records);
+    }
+
+    // PR #195 re-check: a claim that 4.9.0 recorded by names and sizes was trusted as it was, so a folder it had
+    // claimed wrongly could still be removed by a preset restore after the upgrade.
+    [Fact]
+    public void Ledger_AnEarlierClaimBySizeIsDroppedWhenTheContentDiffers()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+        _records.Add(new CopyDeploymentRecord
+        {
+            RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = CopyDeploymentOrigin.ClaimedBySize
+        });
+        CopyDeploymentLedger ledger = Ledger;
+
+        Assert.False(ledger.Owns(source, copy));
+        Assert.True(ledger.Changed);
+        Assert.Empty(_records);
+        Assert.Equal("hash = 2222", File.ReadAllText(Path.Combine(copy, "mod.ini")));
+        Assert.Empty(ModCombinationDeploymentPolicy.Capture(Repository, Loader, Ledger.Owns));
+    }
+
+    [Fact]
+    public void Ledger_AnEarlierClaimBySizeWithTheSameContentIsKeptAndMarkedChecked()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        _records.Add(new CopyDeploymentRecord
+        {
+            RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = CopyDeploymentOrigin.ClaimedBySize
+        });
+
+        Assert.True(Ledger.Owns(source, copy));
+        Assert.Equal(CopyDeploymentOrigin.ClaimedByContent, Assert.Single(_records).Origin);
+
+        // From then on it is a record like any other: an edit made later does not undo it.
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+        Assert.True(Ledger.Owns(source, copy));
+    }
+
+    [Theory]
+    [InlineData(CopyDeploymentOrigin.Copied)]
+    [InlineData(CopyDeploymentOrigin.Adopted)]
+    public void Ledger_CopiedAndAdoptedRecordsAreNotCheckedAgain(string origin)
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "edited by the user");
+        _records.Add(new CopyDeploymentRecord { RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = origin });
+
+        Assert.True(Ledger.Owns(source, copy));
+        Assert.Equal(origin, Assert.Single(_records).Origin);
+    }
+
+    // PR #195 re-check: the content is compared outside the lock. A record written meanwhile by another operation
+    // must not be overwritten, and an old claim changed meanwhile must not be decided from what was seen before.
+    [Fact]
+    public void Ledger_ARecordWrittenDuringTheComparisonIsNotOverwritten()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        CopyDeploymentLedger ledger = null!;
+        int compared = 0;
+        ledger = new CopyDeploymentLedger("repo", Repository, _records, (first, second) =>
+        {
+            if (compared++ == 0) new CopyDeploymentLedger("repo", Repository, _records).Adopt(first, second);
+            return CopyDeploymentLedger.SameContent(first, second);
+        });
+
+        Assert.True(ledger.Owns(source, copy));
+        Assert.Equal(1, compared);
+        Assert.Equal(CopyDeploymentOrigin.Adopted, Assert.Single(_records).Origin);
+    }
+
+    [Theory]
+    [InlineData(CopyDeploymentOrigin.Copied, true)]
+    [InlineData(CopyDeploymentOrigin.Adopted, true)]
+    [InlineData(null, false)]
+    public void Ledger_AnOldClaimChangedDuringTheComparisonIsDecidedAgain(string? replacedBy, bool owned)
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+        _records.Add(new CopyDeploymentRecord
+        {
+            RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = CopyDeploymentOrigin.ClaimedBySize
+        });
+        int compared = 0;
+        var ledger = new CopyDeploymentLedger("repo", Repository, _records, (first, second) =>
+        {
+            if (compared++ == 0)
+            {
+                var other = new CopyDeploymentLedger("repo", Repository, _records);
+                if (replacedBy == CopyDeploymentOrigin.Copied) other.Record(first, second);
+                else if (replacedBy == CopyDeploymentOrigin.Adopted) other.Adopt(first, second);
+                else other.Forget(second);
+            }
+
+            return CopyDeploymentLedger.SameContent(first, second);
+        });
+
+        Assert.Equal(owned, ledger.Owns(source, copy));
+        if (replacedBy is null) Assert.Empty(_records);
+        else Assert.Equal(replacedBy, Assert.Single(_records).Origin);
+        Assert.Equal("hash = 2222", File.ReadAllText(Path.Combine(copy, "mod.ini")));
+    }
+
+    [Fact]
+    public void Ledger_ComparesFilesLargerThanOneReadAndInSubfolders()
+    {
+        byte[] large = new byte[300_000];
+        new Random(7).NextBytes(large);
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "a"));
+        Directory.CreateDirectory(Path.Combine(source, "textures"));
+        File.WriteAllBytes(Path.Combine(source, "textures", "body.dds"), large);
+        string same = Path.Combine(Loader, "Same");
+        string changed = Path.Combine(Loader, "Changed");
+        foreach (string copy in new[] { same, changed })
+        {
+            CopyOf(source, copy);
+            Directory.CreateDirectory(Path.Combine(copy, "textures"));
+            File.WriteAllBytes(Path.Combine(copy, "textures", "body.dds"), large);
+        }
+
+        large[250_000] ^= 0xFF;
+        File.WriteAllBytes(Path.Combine(changed, "textures", "body.dds"), large);
+
+        Assert.True(CopyDeploymentLedger.SameContent(source, same));
+        Assert.False(CopyDeploymentLedger.SameContent(source, changed));
+    }
+
     [Fact]
     public void Ledger_DoesNotClaimACopyWithAnExtraOrMissingFile()
     {
