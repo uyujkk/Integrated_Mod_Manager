@@ -243,6 +243,62 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(root, ".*"));
     }
 
+    // PR #193 re-check: the folder an earlier backup replaces was renamed to its kept name only after the restore,
+    // and a failed rename was only logged; the undo was reported done with the folder left at a hidden name. It is
+    // now moved to the kept name during the swap, so a failure undoes the whole restore and is reported.
+    [Fact]
+    public void Rollback_AnEarlierBackupThatCannotKeepAFolderChangesNothingAndFails()
+    {
+        string a = WriteMod(Target, "A", ("keep.txt", "a"));
+        string b = WriteMod(Target, "B", ("keep.txt", "b"));
+        var earlier = new ModInstallTransaction { Entries = [Entry(a, existed: false), Entry(b, existed: false)] };
+        string path = WriteManifest(earlier);
+        var refused = new UnauthorizedAccessException("B cannot be renamed");
+
+        void Move(string from, string to)
+        {
+            if (Path.GetFileName(to).StartsWith("DISABLED B ", StringComparison.Ordinal)) throw refused;
+            Directory.Move(from, to);
+        }
+
+        Exception error = Assert.ThrowsAny<Exception>(() => ModInstallTransactions.Rollback(
+            path, earlier, Target, Source, null, SafeDirectoryTree.Delete, Move, keepReplacedFolders: true));
+
+        Assert.Same(refused, error);
+        Assert.Equal("a", File.ReadAllText(Path.Combine(a, "keep.txt")));
+        Assert.Equal("b", File.ReadAllText(Path.Combine(b, "keep.txt")));
+        Assert.Empty(Directory.GetDirectories(Target, "DISABLED*"));
+        Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
+    }
+
+    // PR #193 re-check: planning created the target folder before the location check, so a refused rollback, or only
+    // asking which folders it would replace, still wrote to the disk.
+    [Fact]
+    public void Rollback_ARefusedRollbackAndThePreviewCreateNoFolder()
+    {
+        string first = Directory.CreateDirectory(Path.Combine(_root, "First", "Mods")).Parent!.FullName;
+        string active = Link(Path.Combine(_root, "Active"), first);
+        string root = Path.Combine(active, "Mods");
+        string path = ModInstallTransactions.Create(Backups, "Install test", "repo-1", root, Source, [Path.Combine(root, "Skin")]);
+        DirectoryLinkDeployment.RemoveLink(active);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), root, Source));
+        Assert.Equal(InstallTransactionErrorKind.TargetRootChanged, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.False(Directory.Exists(active));
+
+        string missingRoot = Path.Combine(_root, "elsewhere", "Mods");
+        var earlier = new ModInstallTransaction { Entries = [Entry(Path.Combine(missingRoot, "Gone"), existed: true, backup: Path.Combine("files", "0000"))] };
+        string earlierPath = WriteManifest(earlier);
+        WriteMod(Path.Combine(earlierPath, "files"), "0000", ("mod.ini", "backup"));
+
+        Assert.Empty(ModInstallTransactions.FoldersAnEarlierBackupWouldReplace(earlierPath, earlier, missingRoot, Source));
+        Assert.False(Directory.Exists(Path.Combine(_root, "elsewhere")));
+
+        ModInstallTransactions.Rollback(earlierPath, earlier, missingRoot, Source);
+        Assert.Equal("backup", File.ReadAllText(Path.Combine(missingRoot, "Gone", "mod.ini")));
+    }
+
     [Fact]
     public void Rollback_AnEarlierBackupThatChangesNothingThereNowNeedsNoConfirmation()
     {

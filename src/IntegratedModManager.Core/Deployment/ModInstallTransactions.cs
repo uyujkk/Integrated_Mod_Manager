@@ -237,6 +237,12 @@ public static class ModInstallTransactions
         }
         var kept = new List<string>();
 
+        // Only now that every check passed: planning writes nothing, so a refused rollback leaves the disk as it was.
+        foreach (string parent in restoreItems.Select(item => Path.GetDirectoryName(item.TargetPath)!).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
         var switchedItems = new List<RestoreItem>();
         try
         {
@@ -295,16 +301,16 @@ public static class ModInstallTransactions
                     continue;
                 }
 
+                // An earlier backup moved the folder straight to its kept name during the swap, so keeping it cannot
+                // fail after the restore has been reported done (PR #193 re-check).
+                if (earlierBackup)
+                {
+                    kept.Add(item.DisplacedPath);
+                    continue;
+                }
+
                 try
                 {
-                    if (earlierBackup)
-                    {
-                        string keptPath = KeptFolderPath(item.TargetPath);
-                        Directory.Move(item.DisplacedPath, keptPath);
-                        kept.Add(keptPath);
-                        continue;
-                    }
-
                     SafeDirectoryTree.Delete(item.DisplacedPath);
                 }
                 catch (Exception ex)
@@ -385,9 +391,11 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot)
     {
+        // Checks and plans only; nothing is written, so a refused rollback changes nothing (PR #193 re-check).
         var restoreItems = new List<RestoreItem>();
         var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string restoreToken = Guid.NewGuid().ToString("N");
+        bool earlierBackup = string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot);
 
         foreach (ModInstallBackupEntry entry in transaction.Entries)
         {
@@ -445,10 +453,13 @@ public static class ModInstallTransactions
 
             string parentPath = Path.GetDirectoryName(targetPath)
                 ?? throw ErrorTags.Tag(new InvalidDataException("The backup target path is invalid."), InstallTransactionErrorKind.InvalidTargetPath);
-            Directory.CreateDirectory(parentPath);
             string targetName = Path.GetFileName(targetPath);
             string stagingPath = Path.Combine(parentPath, $".{targetName}.restore-{restoreToken}");
-            string displacedPath = Path.Combine(parentPath, $".{targetName}.previous-{restoreToken}");
+            // A backup from an earlier version keeps what it replaces (see Rollback), so that goes to its kept name
+            // right away and is put back from there if the restore fails.
+            string displacedPath = earlierBackup
+                ? KeptFolderPath(targetPath)
+                : Path.Combine(parentPath, $".{targetName}.previous-{restoreToken}");
             if (Directory.Exists(stagingPath) || Directory.Exists(displacedPath) || File.Exists(stagingPath) || File.Exists(displacedPath))
             {
                 throw ErrorTags.Tag(
