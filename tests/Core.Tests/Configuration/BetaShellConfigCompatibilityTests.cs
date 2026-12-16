@@ -48,7 +48,7 @@ public sealed class BetaShellConfigCompatibilityTests
 
     [Theory]
     [InlineData("{}")]
-    [InlineData("""{ "Repositories": null, "ConfigurationProfiles": null }""")]
+    [InlineData("""{ "OverlayPlacements": null, "LocalLibraries": null, "DefaultSlotSeeds": null }""")]
     [InlineData("""{ "FromANewerVersion": { "Nested": [1, 2] }, "Repositories": [ { "Id": "a", "AlsoNewer": true } ] }""")]
     public void IsValidText_AcceptsMissingListsAndUnknownFields(string text) => Assert.True(BetaShellConfig.IsValidText(text));
 
@@ -64,6 +64,14 @@ public sealed class BetaShellConfigCompatibilityTests
     [InlineData("""{ "ModPersistentSlots": [ { "Id": "s", "Values": [ null ] } ] }""")]
     [InlineData("""{ "CopyDeployments": [ null ] }""")]
     [InlineData("""{ "LocalLibraries": { "repo": null } }""")]
+    // PR #194 re-check: a non-nullable list that is null passed, then failed in the game migration, so the app started
+    // with a default repository and skipped a good backup.
+    [InlineData("""{ "Repositories": null }""")]
+    [InlineData("""{ "ConfigurationProfiles": null }""")]
+    [InlineData("""{ "ModPersistentSlots": null }""")]
+    [InlineData("""{ "CopyDeployments": null }""")]
+    [InlineData("""{ "ModPersistentSlots": [ { "Id": "s", "Values": null } ] }""")]
+    [InlineData("""{ "Repositories": [ { "Id": "a", "CharacterCategoryMappings": null } ] }""")]
     public void IsValidText_RejectsWrongTypesAndEmptyEntries(string text) => Assert.False(BetaShellConfig.IsValidText(text));
 
     [Fact]

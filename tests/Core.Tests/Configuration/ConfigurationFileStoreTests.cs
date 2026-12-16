@@ -166,8 +166,49 @@ public sealed class ConfigurationFileStoreTests : IDisposable
 
         ConfigurationReadResult result = Store().Read(Config, LegacyConfigFile.IsValid);
 
-        Assert.Equal(new ConfigurationReadResult("source_dir=newer", true), result);
+        Assert.Equal("source_dir=newer", result.Text);
+        Assert.True(result.RestoredFromBackup);
         Assert.Equal("source_dir=newer", File.ReadAllText(Config));
+        // PR #194 re-check: the damaged file is copied aside before the backup replaces it.
+        string copy = Assert.IsType<string>(result.DamagedCopy);
+        Assert.Equal("garbage", File.ReadAllText(copy));
+        Assert.Equal([Config, copy], Directory.GetFiles(_root).Order(StringComparer.Ordinal));
+        Assert.StartsWith("config.ini.unreadable-", Path.GetFileName(copy), StringComparison.Ordinal);
+    }
+
+    // PR #194 re-check: a newest backup that could not be read ended the search, so an older good one was never tried.
+    [Fact]
+    public void Read_SkipsABackupThatCannotBeReadForAnOlderOne()
+    {
+        Directory.CreateDirectory(Backups);
+        Backup("config.ini.20261001-000000000.bak", "source_dir=older", new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc));
+        Backup("config.ini.20261002-000000000.bak", "source_dir=newer", new DateTime(2026, 10, 2, 0, 0, 0, DateTimeKind.Utc));
+        File.WriteAllText(Config, "garbage");
+
+        ConfigurationReadResult result;
+        using (new FileStream(Path.Combine(Backups, "config.ini.20261002-000000000.bak"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            result = Store().Read(Config, LegacyConfigFile.IsValid);
+        }
+
+        Assert.True(result.RestoredFromBackup);
+        Assert.Equal("source_dir=older", result.Text);
+        Assert.Equal("source_dir=older", File.ReadAllText(Config));
+    }
+
+    [Fact]
+    public void Read_LeavesTheDamagedFileWhenItCannotBeCopiedAside()
+    {
+        Directory.CreateDirectory(Backups);
+        Backup("config.ini.20261001-000000000.bak", "source_dir=saved", DateTime.UtcNow);
+        File.WriteAllText(Config, "garbage");
+
+        using (new FileStream(Config, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => Store().Read(Config, LegacyConfigFile.IsValid));
+        }
+
+        Assert.Equal("garbage", File.ReadAllText(Config));
         Assert.Equal([Config], Directory.GetFiles(_root));
     }
 
@@ -177,7 +218,9 @@ public sealed class ConfigurationFileStoreTests : IDisposable
         Directory.CreateDirectory(Backups);
         Backup("config.ini.20261001-000000000.bak", "source_dir=saved", DateTime.UtcNow);
 
-        Assert.True(Store().Read(Config, LegacyConfigFile.IsValid).RestoredFromBackup);
+        ConfigurationReadResult result = Store().Read(Config, LegacyConfigFile.IsValid);
+        Assert.True(result.RestoredFromBackup);
+        Assert.Null(result.DamagedCopy);
         Assert.Equal("source_dir=saved", File.ReadAllText(Config));
     }
 

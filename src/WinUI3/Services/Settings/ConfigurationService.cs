@@ -634,10 +634,12 @@ internal sealed class ConfigurationService(AppServices services)
 
     private string ReadConfigurationTextWithRecovery(string filePath, Func<string, bool> validator)
     {
-        string text = _services.ShellConfig.Read(filePath, validator, out bool restoredFromBackup);
+        string text = _services.ShellConfig.Read(filePath, validator, out bool restoredFromBackup, out string? damagedCopy);
         if (restoredFromBackup)
         {
-            _services.Workspace.Status = T("Configuration.WasDamagedAndTheLatestBackup", Path.GetFileName(filePath));
+            _services.Workspace.Status = damagedCopy is null
+                ? T("Configuration.WasDamagedAndTheLatestBackup", Path.GetFileName(filePath))
+                : T("Configuration.DamagedFileKeptAndBackupRestored", Path.GetFileName(filePath), Path.GetFileName(damagedCopy));
         }
 
         return text;

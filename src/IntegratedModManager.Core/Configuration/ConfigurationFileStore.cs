@@ -5,7 +5,8 @@ namespace IntegratedModManager.Core.Configuration;
 
 /// <param name="Text">The configuration text that passed validation.</param>
 /// <param name="RestoredFromBackup">True when the file was invalid and the latest valid backup replaced it.</param>
-public readonly record struct ConfigurationReadResult(string Text, bool RestoredFromBackup);
+/// <param name="DamagedCopy">When a backup replaced the file, the copy of what the file held before.</param>
+public readonly record struct ConfigurationReadResult(string Text, bool RestoredFromBackup, string? DamagedCopy = null);
 
 /// <summary>
 /// Reads and writes the application's configuration files durably. Writes go through a
@@ -68,9 +69,9 @@ public sealed class ConfigurationFileStore
 
                 return new ConfigurationReadResult(text, false);
             }
-            catch when (TryRestoreLatestBackup(filePath, validator, out string restoredText))
+            catch when (TryRestoreLatestBackup(filePath, validator, out string restoredText, out string? damagedCopy))
             {
-                return new ConfigurationReadResult(restoredText, true);
+                return new ConfigurationReadResult(restoredText, true, damagedCopy);
             }
         }
     }
@@ -110,8 +111,8 @@ public sealed class ConfigurationFileStore
     }
 
     /// <summary>
-    /// Copies a file that neither it nor any backup could be read from to "name.unreadable-time" beside it, before the
-    /// app writes defaults over it, so what it held can still be repaired by hand (core review of c11cd84, finding
+    /// Copies a file that did not read or validate to "name.unreadable-time" beside it, before a backup or the app's
+    /// defaults are written over it, so what it held can still be repaired by hand (core review of c11cd84, finding
     /// 13). Returns the copy, or null when there is no such file. An identical earlier copy is reused.
     /// </summary>
     public string? PreserveUnreadable(string filePath)
@@ -147,9 +148,11 @@ public sealed class ConfigurationFileStore
         }
     }
 
-    private bool TryRestoreLatestBackup(string filePath, Func<string, bool> validator, out string restoredText)
+    private bool TryRestoreLatestBackup(string filePath, Func<string, bool> validator, out string restoredText, out string? damagedCopy)
     {
         restoredText = string.Empty;
+        damagedCopy = null;
+        string? candidate = null;
         try
         {
             if (!Directory.Exists(_backupDirectory))
@@ -157,20 +160,45 @@ public sealed class ConfigurationFileStore
                 return false;
             }
 
+            // A backup that cannot be read (locked, or removed meanwhile) is skipped for the next older one, instead of
+            // ending the search (core review re-check of PR #194).
             foreach (string backupPath in BackupsNewestFirst(filePath))
             {
-                string candidate = File.ReadAllText(backupPath, Encoding.UTF8);
-                if (!validator(candidate))
+                try
                 {
-                    continue;
+                    string text = File.ReadAllText(backupPath, Encoding.UTF8);
+                    if (validator(text))
+                    {
+                        candidate = text;
+                        break;
+                    }
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
 
-                string restoreTemporaryPath = filePath + ".restore-" + Guid.NewGuid().ToString("N");
+            if (candidate is null)
+            {
+                return false;
+            }
+
+            // What the damaged file held may still be worth repairing by hand: it is copied aside before the backup
+            // replaces it, and when that copy cannot be made the file is left as it is.
+            damagedCopy = PreserveUnreadable(filePath);
+            string restoreTemporaryPath = filePath + ".restore-" + Guid.NewGuid().ToString("N");
+            try
+            {
                 File.WriteAllText(restoreTemporaryPath, candidate, new UTF8Encoding(false));
                 ReplaceFile(restoreTemporaryPath, filePath);
-                restoredText = candidate;
-                return true;
             }
+            finally
+            {
+                if (File.Exists(restoreTemporaryPath)) File.Delete(restoreTemporaryPath);
+            }
+
+            restoredText = candidate;
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -309,6 +309,7 @@
   "Configuration.FailedToLoadConfigOlderConfig": "Failed to load config. Older config values were ignored.",
   "Configuration.FailedToSaveConfigButThe": "Failed to save config, but the app can continue.",
   "Configuration.FailedToSaveRepositoryConfig": "Failed to save repository config.",
+  "Configuration.DamagedFileKeptAndBackupRestored": "{0} was damaged and the latest backup was restored automatically. Its damaged content is kept in {1} in the same folder.",
   "Configuration.UnreadableShellConfigKept": "beta-shell.json and its backups could not be read, so default settings were loaded. Its content is kept in {0} in the same folder.",
   "Configuration.WasDamagedAndTheLatestBackup": "{0} was damaged and the latest backup was restored automatically.",
   "ConfigurationProfiles.CannotCreateProfile": "Cannot Create Profile",

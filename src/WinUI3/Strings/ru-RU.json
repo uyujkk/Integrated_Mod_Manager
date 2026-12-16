@@ -309,6 +309,7 @@
   "Configuration.FailedToLoadConfigOlderConfig": "Не удалось загрузить настройки. Старые значения проигнорированы.",
   "Configuration.FailedToSaveConfigButThe": "Не удалось сохранить настройки, но приложение может продолжить работу.",
   "Configuration.FailedToSaveRepositoryConfig": "Не удалось сохранить настройки репозитория.",
+  "Configuration.DamagedFileKeptAndBackupRestored": "Файл {0} был повреждён, последняя резервная копия восстановлена автоматически. Его повреждённое содержимое сохранено в файле {1} в той же папке.",
   "Configuration.UnreadableShellConfigKept": "Не удалось прочитать beta-shell.json и его резервные копии, поэтому загружены настройки по умолчанию. Его содержимое сохранено в файле {0} в той же папке.",
   "Configuration.WasDamagedAndTheLatestBackup": "{0} был повреждён; последняя резервная копия восстановлена автоматически.",
   "ConfigurationProfiles.CannotCreateProfile": "Невозможно создать профиль",
