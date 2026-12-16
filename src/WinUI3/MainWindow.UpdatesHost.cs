@@ -169,8 +169,7 @@ public sealed partial class MainWindow
             _workspaceView?.SetBusyState(true);
             try
             {
-                await _services.Install.RollbackInstallTransactionAsync(_services.Install.LastTransactionPath, clearLastTransaction: true);
-                rolledBack = true;
+                rolledBack = await _services.Install.RollbackInstallTransactionAsync(_services.Install.LastTransactionPath, clearLastTransaction: true);
             }
             catch (Exception ex)
             {

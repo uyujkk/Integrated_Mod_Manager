@@ -89,8 +89,7 @@ internal sealed partial class InstallService
             _setWorkspaceBusy(true);
             try
             {
-                await RollbackInstallTransactionAsync(backupPath, clearLastTransaction: true);
-                restored = true;
+                restored = await RollbackInstallTransactionAsync(backupPath, clearLastTransaction: true);
             }
             catch (Exception ex)
             {
