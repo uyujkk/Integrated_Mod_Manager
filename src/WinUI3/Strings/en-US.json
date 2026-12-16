@@ -585,6 +585,7 @@
   "InstallTransactions.AndMore": "\n…and {0} more",
   "InstallTransactions.BrokenModLinksFound": "Broken Mod links found",
   "InstallTransactions.CannotRollBack": "Cannot Roll Back",
+  "InstallTransactions.BackupTargetFolderChanged": "The target folder now leads to a different place than when this backup was made: a link on its way points elsewhere. Rollback was stopped and the backup is kept. Point the link back, or restore the files from the backup folder by hand.",
   "InstallTransactions.ContinueAnyway": "Continue Anyway",
   "InstallTransactions.ContinueWithoutCleanup": "Continue without cleanup",
   "InstallTransactions.LinkSInTheLoaderFolder": "{0} link(s) in the loader folder point to source folders that no longer exist (the source Mod may have been deleted, renamed or moved):\n\n{1}\n\nCleaning up removes only these links. No files are deleted, and similarly named folders are never linked automatically.",

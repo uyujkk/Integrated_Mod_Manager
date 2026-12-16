@@ -585,6 +585,7 @@
   "InstallTransactions.AndMore": "\n…и ещё {0}",
   "InstallTransactions.BrokenModLinksFound": "Найдены битые ссылки на моды",
   "InstallTransactions.CannotRollBack": "Откат невозможен",
+  "InstallTransactions.BackupTargetFolderChanged": "Целевая папка теперь ведёт в другое место, чем при создании этой резервной копии: ссылка на её пути указывает в другое место. Откат остановлен, резервная копия сохранена. Верните ссылку обратно или восстановите файлы из папки резервной копии вручную.",
   "InstallTransactions.ContinueAnyway": "Всё равно продолжить",
   "InstallTransactions.ContinueWithoutCleanup": "Продолжить без очистки",
   "InstallTransactions.LinkSInTheLoaderFolder": "Ссылки в папке загрузчика, указывающие на уже несуществующие исходные папки (исходный мод мог быть удалён, переименован или перемещён), — {0}:\n\n{1}\n\nОчистка удаляет только эти ссылки. Файлы не удаляются, а папки с похожими именами никогда не подключаются автоматически.",

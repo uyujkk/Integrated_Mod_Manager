@@ -332,6 +332,8 @@ internal sealed partial class InstallService(AppServices services)
                 T("InstallTransactions.TheInstallBackupManifestIsInvalid"), ex),
             InstallTransactionErrorKind.RestoreTargetOutsideTargetRoot => new InvalidOperationException(
                 T("InstallTransactions.TheBackupContainsAPathOutside"), ex),
+            InstallTransactionErrorKind.TargetRootChanged => new InvalidOperationException(
+                T("InstallTransactions.BackupTargetFolderChanged"), ex),
             InstallTransactionErrorKind.DuplicateTargets => new InvalidDataException(
                 T("InstallTransactions.TheBackupManifestContainsDuplicateTargets"), ex),
             InstallTransactionErrorKind.TargetOccupiedByFile => new IOException(

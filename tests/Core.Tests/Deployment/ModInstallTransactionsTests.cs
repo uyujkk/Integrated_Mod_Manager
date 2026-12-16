@@ -157,6 +157,68 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal(new[] { "Copied", "Linked" }, Directory.GetDirectories(Target).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
+    // PR #190 review, R1: the target root reaches its folder through a junction. After the junction was pointed
+    // elsewhere, undoing a backup removed a same-named folder in the new place and left the original deployment.
+    [Fact]
+    public void Rollback_StopsWhenAJunctionAboveTheTargetNowPointsElsewhere()
+    {
+        string first = Directory.CreateDirectory(Path.Combine(_root, "First", "Mods")).Parent!.FullName;
+        string second = Directory.CreateDirectory(Path.Combine(_root, "Second", "Mods")).Parent!.FullName;
+        string active = Link(Path.Combine(_root, "Active"), first);
+        string root = Path.Combine(active, "Mods");
+        string skin = Path.Combine(root, "Skin");
+        string path = ModInstallTransactions.Create(Backups, "Install test", "repo-1", root, Source, [skin]);
+        WriteMod(root, "Skin", ("deployed.ini", "deployed"));
+        DirectoryLinkDeployment.RemoveLink(active);
+        DirectoryLinkDeployment.CreateJunction(active, second);
+        WriteMod(Path.Combine(root, "Skin"), "Unrelated", ("keep.txt", "keep"));
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), root, Source));
+
+        Assert.Equal(InstallTransactionErrorKind.TargetRootChanged, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(second, "Mods", "Skin", "Unrelated", "keep.txt")));
+        Assert.Equal("deployed", File.ReadAllText(Path.Combine(first, "Mods", "Skin", "deployed.ini")));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(second, "Mods"), ".*"));
+    }
+
+    [Fact]
+    public void Rollback_WorksThroughAJunctionThatStillPointsToTheSamePlace()
+    {
+        string first = Directory.CreateDirectory(Path.Combine(_root, "First", "Mods")).Parent!.FullName;
+        string root = Path.Combine(Link(Path.Combine(_root, "Active"), first), "Mods");
+        string skin = Path.Combine(root, "Skin");
+        string path = ModInstallTransactions.Create(Backups, "Install test", "repo-1", root, Source, [skin]);
+        WriteMod(root, "Skin", ("deployed.ini", "deployed"));
+
+        ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), root, Source);
+
+        Assert.False(Directory.Exists(Path.Combine(first, "Mods", "Skin")));
+        Assert.Equal(DeploymentPathSeparation.ResolveLinks(root), ModInstallTransactions.ReadManifest(path).ResolvedTargetRoot);
+    }
+
+    [Fact]
+    public void Rollback_ABackupFromAnEarlierVersionIsTrustedOnlyWithoutALinkOnTheWay()
+    {
+        string plain = WriteMod(Target, "Plain", ("mod.ini", "current"));
+        var earlier = new ModInstallTransaction { Entries = [Entry(plain, existed: false)] };
+        string earlierPath = WriteManifest(earlier);
+
+        ModInstallTransactions.Rollback(earlierPath, earlier, Target, Source);
+        Assert.False(Directory.Exists(plain));
+
+        string first = Directory.CreateDirectory(Path.Combine(_root, "First", "Mods")).Parent!.FullName;
+        string root = Path.Combine(Link(Path.Combine(_root, "Active"), first), "Mods");
+        string linked = WriteMod(root, "Skin", ("mod.ini", "current"));
+        var throughLink = new ModInstallTransaction { Entries = [Entry(linked, existed: false)] };
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ModInstallTransactions.Rollback(WriteManifest(throughLink), throughLink, root, Source));
+
+        Assert.Equal(InstallTransactionErrorKind.TargetRootChanged, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.Equal("current", File.ReadAllText(Path.Combine(first, "Mods", "Skin", "mod.ini")));
+    }
+
     [Fact]
     public void Rollback_MissingOrEmptyManifestIsTagged()
     {
@@ -258,8 +320,8 @@ public sealed class ModInstallTransactionsTests : IDisposable
     private void Rollback(string path) =>
         ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source);
 
-    private static ModInstallTransaction Manifest(params ModInstallBackupEntry[] entries) =>
-        new() { Description = "test", RepositoryId = "repo-1", Entries = [.. entries] };
+    private ModInstallTransaction Manifest(params ModInstallBackupEntry[] entries) =>
+        new() { Description = "test", RepositoryId = "repo-1", ResolvedTargetRoot = DeploymentPathSeparation.ResolveLinks(Target), Entries = [.. entries] };
 
     private static ModInstallBackupEntry Entry(string target, bool existed, string backup = "", string? linkTarget = null) =>
         new() { TargetPath = target, ExistedBefore = existed, BackupRelativePath = backup, LinkTarget = linkTarget };

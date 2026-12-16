@@ -39,6 +39,12 @@ public enum InstallTransactionErrorKind
     /// <summary>The temporary restore names next to a target are already taken.</summary>
     StagingUnavailable,
 
+    /// <summary>
+    /// The target folder leads to another place than when the backup was made (a junction on its way was pointed
+    /// elsewhere), or, for an older backup, goes through a link and cannot be checked; rollback stops before any change.
+    /// </summary>
+    TargetRootChanged,
+
     /// <summary>Conflict detection met an installed junction whose target cannot be read. Detail: the link path.</summary>
     UnresolvedInstalledLink
 }
@@ -70,7 +76,8 @@ public static class ModInstallTransactions
         var transaction = new ModInstallTransaction
         {
             Description = description,
-            RepositoryId = repositoryId
+            RepositoryId = repositoryId,
+            ResolvedTargetRoot = DeploymentPathSeparation.ResolveLinks(targetRoot)
         };
 
         try
@@ -261,6 +268,7 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot)
     {
+        EnsureSameTargetRoot(transaction, targetRoot);
         var restoreItems = new List<RestoreItem>();
         var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string restoreToken = Guid.NewGuid().ToString("N");
@@ -334,6 +342,24 @@ public static class ModInstallTransactions
         }
 
         return restoreItems;
+    }
+
+    // The target path is compared as text below; a junction on its way that now points elsewhere makes the same text
+    // name another folder, and restoring would remove what is there (PR #190 review, R1). A backup that did not record
+    // where its root led can only be trusted when the root goes through no link now.
+    private static void EnsureSameTargetRoot(ModInstallTransaction transaction, string targetRoot)
+    {
+        string written = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetRoot));
+        string resolved = DeploymentPathSeparation.ResolveLinks(targetRoot);
+        string expected = string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot)
+            ? written
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(transaction.ResolvedTargetRoot));
+        if (!string.Equals(resolved, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            throw ErrorTags.Tag(
+                new InvalidOperationException("The target folder now leads to a different place than when the backup was made. Rollback was stopped."),
+                InstallTransactionErrorKind.TargetRootChanged);
+        }
     }
 
     private static InvalidDataException InvalidManifest() =>
