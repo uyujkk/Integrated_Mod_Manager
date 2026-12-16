@@ -77,6 +77,9 @@ internal static class LocalUpdateAgent
         string updateBackupRoot = string.Empty;
         string backupFilesRoot = string.Empty;
         var createdFiles = new List<string>();
+        // Every file copied into the backup before the update writes anything: the rollback must find each one
+        // again, and a backup that went missing counts as not restored (PR #191 re-check).
+        var backedUpFiles = new List<string>();
 
         try
         {
@@ -110,7 +113,7 @@ internal static class LocalUpdateAgent
                 .Where(path => !IsPreserved(path))
                 .ToList();
             Directory.CreateDirectory(LongPath(backupFilesRoot));
-            BackupFilesThatWillBeReplaced(payloadRoot, installRoot, backupFilesRoot, obsoleteManagedFiles);
+            BackupFilesThatWillBeReplaced(payloadRoot, installRoot, backupFilesRoot, obsoleteManagedFiles, backedUpFiles);
             CopyPayload(payloadRoot, installRoot, createdFiles);
             DeleteObsoleteManagedFiles(installRoot, obsoleteManagedFiles);
             WriteManagedFileSet(installRoot, newManagedFiles, createdFiles);
@@ -142,7 +145,7 @@ internal static class LocalUpdateAgent
             List<string> unrestored;
             try
             {
-                unrestored = RollBackFiles(backupFilesRoot, installRoot, createdFiles);
+                unrestored = RollBackFiles(backupFilesRoot, installRoot, createdFiles, backedUpFiles);
             }
             catch (Exception rollbackError)
             {
@@ -478,17 +481,22 @@ internal static class LocalUpdateAgent
         }
     }
 
+    /// <summary>
+    /// Copies every installed file the update will replace or delete into <paramref name="backupRoot"/> and adds its
+    /// path, relative to both roots, to <paramref name="backedUpFiles"/> as soon as it is copied.
+    /// </summary>
     internal static void BackupFilesThatWillBeReplaced(
         string payloadRoot,
         string installRoot,
         string backupRoot,
-        IEnumerable<string> obsoleteManagedFiles)
+        IEnumerable<string> obsoleteManagedFiles,
+        List<string> backedUpFiles)
     {
         foreach (string preservedPath in PreservedRelativePaths)
         {
-            BackupFileIfPresent(installRoot, backupRoot, preservedPath);
+            BackupFileIfPresent(installRoot, backupRoot, preservedPath, backedUpFiles);
         }
-        BackupFileIfPresent(installRoot, backupRoot, ManagedFilesManifestName);
+        BackupFileIfPresent(installRoot, backupRoot, ManagedFilesManifestName, backedUpFiles);
 
         foreach (string sourceFile in GetFilesRecursive(payloadRoot))
         {
@@ -498,16 +506,16 @@ internal static class LocalUpdateAgent
                 continue;
             }
 
-            BackupFileIfPresent(installRoot, backupRoot, relativePath);
+            BackupFileIfPresent(installRoot, backupRoot, relativePath, backedUpFiles);
         }
 
         foreach (string obsoletePath in obsoleteManagedFiles)
         {
-            BackupFileIfPresent(installRoot, backupRoot, obsoletePath);
+            BackupFileIfPresent(installRoot, backupRoot, obsoletePath, backedUpFiles);
         }
     }
 
-    private static void BackupFileIfPresent(string installRoot, string backupRoot, string relativePath)
+    private static void BackupFileIfPresent(string installRoot, string backupRoot, string relativePath, List<string> backedUpFiles)
     {
         string installedFile = GetPathInsideRoot(installRoot, relativePath);
         if (!File.Exists(LongPath(installedFile)))
@@ -518,6 +526,10 @@ internal static class LocalUpdateAgent
         string backupFile = GetPathInsideRoot(backupRoot, relativePath);
         CreateDirectoryFor(backupFile);
         File.Copy(LongPath(installedFile), LongPath(backupFile), true);
+        if (!backedUpFiles.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
+        {
+            backedUpFiles.Add(relativePath);
+        }
     }
 
     internal static void CopyPayload(string payloadRoot, string installRoot, List<string> createdFiles)
@@ -624,7 +636,12 @@ internal static class LocalUpdateAgent
     /// Removes the files the update added and copies every backed-up file back. Each file is tried on its own, so one
     /// locked file does not stop the rest; returns the files that could not be put back (empty when all were).
     /// </summary>
-    internal static List<string> RollBackFiles(string backupRoot, string installRoot, List<string> createdFiles)
+    /// <summary>
+    /// Deletes the files the update created and puts back each file in <paramref name="backedUpFiles"/>. Returns what
+    /// could not be put back, a backup that is missing or unreadable included; only an empty list means the install is
+    /// as it was. Every file is tried even after one fails.
+    /// </summary>
+    internal static List<string> RollBackFiles(string backupRoot, string installRoot, List<string> createdFiles, IReadOnlyCollection<string> backedUpFiles)
     {
         var unrestored = new List<string>();
         foreach (string createdFile in createdFiles)
@@ -642,18 +659,19 @@ internal static class LocalUpdateAgent
             }
         }
 
-        if (string.IsNullOrEmpty(backupRoot) || !Directory.Exists(LongPath(backupRoot)))
+        foreach (string relativePath in backedUpFiles)
         {
-            return unrestored;
-        }
-
-        foreach (string backupFile in GetFilesRecursive(backupRoot))
-        {
-            string destinationFile = backupFile;
+            string destinationFile = relativePath;
             try
             {
-                string relativePath = GetRelativePath(backupRoot, backupFile);
                 destinationFile = GetPathInsideRoot(installRoot, relativePath);
+                string backupFile = GetPathInsideRoot(backupRoot, relativePath);
+                if (!File.Exists(LongPath(backupFile)))
+                {
+                    unrestored.Add(destinationFile + " (backup missing: " + backupFile + ")");
+                    continue;
+                }
+
                 // A file the update never changed (its copy failed, or it is preserved configuration) needs nothing,
                 // even when another program holds it open.
                 if (SameFileContent(backupFile, destinationFile))

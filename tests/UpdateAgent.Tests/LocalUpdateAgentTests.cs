@@ -196,14 +196,15 @@ public sealed class LocalUpdateAgentTests
         File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "old app");
         var createdFiles = new List<string>();
 
-        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, []);
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
         LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
 
         Assert.Equal("new app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
         Assert.Equal("new file", File.ReadAllText(Path.Combine(install, "WinUI3", "new.dll")));
         Assert.Single(createdFiles);
 
-        LocalUpdateAgent.RollBackFiles(backup, install, createdFiles);
+        LocalUpdateAgent.RollBackFiles(backup, install, createdFiles, backedUp);
 
         Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
         Assert.False(File.Exists(Path.Combine(install, "WinUI3", "new.dll")));
@@ -227,14 +228,15 @@ public sealed class LocalUpdateAgentTests
         }
         File.WriteAllText(Path.Combine(payload, "WinUI3", "added.dll"), "new file");
         var createdFiles = new List<string>();
-        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, []);
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
         LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
         string locked = Path.Combine(install, "WinUI3", "a.dll");
 
         List<string> unrestored;
         using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            unrestored = LocalUpdateAgent.RollBackFiles(backup, install, createdFiles);
+            unrestored = LocalUpdateAgent.RollBackFiles(backup, install, createdFiles, backedUp);
         }
 
         Assert.Contains(unrestored, entry => entry.StartsWith(locked, StringComparison.OrdinalIgnoreCase));
@@ -264,18 +266,94 @@ public sealed class LocalUpdateAgentTests
         Directory.CreateDirectory(install);
         File.WriteAllText(Path.Combine(payload, "app.dll"), "new");
         File.WriteAllText(Path.Combine(install, "app.dll"), "old");
-        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, []);
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
         string locked = Path.Combine(install, "app.dll");
 
         List<string> unrestored;
         using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             // The copy of the new file failed on the lock, so the installed file is still the old one.
-            unrestored = LocalUpdateAgent.RollBackFiles(backup, install, []);
+            unrestored = LocalUpdateAgent.RollBackFiles(backup, install, [], backedUp);
         }
 
         Assert.Empty(unrestored);
         Assert.Equal("old", File.ReadAllText(locked));
+    }
+
+    // PR #191 re-check: the rollback walked the backup folder, so a backup that had gone missing was simply not
+    // there to fail, and an install left half new was reported as restored and started again.
+    [Fact]
+    public void PayloadTransaction_AMissingBackupIsNamedAndTheRestIsStillRestored()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string backup = Path.Combine(directory.Path, "backup");
+        Directory.CreateDirectory(payload);
+        Directory.CreateDirectory(install);
+        foreach (string name in new[] { "launcher.exe", "runtime.dll" })
+        {
+            File.WriteAllText(Path.Combine(payload, name), "new");
+            File.WriteAllText(Path.Combine(install, name), "old");
+        }
+        var backedUp = new List<string>();
+        var createdFiles = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
+        LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
+        File.Delete(Path.Combine(backup, "launcher.exe"));
+
+        List<string> unrestored = LocalUpdateAgent.RollBackFiles(backup, install, createdFiles, backedUp);
+
+        string launcher = Path.Combine(install, "launcher.exe");
+        Assert.StartsWith(launcher + " (backup missing", Assert.Single(unrestored), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("new", File.ReadAllText(launcher));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(install, "runtime.dll")));
+    }
+
+    [Fact]
+    public void PayloadTransaction_AMissingBackupFolderNamesEveryFileItHeld()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string backup = Path.Combine(directory.Path, "backup");
+        Directory.CreateDirectory(payload);
+        Directory.CreateDirectory(install);
+        foreach (string name in new[] { "launcher.exe", "runtime.dll" })
+        {
+            File.WriteAllText(Path.Combine(payload, name), "new");
+            File.WriteAllText(Path.Combine(install, name), "old");
+        }
+        var backedUp = new List<string>();
+        var createdFiles = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
+        LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
+        Directory.Move(backup, backup + "-gone");
+
+        List<string> unrestored = LocalUpdateAgent.RollBackFiles(backup, install, createdFiles, backedUp);
+
+        Assert.Equal(2, unrestored.Count);
+        Assert.All(unrestored, entry => Assert.Contains("(backup missing", entry, StringComparison.Ordinal));
+        Assert.Equal(["launcher.exe", "runtime.dll"], backedUp.Order(StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void PayloadTransaction_AFailureBeforeAnyWriteRestoresWithoutComplaint()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string backup = Path.Combine(directory.Path, "backup");
+        Directory.CreateDirectory(payload);
+        Directory.CreateDirectory(install);
+        File.WriteAllText(Path.Combine(payload, "app.dll"), "new");
+        File.WriteAllText(Path.Combine(install, "app.dll"), "old");
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
+
+        Assert.Empty(LocalUpdateAgent.RollBackFiles(backup, install, [], backedUp));
+        Assert.Empty(LocalUpdateAgent.RollBackFiles(string.Empty, install, [], []));
     }
 
     [Fact]
@@ -323,7 +401,8 @@ public sealed class LocalUpdateAgentTests
             .ToList();
         var createdFiles = new List<string>();
 
-        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, obsoleteFiles);
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, obsoleteFiles, backedUp);
         LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
         LocalUpdateAgent.DeleteObsoleteManagedFiles(install, obsoleteFiles);
         LocalUpdateAgent.WriteManagedFileSet(install, newManagedFiles, createdFiles);
@@ -355,7 +434,8 @@ public sealed class LocalUpdateAgentTests
         string obsolete = Path.Combine("WinUI3", "obsolete.dll");
         var createdFiles = new List<string>();
 
-        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [obsolete]);
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [obsolete], backedUp);
         LocalUpdateAgent.CopyPayload(payload, install, createdFiles);
         LocalUpdateAgent.DeleteObsoleteManagedFiles(install, [obsolete]);
         LocalUpdateAgent.WriteManagedFileSet(
@@ -363,7 +443,7 @@ public sealed class LocalUpdateAgentTests
             [Path.Combine("WinUI3", "new.dll"), ".managed-files.txt"],
             createdFiles);
 
-        LocalUpdateAgent.RollBackFiles(backup, install, createdFiles);
+        LocalUpdateAgent.RollBackFiles(backup, install, createdFiles, backedUp);
 
         Assert.Equal("old obsolete", File.ReadAllText(Path.Combine(install, obsolete)));
         Assert.False(File.Exists(Path.Combine(install, "WinUI3", "new.dll")));
@@ -478,12 +558,13 @@ public sealed class LocalUpdateAgentTests
         Assert.True(Path.Combine(backup, relative).Length > 300);
         var created = new List<string>();
 
-        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, []);
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backup, [], backedUp);
         LocalUpdateAgent.CopyPayload(payload, install, created);
         Assert.Equal("new", File.ReadAllText(Path.Combine(install, relative)));
         Assert.Empty(created);
 
-        LocalUpdateAgent.RollBackFiles(backup, install, created);
+        LocalUpdateAgent.RollBackFiles(backup, install, created, backedUp);
         Assert.Equal("old", File.ReadAllText(Path.Combine(install, relative)));
     }
 
