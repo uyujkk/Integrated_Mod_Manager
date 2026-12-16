@@ -40,7 +40,13 @@ public enum InstallTransactionErrorKind
     StagingUnavailable,
 
     /// <summary>Conflict detection met an installed junction whose target cannot be read. Detail: the link path.</summary>
-    UnresolvedInstalledLink
+    UnresolvedInstalledLink,
+
+    /// <summary>
+    /// A restore failed, and putting some folders back failed too. Detail: each such folder and where its content
+    /// from before the restore was left, one per line. The inner exception is the restore's own failure.
+    /// </summary>
+    RollbackIncomplete
 }
 
 /// <summary>
@@ -161,25 +167,37 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot,
         Action<string, Exception>? log = null)
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete);
+
+    // deleteRestored removes a restored folder when the restore is undone; tests make it fail.
+    internal static void Rollback(
+        string transactionPath,
+        ModInstallTransaction transaction,
+        string targetRoot,
+        string sourceRoot,
+        Action<string, Exception>? log,
+        Action<string> deleteRestored)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot);
 
-        foreach (RestoreItem item in restoreItems.Where(item => item.ExistedBefore))
-        {
-            if (!string.IsNullOrWhiteSpace(item.LinkTarget))
-            {
-                DirectoryLinkDeployment.CreateJunction(item.StagingPath, item.LinkTarget);
-            }
-            else
-            {
-                SafeDirectoryTree.Copy(item.BackupPath!, item.StagingPath);
-            }
-        }
-
         var switchedItems = new List<RestoreItem>();
         try
         {
+            // Staged inside the try: a copy that fails partway (a locked file) leaves no staging folder in the loader
+            // folder (core review of c11cd84, finding 08).
+            foreach (RestoreItem item in restoreItems.Where(item => item.ExistedBefore))
+            {
+                if (!string.IsNullOrWhiteSpace(item.LinkTarget))
+                {
+                    DirectoryLinkDeployment.CreateJunction(item.StagingPath, item.LinkTarget);
+                }
+                else
+                {
+                    SafeDirectoryTree.Copy(item.BackupPath!, item.StagingPath);
+                }
+            }
+
             try
             {
                 foreach (RestoreItem item in restoreItems)
@@ -209,21 +227,15 @@ public static class ModInstallTransactions
                     }
                 }
             }
-            catch
+            catch (Exception failure)
             {
-                for (int index = switchedItems.Count - 1; index >= 0; index--)
-                {
-                    RestoreItem item = switchedItems[index];
-                    if (Directory.Exists(item.TargetPath))
-                    {
-                        SafeDirectoryTree.Delete(item.TargetPath);
-                    }
-                    if (Directory.Exists(item.DisplacedPath))
-                    {
-                        Directory.Move(item.DisplacedPath, item.TargetPath);
-                    }
-                }
-                throw;
+                IReadOnlyList<string> unrestored = PutBack(switchedItems, deleteRestored);
+                if (unrestored.Count == 0) throw;
+                throw ErrorTags.Tag(
+                    new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
+                        + string.Join(Environment.NewLine, unrestored), failure),
+                    InstallTransactionErrorKind.RollbackIncomplete,
+                    string.Join(Environment.NewLine, unrestored));
             }
 
             foreach (RestoreItem item in switchedItems)
@@ -247,12 +259,46 @@ public static class ModInstallTransactions
         {
             foreach (RestoreItem item in restoreItems)
             {
-                if (Directory.Exists(item.StagingPath))
+                try
                 {
                     SafeDirectoryTree.Delete(item.StagingPath);
                 }
+                catch (Exception ex)
+                {
+                    // A cleanup failure must not hide the restore's own result.
+                    log?.Invoke("Restore cleanup", ex);
+                }
             }
         }
+    }
+
+    // Undoes the swaps newest first. Each folder is put back on its own, so one that cannot be (a locked file) does not
+    // leave the others in their restored state; returns the ones left behind (core review of c11cd84, finding 07).
+    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored)
+    {
+        var unrestored = new List<string>();
+        for (int index = switchedItems.Count - 1; index >= 0; index--)
+        {
+            RestoreItem item = switchedItems[index];
+            try
+            {
+                if (Directory.Exists(item.TargetPath))
+                {
+                    deleteRestored(item.TargetPath);
+                }
+                if (Directory.Exists(item.DisplacedPath))
+                {
+                    Directory.Move(item.DisplacedPath, item.TargetPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                unrestored.Add(Directory.Exists(item.DisplacedPath)
+                    ? $"{item.TargetPath} <- {item.DisplacedPath} ({ex.Message})"
+                    : $"{item.TargetPath} ({ex.Message})");
+            }
+        }
+        return unrestored;
     }
 
     private static List<RestoreItem> PlanRestore(

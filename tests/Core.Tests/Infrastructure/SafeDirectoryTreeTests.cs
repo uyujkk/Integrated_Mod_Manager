@@ -78,6 +78,20 @@ public sealed class SafeDirectoryTreeTests : IDisposable
     }
 
     [Fact]
+    public void Delete_RemovesReadOnlyFiles()
+    {
+        string tree = Path.Combine(_root, "read-only");
+        Directory.CreateDirectory(Path.Combine(tree, "nested"));
+        string file = Path.Combine(tree, "nested", "mod.ini");
+        File.WriteAllText(file, "x");
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        SafeDirectoryTree.Delete(tree);
+
+        Assert.False(Directory.Exists(tree));
+    }
+
+    [Fact]
     public void Delete_RemovesNestedLinksWithoutTouchingTheirTargets()
     {
         string outside = Path.Combine(_root, "outside");

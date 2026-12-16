@@ -85,7 +85,7 @@ public static class SafeDirectoryTree
     /// <summary>
     /// Deletes a directory tree without following links: a junction or symbolic link (the
     /// root or any nested one) is removed as a link, never by deleting what it points to.
-    /// A missing path is not an error.
+    /// Read-only files are deleted too. A missing path is not an error.
     /// </summary>
     public static void Delete(string path)
     {
@@ -116,6 +116,11 @@ public static class SafeDirectoryTree
             }
             else
             {
+                // File.Delete refuses a read-only file; copies of Mods and their backups keep that attribute.
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(entry.FullName, attributes & ~FileAttributes.ReadOnly);
+                }
                 File.Delete(entry.FullName);
             }
         }

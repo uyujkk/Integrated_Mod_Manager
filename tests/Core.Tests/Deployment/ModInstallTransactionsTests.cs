@@ -35,10 +35,8 @@ public sealed class ModInstallTransactionsTests : IDisposable
             }
         }
 
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        // Backups may hold read-only files; SafeDirectoryTree removes them.
+        SafeDirectoryTree.Delete(_root);
     }
 
     [Fact]
@@ -238,6 +236,84 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Rollback(path);
 
         Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
+    }
+
+    // Core review of c11cd84, finding 08: staging the second backup failed on a locked file and left the first
+    // staging folder (and a copied INI) in the loader folder.
+    [Fact]
+    public void Rollback_AStagingCopyThatFailsLeavesNoStagingFolders()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "current a");
+        File.WriteAllText(Path.Combine(b, "mod.ini"), "current b");
+
+        using (new FileStream(Path.Combine(path, "files", "0001", "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => Rollback(path));
+        }
+
+        Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
+        Assert.Equal("current a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("current b", File.ReadAllText(Path.Combine(b, "mod.ini")));
+    }
+
+    // Core review of c11cd84, finding 07, its own case: B's backup holds a read-only file and C is in use. Undoing the
+    // swaps used to stop at B, leaving A and B in their backup state.
+    [Fact]
+    public void Rollback_AFailedSwapPutsEveryFolderBackEvenWithReadOnlyFiles()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string c = WriteMod(Target, "C", ("mod.ini", "old c"));
+        File.SetAttributes(Path.Combine(b, "mod.ini"), FileAttributes.ReadOnly);
+        string path = Create(a, b, c);
+        File.SetAttributes(Path.Combine(b, "mod.ini"), FileAttributes.Normal);
+        foreach (string mod in new[] { a, b, c }) File.WriteAllText(Path.Combine(mod, "mod.ini"), "current " + Path.GetFileName(mod));
+
+        using (new FileStream(Path.Combine(c, "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Exception error = Assert.ThrowsAny<Exception>(() => Rollback(path));
+            Assert.Null(ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        }
+
+        foreach (string mod in new[] { a, b, c })
+            Assert.Equal("current " + Path.GetFileName(mod), File.ReadAllText(Path.Combine(mod, "mod.ini")));
+        Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
+    }
+
+    [Fact]
+    public void Rollback_WhenAFolderCannotBePutBackTheOthersStillAreAndTheErrorSaysWhereItsContentIs()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string c = WriteMod(Target, "C", ("mod.ini", "old c"));
+        string path = Create(a, b, c);
+        foreach (string mod in new[] { a, b, c }) File.WriteAllText(Path.Combine(mod, "mod.ini"), "current " + Path.GetFileName(mod));
+
+        IOException error;
+        using (new FileStream(Path.Combine(c, "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            error = Assert.Throws<IOException>(() => ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, null,
+                folder =>
+                {
+                    if (string.Equals(folder, b, StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException("B is in use");
+                    SafeDirectoryTree.Delete(folder);
+                }));
+        }
+
+        Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.NotNull(error.InnerException);
+        string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
+        string displaced = Assert.Single(Directory.GetDirectories(Target, ".B.previous-*"));
+        Assert.Contains(b, detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(displaced, detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
+        Assert.Equal("old b", File.ReadAllText(Path.Combine(b, "mod.ini")));
+        Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("current C", File.ReadAllText(Path.Combine(c, "mod.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*.restore-*"));
     }
 
     private void AssertRollbackRejected<TException>(ModInstallTransaction transaction, InstallTransactionErrorKind kind)

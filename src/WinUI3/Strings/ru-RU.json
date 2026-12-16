@@ -607,6 +607,7 @@
   "InstallTransactions.TheseBrokenLinksCouldNotBe": "Эти битые ссылки не удалось удалить, они сохранены:\n",
   "InstallTransactions.UnableToCreateSafeRestoreStaging": "Не удалось создать безопасные промежуточные папки для восстановления.",
   "InstallTransactions.UnableToResolveAnInstalledDirectory": "Не удалось определить цель установленного соединения каталогов.",
+  "InstallTransactions.RollbackIncomplete": "Восстановление не удалось, и эти папки не удалось вернуть в прежнее состояние. В каждой строке указана папка, а после стрелки — где сохранено её прежнее содержимое; закройте загрузчик и переместите его обратно вручную.\n{0}\n\nОшибка восстановления: {1}",
   "InstallTransactions.UndoModChange": "Отменить изменение модов",
   "InstallTransactions.UndoTheMostRecentModCopy": "Отменить последнее копирование, удаление мода или изменение профиля и восстановить прежние файлы?",
   "InstallTransactions.Restored": "Восстановлено состояние до последней операции с модами.",
