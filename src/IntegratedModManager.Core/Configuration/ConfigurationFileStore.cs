@@ -123,9 +123,18 @@ public sealed class ConfigurationFileStore
             byte[] content = File.ReadAllBytes(filePath);
             string directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? AppContext.BaseDirectory;
             string name = Path.GetFileName(filePath);
+            // An earlier copy that cannot be read (locked, no access) is only not reused: it must not stop this copy
+            // from being made, and with it a backup from being restored (PR #194 re-check).
             foreach (string earlier in Directory.EnumerateFiles(directory, name + ".unreadable-*", SearchOption.TopDirectoryOnly))
             {
-                if (File.ReadAllBytes(earlier).AsSpan().SequenceEqual(content)) return earlier;
+                try
+                {
+                    if (new FileInfo(earlier).Length == content.Length && File.ReadAllBytes(earlier).AsSpan().SequenceEqual(content))
+                        return earlier;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
             }
 
             string copy = Path.Combine(directory, $"{name}.unreadable-{_clock():yyyyMMdd-HHmmssfff}");

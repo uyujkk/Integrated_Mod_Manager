@@ -196,6 +196,29 @@ public sealed class ConfigurationFileStoreTests : IDisposable
         Assert.Equal("source_dir=older", File.ReadAllText(Config));
     }
 
+    // PR #194 re-check: an earlier copy that could not be read stopped the new copy, and with it the restore.
+    [Fact]
+    public void Read_AnEarlierCopyThatCannotBeReadDoesNotStopTheRestore()
+    {
+        Directory.CreateDirectory(Backups);
+        Backup("config.ini.20261001-000000000.bak", "source_dir=saved", DateTime.UtcNow);
+        File.WriteAllText(Config, "garbage");
+        string earlier = Path.Combine(_root, "config.ini.unreadable-20261001-000000000");
+        File.WriteAllText(earlier, "garbage");
+
+        ConfigurationReadResult result;
+        using (new FileStream(earlier, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            result = Store().Read(Config, LegacyConfigFile.IsValid);
+        }
+
+        Assert.True(result.RestoredFromBackup);
+        Assert.Equal("source_dir=saved", File.ReadAllText(Config));
+        string copy = Assert.IsType<string>(result.DamagedCopy);
+        Assert.NotEqual(earlier, copy);
+        Assert.Equal("garbage", File.ReadAllText(copy));
+    }
+
     [Fact]
     public void Read_LeavesTheDamagedFileWhenItCannotBeCopiedAside()
     {
