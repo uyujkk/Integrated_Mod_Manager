@@ -184,6 +184,51 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal("current", File.ReadAllText(Path.Combine(copied, "mod.ini")));
     }
 
+    // Core review of c11cd84, finding 01: the backup was taken while the target root was the parent folder, so it
+    // records the current root as "did not exist". Undoing it after the target was moved into that folder must not
+    // remove the root or anything the user put in it.
+    [Fact]
+    public void Rollback_EntryThatIsNowTheTargetRootIsRejectedAndNothingIsRemoved()
+    {
+        string oldRoot = Path.GetDirectoryName(Target)!;
+        Directory.Delete(Target);
+        string path = ModInstallTransactions.Create(Backups, "Install test", "repo-1", oldRoot, Source, [Target]);
+        WriteMod(Target, "Unrelated", ("mod.ini", "keep"));
+        File.WriteAllText(Path.Combine(Target, "loose.txt"), "keep");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Rollback(path));
+
+        Assert.Equal(InstallTransactionErrorKind.RestoreTargetOutsideTargetRoot, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(Target, "Unrelated", "mod.ini")));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(Target, "loose.txt")));
+        Assert.Empty(Directory.GetFileSystemEntries(oldRoot, ".*"));
+    }
+
+    [Fact]
+    public void Rollback_EntryDeeperThanAModFolderIsRejected()
+    {
+        string copied = WriteMod(Target, "Copied", ("mod.ini", "current"));
+        var transaction = Manifest(Entry(Path.Combine(copied, "Nested"), existed: false));
+
+        AssertRollbackRejected<InvalidOperationException>(transaction, InstallTransactionErrorKind.RestoreTargetOutsideTargetRoot);
+
+        Assert.Equal("current", File.ReadAllText(Path.Combine(copied, "mod.ini")));
+    }
+
+    [Fact]
+    public void Create_RejectsTheTargetRootItselfAndDeeperPaths()
+    {
+        string copied = WriteMod(Target, "Copied", ("mod.ini", "x"));
+
+        foreach (string target in new[] { Target, Path.Combine(copied, "Nested") })
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => Create(target));
+            Assert.Equal(InstallTransactionErrorKind.TargetOutsideTargetRoot, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        }
+
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Backups));
+    }
+
     [Fact]
     public void Rollback_DuplicateTargetsAreRejected()
     {

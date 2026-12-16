@@ -91,6 +91,7 @@ internal sealed class ConfigurationService(AppServices services)
             return;
         }
 
+        bool loadedFromFile = false;
         try
         {
             string shellJson = ReadConfigurationTextWithRecovery(_services.ShellConfig.ShellConfigPath, ConfigurationFileStore.IsJsonObject);
@@ -231,6 +232,7 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.WhatsNewSeenVersion = WhatsNewPolicy.SeenAfterLoad(config?.WhatsNewSeenVersion, _whatsNewFeatureSet, FirstInstall);
             _services.Install.LoadCopyRecords(config?.CopyDeployments ?? []);
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, config?.GettingStartedTipsPending ?? false);
+            loadedFromFile = true;
         }
         catch
         {
@@ -270,6 +272,30 @@ internal sealed class ConfigurationService(AppServices services)
         }
 
         _applySelectedRepositoryToInputs();
+
+        // Only with the real repositories loaded: they decide which copies count as duplicates, and a fallback
+        // repository would group them wrongly.
+        if (loadedFromFile) DeduplicateTrackedMods();
+    }
+
+    /// <summary>
+    /// Stops tracking a missing folder when another folder of the same repository tracks the same online Mod.
+    /// The tracked Mods live in config.ini only, so only config.ini is written. It used to run inside
+    /// <see cref="LoadLegacy"/> and call <see cref="Save"/>, which wrote beta-shell.json before it was loaded and
+    /// emptied the repositories, presets, slots and copy records (core review of c11cd84, finding 02).
+    /// </summary>
+    internal void DeduplicateTrackedMods()
+    {
+        if (!_services.Tracking.Deduplicate()) return;
+        try
+        {
+            WriteLegacyConfig();
+        }
+        catch (Exception ex)
+        {
+            _log("Save configuration", ex);
+            _services.Workspace.Status = T("Configuration.FailedToSaveConfigButThe");
+        }
     }
 
     private bool UpgradeBuiltInRepositoryMetadata()
@@ -521,12 +547,6 @@ internal sealed class ConfigurationService(AppServices services)
             _log("Load configuration", ex);
             _services.Workspace.Status = T("Configuration.FailedToLoadConfigOlderConfig");
         }
-
-        if (_services.Tracking.Deduplicate())
-        {
-            Save();
-        }
-
     }
 
     public bool Save()

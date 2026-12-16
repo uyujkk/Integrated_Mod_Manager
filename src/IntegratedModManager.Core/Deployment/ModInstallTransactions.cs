@@ -6,7 +6,7 @@ namespace IntegratedModManager.Core.Deployment;
 
 public enum InstallTransactionErrorKind
 {
-    /// <summary>A path to back up is outside the loader's target folder.</summary>
+    /// <summary>A path to back up is not a folder directly in the loader's target folder.</summary>
     TargetOutsideTargetRoot,
 
     /// <summary>A directory junction to back up points outside the repository.</summary>
@@ -18,7 +18,7 @@ public enum InstallTransactionErrorKind
     /// <summary>transaction.json is empty or an entry lacks its backup path.</summary>
     ManifestInvalid,
 
-    /// <summary>A recorded target is outside the target folder; rollback stops before any change.</summary>
+    /// <summary>A recorded target is not a folder directly in the current target folder; rollback stops before any change.</summary>
     RestoreTargetOutsideTargetRoot,
 
     /// <summary>The manifest names the same target twice.</summary>
@@ -79,10 +79,11 @@ public static class ModInstallTransactions
             foreach (string targetPath in affectedTargets.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string fullTargetPath = Path.GetFullPath(targetPath);
-                if (!PathSafety.IsSameOrInside(fullTargetPath, targetRoot))
+                // Every deployed Mod is a folder directly in the target root; never the root itself or deeper.
+                if (!PathSafety.IsDirectChild(fullTargetPath, targetRoot))
                 {
                     throw ErrorTags.Tag(
-                        new InvalidOperationException("Refused to back up a path outside the target folder."),
+                        new InvalidOperationException("Refused to back up a path that is not a folder directly in the target folder."),
                         InstallTransactionErrorKind.TargetOutsideTargetRoot);
                 }
 
@@ -268,10 +269,12 @@ public static class ModInstallTransactions
         foreach (ModInstallBackupEntry entry in transaction.Entries)
         {
             string targetPath = Path.GetFullPath(entry.TargetPath);
-            if (!PathSafety.IsSameOrInside(targetPath, targetRoot))
+            // The target root may have moved since the backup: an entry that is now the root itself or a folder
+            // deeper inside it is not a deployed Mod of this root, and restoring it would remove unrelated files.
+            if (!PathSafety.IsDirectChild(targetPath, targetRoot))
             {
                 throw ErrorTags.Tag(
-                    new InvalidOperationException("The backup contains a path outside the target folder. Rollback was stopped."),
+                    new InvalidOperationException("The backup contains a path that is not a folder directly in the target folder. Rollback was stopped."),
                     InstallTransactionErrorKind.RestoreTargetOutsideTargetRoot);
             }
 
