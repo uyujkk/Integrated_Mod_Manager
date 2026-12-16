@@ -48,6 +48,7 @@ internal sealed class RepositoryService
     /// <summary>The editor's fields into an existing repository, trimmed.</summary>
     public static void Apply(WorkspaceRepository repository, RepositoryEditorResult result)
     {
+        repository.Provisional = false;
         repository.Name = result.Name.Trim();
         repository.SourcePath = result.SourcePath.Trim();
         repository.TargetPath = result.TargetPath.Trim();

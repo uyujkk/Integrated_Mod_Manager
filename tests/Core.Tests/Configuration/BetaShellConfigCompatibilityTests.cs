@@ -66,6 +66,25 @@ public sealed class BetaShellConfigCompatibilityTests
         Assert.Null(config.ShortcutOverlayElementOpacity);
     }
 
+    // PR #190 re-check, R3: a repository the app made up stays marked after a restart, so an update check then still
+    // drops no tracked Mod in it. Ordinary repositories are written as before.
+    [Fact]
+    public void ProvisionalRepository_IsWrittenOnlyWhenSetAndReadBack()
+    {
+        var config = new BetaShellConfig
+        {
+            Repositories = [new WorkspaceRepository { Id = "made-up", Provisional = true }, new WorkspaceRepository { Id = "user" }]
+        };
+
+        string saved = JsonSerializer.Serialize(config);
+        BetaShellConfig loaded = JsonSerializer.Deserialize<BetaShellConfig>(saved)!;
+
+        Assert.Equal([true, false], loaded.Repositories.Select(repository => repository.Provisional));
+        JsonArray repositories = JsonNode.Parse(saved)!["Repositories"]!.AsArray();
+        Assert.True(repositories[0]!["Provisional"]!.GetValue<bool>());
+        Assert.False(repositories[1]!.AsObject().ContainsKey("Provisional"));
+    }
+
     [Fact]
     public void UnknownFields_SurviveLoadAndSaveAtEveryLevel()
     {

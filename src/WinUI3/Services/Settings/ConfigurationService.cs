@@ -76,7 +76,8 @@ internal sealed class ConfigurationService(AppServices services)
             OnlineSourceSite = OnlineSourceRules.DefaultSourceSite,
             OnlineGameName = FirstInstall ? string.Empty : DefaultGameName,
             OnlineCategoryId = FirstInstall ? string.Empty : OnlineSourceRules.DefaultCategoryId,
-            WikiUrl = FirstInstall ? string.Empty : OnlineSourceRules.EndfieldOfficialWikiUrl
+            WikiUrl = FirstInstall ? string.Empty : OnlineSourceRules.EndfieldOfficialWikiUrl,
+            Provisional = true
         };
 
         if (!File.Exists(_services.ShellConfig.ShellConfigPath))

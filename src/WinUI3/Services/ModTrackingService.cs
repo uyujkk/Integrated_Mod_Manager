@@ -19,7 +19,9 @@ internal sealed partial class ModTrackingService(RepositoryService repositories)
 
     /// <summary>
     /// Drops the records of a Mod that was installed again elsewhere (only the newest existing install is kept, per
-    /// repository). Returns whether anything was removed, so the caller saves.
+    /// repository). Nothing is dropped in a repository the app made up (<see cref="WorkspaceRepository.Provisional"/>):
+    /// startup and every update check, automatic or manual, come through here. Returns whether anything was removed,
+    /// so the caller saves.
     /// </summary>
     public bool Deduplicate()
     {
@@ -27,7 +29,8 @@ internal sealed partial class ModTrackingService(RepositoryService repositories)
             Origins.Values.Select(origin => new OnlineTrackedInstallation(
                 origin.Path, OnlineInstallationDetectionPolicy.BuildIdentity(origin.ItemId, origin.ProfileUrl),
                 Directory.Exists(origin.Path), origin.LastKnownUpdatedAt)),
-            repositories.Items.Select(repository => repository.SourcePath));
+            repositories.Items.Select(repository => repository.SourcePath),
+            repositories.Items.Where(repository => repository.Provisional).Select(repository => repository.SourcePath));
         foreach (string path in stalePaths)
         {
             Remove(path);
