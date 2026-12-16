@@ -45,6 +45,13 @@ public enum InstallTransactionErrorKind
     /// </summary>
     TargetRootChanged,
 
+    /// <summary>
+    /// A backup from an earlier version, which did not record where its target folder led, would replace or remove
+    /// folders that are there now. Rollback stops before any change until the caller passes keepReplacedFolders.
+    /// Detail: those folders, one per line.
+    /// </summary>
+    UnverifiedEarlierBackup,
+
     /// <summary>Conflict detection met an installed junction whose target cannot be read. Detail: the link path.</summary>
     UnresolvedInstalledLink
 }
@@ -162,15 +169,54 @@ public static class ModInstallTransactions
     /// Restores every entry of <paramref name="transaction"/>. Nothing in the target folder
     /// changes unless the whole manifest validates; a failed swap restores what was moved.
     /// </summary>
-    public static void Rollback(
+    /// <summary>
+    /// The folders in the target folder now that rolling back <paramref name="transaction"/> would replace or remove,
+    /// when the backup comes from an earlier version that did not record where its target folder led. Such a backup
+    /// cannot tell a folder it made from one that only has the same name, as after a junction on the way was replaced
+    /// by an ordinary folder (PR #193 re-check). Empty for current backups, which are checked by location instead.
+    /// </summary>
+    public static IReadOnlyList<string> FoldersAnEarlierBackupWouldReplace(
+        string transactionPath,
+        ModInstallTransaction transaction,
+        string targetRoot,
+        string sourceRoot)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (!string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot)) return [];
+        return PlanRestore(transactionPath, transaction, targetRoot, sourceRoot)
+            .Where(item => Directory.Exists(item.TargetPath))
+            .Select(item => item.TargetPath)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Puts the target folder back as the backup recorded it. A backup from an earlier version that would replace or
+    /// remove folders there now (<see cref="FoldersAnEarlierBackupWouldReplace"/>) is refused unless
+    /// <paramref name="keepReplacedFolders"/> is set; then those folders are not deleted but renamed beside it to
+    /// "DISABLED name (undo time)", which 3DMigoto skips. Returns the folders kept that way.
+    /// </summary>
+    public static IReadOnlyList<string> Rollback(
         string transactionPath,
         ModInstallTransaction transaction,
         string targetRoot,
         string sourceRoot,
-        Action<string, Exception>? log = null)
+        Action<string, Exception>? log = null,
+        bool keepReplacedFolders = false)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot);
+        bool earlierBackup = string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot);
+        string[] replaced = earlierBackup
+            ? restoreItems.Where(item => Directory.Exists(item.TargetPath)).Select(item => item.TargetPath).ToArray()
+            : [];
+        if (replaced.Length > 0 && !keepReplacedFolders)
+        {
+            throw ErrorTags.Tag(
+                new InvalidOperationException("This backup was made by an earlier version and would replace folders that are in the target folder now."),
+                InstallTransactionErrorKind.UnverifiedEarlierBackup,
+                string.Join(Environment.NewLine, replaced));
+        }
+        var kept = new List<string>();
 
         foreach (RestoreItem item in restoreItems.Where(item => item.ExistedBefore))
         {
@@ -242,6 +288,14 @@ public static class ModInstallTransactions
 
                 try
                 {
+                    if (earlierBackup)
+                    {
+                        string keptPath = KeptFolderPath(item.TargetPath);
+                        Directory.Move(item.DisplacedPath, keptPath);
+                        kept.Add(keptPath);
+                        continue;
+                    }
+
                     SafeDirectoryTree.Delete(item.DisplacedPath);
                 }
                 catch (Exception ex)
@@ -260,6 +314,8 @@ public static class ModInstallTransactions
                 }
             }
         }
+
+        return kept;
     }
 
     private static List<RestoreItem> PlanRestore(
@@ -268,7 +324,6 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot)
     {
-        EnsureSameTargetRoot(transaction, targetRoot);
         var restoreItems = new List<RestoreItem>();
         var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string restoreToken = Guid.NewGuid().ToString("N");
@@ -341,7 +396,20 @@ public static class ModInstallTransactions
             restoreItems.Add(new RestoreItem(targetPath, backupPath, stagingPath, displacedPath, entry.ExistedBefore, linkTarget));
         }
 
+        // After the checks of single entries, so a bad entry is reported as such; still before anything is moved.
+        EnsureSameTargetRoot(transaction, targetRoot);
         return restoreItems;
+    }
+
+    // Beside the target, under a name 3DMigoto skips and that says where it came from.
+    private static string KeptFolderPath(string targetPath)
+    {
+        string parent = Path.GetDirectoryName(targetPath)!;
+        string name = $"DISABLED {Path.GetFileName(targetPath)} (undo {DateTime.Now:yyyyMMdd-HHmmss})";
+        string candidate = Path.Combine(parent, name);
+        for (int index = 2; Directory.Exists(candidate) || File.Exists(candidate); index++)
+            candidate = Path.Combine(parent, $"{name} {index}");
+        return candidate;
     }
 
     // The target path is compared as text below; a junction on its way that now points elsewhere makes the same text

@@ -21,7 +21,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
 
     public void Dispose()
     {
-        foreach (string link in _links.Where(Directory.Exists))
+        foreach (string link in _links.Where(DirectoryLinkDeployment.IsDirectoryLink))
         {
             DirectoryLinkDeployment.RemoveLink(link);
         }
@@ -198,25 +198,64 @@ public sealed class ModInstallTransactionsTests : IDisposable
     }
 
     [Fact]
-    public void Rollback_ABackupFromAnEarlierVersionIsTrustedOnlyWithoutALinkOnTheWay()
+    public void Rollback_ABackupFromAnEarlierVersionIsRefusedThroughALink()
     {
-        string plain = WriteMod(Target, "Plain", ("mod.ini", "current"));
-        var earlier = new ModInstallTransaction { Entries = [Entry(plain, existed: false)] };
-        string earlierPath = WriteManifest(earlier);
-
-        ModInstallTransactions.Rollback(earlierPath, earlier, Target, Source);
-        Assert.False(Directory.Exists(plain));
-
         string first = Directory.CreateDirectory(Path.Combine(_root, "First", "Mods")).Parent!.FullName;
         string root = Path.Combine(Link(Path.Combine(_root, "Active"), first), "Mods");
         string linked = WriteMod(root, "Skin", ("mod.ini", "current"));
         var throughLink = new ModInstallTransaction { Entries = [Entry(linked, existed: false)] };
 
         var error = Assert.Throws<InvalidOperationException>(() =>
-            ModInstallTransactions.Rollback(WriteManifest(throughLink), throughLink, root, Source));
+            ModInstallTransactions.Rollback(WriteManifest(throughLink), throughLink, root, Source, keepReplacedFolders: true));
 
         Assert.Equal(InstallTransactionErrorKind.TargetRootChanged, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.Equal("current", File.ReadAllText(Path.Combine(first, "Mods", "Skin", "mod.ini")));
+    }
+
+    // PR #193 re-check: the backup was made through a junction by an earlier version, which recorded no location.
+    // The junction was then replaced by an ordinary folder with a same-named Mod folder in it. Nothing tells the two
+    // apart, so undo stops until the caller agrees, and then keeps the folder instead of deleting it.
+    [Fact]
+    public void Rollback_AnEarlierBackupThatWouldRemoveAFolderStopsUntilConfirmedAndThenKeepsIt()
+    {
+        string first = Directory.CreateDirectory(Path.Combine(_root, "First", "Mods")).Parent!.FullName;
+        string active = Link(Path.Combine(_root, "Active"), first);
+        string root = Path.Combine(active, "Mods");
+        string skin = Path.Combine(root, "Skin");
+        string path = ModInstallTransactions.Create(Backups, "Install test", "repo-1", root, Source, [skin]);
+        WriteMod(root, "Skin", ("deployed.ini", "deployed"));
+        ModInstallTransaction earlier = ModInstallTransactions.ReadManifest(path);
+        earlier.ResolvedTargetRoot = null;
+        DirectoryLinkDeployment.RemoveLink(active);
+        WriteMod(Path.Combine(root, "Skin"), "other", ("keep.txt", "keep"));
+
+        Assert.Equal([skin], ModInstallTransactions.FoldersAnEarlierBackupWouldReplace(path, earlier, root, Source));
+        var error = Assert.Throws<InvalidOperationException>(() => ModInstallTransactions.Rollback(path, earlier, root, Source));
+        Assert.Equal(InstallTransactionErrorKind.UnverifiedEarlierBackup, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.Equal(skin, ErrorTags.DetailOf(error));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(skin, "other", "keep.txt")));
+
+        string kept = Assert.Single(ModInstallTransactions.Rollback(path, earlier, root, Source, keepReplacedFolders: true));
+
+        Assert.False(Directory.Exists(skin));
+        Assert.Equal(root, Path.GetDirectoryName(kept));
+        Assert.StartsWith("DISABLED Skin (undo ", Path.GetFileName(kept), StringComparison.Ordinal);
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(kept, "other", "keep.txt")));
+        Assert.Equal("deployed", File.ReadAllText(Path.Combine(first, "Mods", "Skin", "deployed.ini")));
+        Assert.Empty(Directory.GetFileSystemEntries(root, ".*"));
+    }
+
+    [Fact]
+    public void Rollback_AnEarlierBackupThatChangesNothingThereNowNeedsNoConfirmation()
+    {
+        string target = Path.Combine(Target, "Gone");
+        var earlier = new ModInstallTransaction { Entries = [Entry(target, existed: true, backup: Path.Combine("files", "0000"))] };
+        string earlierPath = WriteManifest(earlier);
+        WriteMod(Path.Combine(earlierPath, "files"), "0000", ("mod.ini", "backup"));
+
+        Assert.Empty(ModInstallTransactions.FoldersAnEarlierBackupWouldReplace(earlierPath, earlier, Target, Source));
+        Assert.Empty(ModInstallTransactions.Rollback(earlierPath, earlier, Target, Source));
+        Assert.Equal("backup", File.ReadAllText(Path.Combine(target, "mod.ini")));
     }
 
     [Fact]

@@ -242,23 +242,43 @@ internal sealed partial class InstallService(AppServices services)
         _saveShellConfig();
     }
 
-    public async Task RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction)
+    /// <summary>
+    /// Puts back what the backup recorded. A backup from an earlier version that would replace folders there now is
+    /// undone only after the user agrees, and those folders are kept under a name the loader skips (PR #193 re-check).
+    /// Returns false when the user declined.
+    /// </summary>
+    public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction)
     {
         ModInstallTransaction transaction = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.ReadManifest(transactionPath)));
         WorkspaceRepository repository = services.Repositories.Items.FirstOrDefault(item => item.Id == transaction.RepositoryId)
             ?? throw new InvalidOperationException(T("InstallTransactions.TheRepositoryForThisBackupNo"));
 
-        await Task.Run(() => WithLocalizedInstallErrors(() =>
+        IReadOnlyList<string> replaced = await Task.Run(() => WithLocalizedInstallErrors(() =>
+            ModInstallTransactions.FoldersAnEarlierBackupWouldReplace(transactionPath, transaction, repository.TargetPath, repository.SourcePath)));
+        if (replaced.Count > 0 && !await services.Dialogs.ConfirmAsync(
+                T("InstallTransactions.UndoAnEarlierBackup"),
+                T("InstallTransactions.EarlierBackupWouldReplaceFolders", string.Join(Environment.NewLine, replaced)),
+                T("InstallTransactions.UndoAndKeepFolders")))
         {
-            ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log);
-            return true;
-        }));
+            return false;
+        }
+
+        IReadOnlyList<string> kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
+            ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
+                keepReplacedFolders: replaced.Count > 0)));
 
         if (clearLastTransaction && string.Equals(LastTransactionPath, transactionPath, StringComparison.OrdinalIgnoreCase))
         {
             LastTransactionPath = null;
             _saveShellConfig();
         }
+
+        if (kept.Count > 0)
+        {
+            await services.Dialogs.MessageAsync(T("InstallTransactions.UndoAnEarlierBackup"),
+                T("InstallTransactions.ReplacedFoldersWereKept", string.Join(Environment.NewLine, kept)));
+        }
+        return true;
     }
 
     public void PruneInstallTransactionsByStorageLimit(string? preservePath)
@@ -334,6 +354,8 @@ internal sealed partial class InstallService(AppServices services)
                 T("InstallTransactions.TheBackupContainsAPathOutside"), ex),
             InstallTransactionErrorKind.TargetRootChanged => new InvalidOperationException(
                 T("InstallTransactions.BackupTargetFolderChanged"), ex),
+            InstallTransactionErrorKind.UnverifiedEarlierBackup => new InvalidOperationException(
+                T("InstallTransactions.EarlierBackupNotUndone"), ex),
             InstallTransactionErrorKind.DuplicateTargets => new InvalidDataException(
                 T("InstallTransactions.TheBackupManifestContainsDuplicateTargets"), ex),
             InstallTransactionErrorKind.TargetOccupiedByFile => new IOException(
