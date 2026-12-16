@@ -98,6 +98,59 @@ public sealed class CopyOwnershipTests : IDisposable
         Assert.Empty(_records);
     }
 
+    // PR #195 re-check: a claim that 4.9.0 recorded by names and sizes was trusted as it was, so a folder it had
+    // claimed wrongly could still be removed by a preset restore after the upgrade.
+    [Fact]
+    public void Ledger_AnEarlierClaimBySizeIsDroppedWhenTheContentDiffers()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+        _records.Add(new CopyDeploymentRecord
+        {
+            RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = CopyDeploymentOrigin.ClaimedBySize
+        });
+        CopyDeploymentLedger ledger = Ledger;
+
+        Assert.False(ledger.Owns(source, copy));
+        Assert.True(ledger.Changed);
+        Assert.Empty(_records);
+        Assert.Equal("hash = 2222", File.ReadAllText(Path.Combine(copy, "mod.ini")));
+        Assert.Empty(ModCombinationDeploymentPolicy.Capture(Repository, Loader, Ledger.Owns));
+    }
+
+    [Fact]
+    public void Ledger_AnEarlierClaimBySizeWithTheSameContentIsKeptAndMarkedChecked()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        _records.Add(new CopyDeploymentRecord
+        {
+            RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = CopyDeploymentOrigin.ClaimedBySize
+        });
+
+        Assert.True(Ledger.Owns(source, copy));
+        Assert.Equal(CopyDeploymentOrigin.ClaimedByContent, Assert.Single(_records).Origin);
+
+        // From then on it is a record like any other: an edit made later does not undo it.
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+        Assert.True(Ledger.Owns(source, copy));
+    }
+
+    [Theory]
+    [InlineData(CopyDeploymentOrigin.Copied)]
+    [InlineData(CopyDeploymentOrigin.Adopted)]
+    public void Ledger_CopiedAndAdoptedRecordsAreNotCheckedAgain(string origin)
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "edited by the user");
+        _records.Add(new CopyDeploymentRecord { RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = copy, Origin = origin });
+
+        Assert.True(Ledger.Owns(source, copy));
+        Assert.Equal(origin, Assert.Single(_records).Origin);
+    }
+
     [Fact]
     public void Ledger_ComparesFilesLargerThanOneReadAndInSubfolders()
     {

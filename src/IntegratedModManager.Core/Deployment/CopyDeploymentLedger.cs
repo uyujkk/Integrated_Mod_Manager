@@ -25,7 +25,16 @@ public sealed class CopyDeploymentRecord
 public static class CopyDeploymentOrigin
 {
     public const string Copied = "copied";
-    public const string ClaimedByContent = "claimed";
+
+    /// <summary>Claimed because every file's content was identical.</summary>
+    public const string ClaimedByContent = "claimed-content";
+
+    /// <summary>
+    /// Claimed by 4.9.0 and earlier, by file names and sizes only. Such a record is checked again before it is trusted
+    /// (PR #195 re-check).
+    /// </summary>
+    public const string ClaimedBySize = "claimed";
+
     public const string Adopted = "adopted";
 }
 
@@ -54,17 +63,38 @@ public sealed class CopyDeploymentLedger
 
     /// <summary>
     /// Whether <paramref name="deployedPath"/> is the manager's copy of <paramref name="sourcePath"/>. A recorded copy
-    /// is, whatever was edited in it since; an unrecorded one is claimed when its content is identical.
+    /// is, whatever was edited in it since; an unrecorded one is claimed when its content is identical. A record from
+    /// an earlier version's claim by names and sizes is trusted only when the content is identical now; otherwise it is
+    /// dropped and the folder counts as external: kept, and taken over only when the user says so.
     /// </summary>
     public bool Owns(string sourcePath, string deployedPath)
     {
         string relative = Relative(sourcePath);
+        CopyDeploymentRecord? claimedBySize = null;
         lock (_records)
         {
             if (Find(deployedPath) is { } record)
-                return string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase);
+            {
+                bool sameSource = string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase);
+                if (!sameSource || record.Origin != CopyDeploymentOrigin.ClaimedBySize) return sameSource;
+                claimedBySize = record;
+            }
         }
-        if (!SameContent(sourcePath, deployedPath)) return false;
+
+        bool same = SameContent(sourcePath, deployedPath);
+        if (claimedBySize is not null)
+        {
+            lock (_records)
+            {
+                if (same) claimedBySize.Origin = CopyDeploymentOrigin.ClaimedByContent;
+                else _records.Remove(claimedBySize);
+                Changed = true;
+            }
+
+            return same;
+        }
+
+        if (!same) return false;
         Add(sourcePath, deployedPath, CopyDeploymentOrigin.ClaimedByContent);
         return true;
     }
