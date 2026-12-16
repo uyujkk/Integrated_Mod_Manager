@@ -84,6 +84,44 @@ public sealed class CopyOwnershipTests : IDisposable
         Assert.Empty(_records);
     }
 
+    // Core review of 4.9.0, P1: names and sizes alone claimed a copy whose file was edited without changing its
+    // length, and a later preset restore could then remove the user's folder.
+    [Fact]
+    public void Ledger_DoesNotClaimACopyEditedWithoutChangingAnySize()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"), ("texture.dds", "bytes"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        File.WriteAllText(Path.Combine(copy, "mod.ini"), "hash = 2222");
+
+        Assert.False(CopyDeploymentLedger.SameContent(source, copy));
+        Assert.False(Ledger.Owns(source, copy));
+        Assert.Empty(_records);
+    }
+
+    [Fact]
+    public void Ledger_ComparesFilesLargerThanOneReadAndInSubfolders()
+    {
+        byte[] large = new byte[300_000];
+        new Random(7).NextBytes(large);
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "a"));
+        Directory.CreateDirectory(Path.Combine(source, "textures"));
+        File.WriteAllBytes(Path.Combine(source, "textures", "body.dds"), large);
+        string same = Path.Combine(Loader, "Same");
+        string changed = Path.Combine(Loader, "Changed");
+        foreach (string copy in new[] { same, changed })
+        {
+            CopyOf(source, copy);
+            Directory.CreateDirectory(Path.Combine(copy, "textures"));
+            File.WriteAllBytes(Path.Combine(copy, "textures", "body.dds"), large);
+        }
+
+        large[250_000] ^= 0xFF;
+        File.WriteAllBytes(Path.Combine(changed, "textures", "body.dds"), large);
+
+        Assert.True(CopyDeploymentLedger.SameContent(source, same));
+        Assert.False(CopyDeploymentLedger.SameContent(source, changed));
+    }
+
     [Fact]
     public void Ledger_DoesNotClaimACopyWithAnExtraOrMissingFile()
     {

@@ -32,8 +32,8 @@ public static class CopyDeploymentOrigin
 /// <summary>
 /// Which copied folders in a loader folder belong to the manager. A folder with a repository Mod's name is the
 /// manager's only when it was recorded, or, for copies made before the records existed, when its file list and
-/// every file's size equal the repository Mod's (the user's choice A: strict); such a copy is recorded the first time
-/// it is seen. Anything else is an external folder: it is shown, kept, and taken over only when the user says so.
+/// every file's content equal the repository Mod's (the user's choice A: strict); such a copy is recorded the first
+/// time it is seen. Anything else is an external folder: it is shown, kept, and taken over only when the user says so.
 /// </summary>
 public sealed class CopyDeploymentLedger
 {
@@ -123,8 +123,9 @@ public sealed class CopyDeploymentLedger
     }
 
     /// <summary>
-    /// The same files, by relative path, with the same sizes. Links inside either folder are not followed, and a
-    /// folder that cannot be read is not the same.
+    /// The same files, by relative path, with the same content. Links inside either folder are not followed, and a
+    /// folder that cannot be read is not the same. Sizes alone let a copy edited without changing a file's length be
+    /// claimed, and a later preset restore remove the user's folder (core review of 4.9.0, P1).
     /// </summary>
     public static bool SameContent(string sourcePath, string deployedPath)
     {
@@ -134,11 +135,28 @@ public sealed class CopyDeploymentLedger
             if ((File.GetAttributes(deployedPath) & FileAttributes.ReparsePoint) != 0) return false;
             Dictionary<string, long> source = Snapshot(sourcePath), deployed = Snapshot(deployedPath);
             return source.Count == deployed.Count
-                && source.All(file => deployed.TryGetValue(file.Key, out long length) && length == file.Value);
+                && source.All(file => deployed.TryGetValue(file.Key, out long length) && length == file.Value)
+                && source.Keys.All(relative => SameBytes(Path.Combine(sourcePath, relative), Path.Combine(deployedPath, relative)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    private static bool SameBytes(string first, string second)
+    {
+        const int BufferSize = 81920;
+        using var a = new FileStream(first, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize);
+        using var b = new FileStream(second, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize);
+        if (a.Length != b.Length) return false;
+        byte[] left = new byte[BufferSize], right = new byte[BufferSize];
+        while (true)
+        {
+            int read = a.ReadAtLeast(left, BufferSize, throwOnEndOfStream: false);
+            if (read == 0) return b.ReadByte() == -1;
+            if (b.ReadAtLeast(right, read, throwOnEndOfStream: false) != read) return false;
+            if (!left.AsSpan(0, read).SequenceEqual(right.AsSpan(0, read))) return false;
         }
     }
 
