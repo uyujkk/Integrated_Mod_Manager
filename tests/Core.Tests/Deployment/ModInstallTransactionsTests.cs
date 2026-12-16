@@ -300,7 +300,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
                 {
                     if (string.Equals(folder, b, StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException("B is in use");
                     SafeDirectoryTree.Delete(folder);
-                }));
+                }, Directory.Move));
         }
 
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
@@ -314,6 +314,55 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
         Assert.Equal("current C", File.ReadAllText(Path.Combine(c, "mod.ini")));
         Assert.Empty(Directory.GetDirectories(Target, ".*.restore-*"));
+    }
+
+    // PR #192 re-check: B's current folder was set aside, then moving its backup in failed. B was not yet counted
+    // as switched, so when putting it back failed too, or another folder had taken its place, nobody said where
+    // B's content was, and the error of putting it back hid the original one.
+    [Theory]
+    [InlineData("put back")]
+    [InlineData("cannot put back")]
+    [InlineData("target taken")]
+    public void Rollback_AFolderHalfwayThroughTheSwapIsPutBackOrReportedWithItsLocation(string scenario)
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        foreach (string mod in new[] { a, b }) File.WriteAllText(Path.Combine(mod, "mod.ini"), "current " + Path.GetFileName(mod));
+        var original = new IOException("backup of B cannot be moved in");
+
+        void Move(string from, string to)
+        {
+            bool intoB = string.Equals(to, b, StringComparison.OrdinalIgnoreCase);
+            if (intoB && Path.GetFileName(from).StartsWith(".B.restore-", StringComparison.Ordinal))
+            {
+                if (scenario == "target taken") WriteMod(Target, "B", ("other.ini", "someone else"));
+                throw original;
+            }
+            if (intoB && scenario == "cannot put back") throw new UnauthorizedAccessException("B cannot be put back");
+            Directory.Move(from, to);
+        }
+
+        Exception error = Assert.ThrowsAny<Exception>(() => ModInstallTransactions.Rollback(
+            path, ModInstallTransactions.ReadManifest(path), Target, Source, null, SafeDirectoryTree.Delete, Move));
+
+        Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*.restore-*"));
+        if (scenario == "put back")
+        {
+            Assert.Same(original, error);
+            Assert.Equal("current B", File.ReadAllText(Path.Combine(b, "mod.ini")));
+            Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
+            return;
+        }
+
+        Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.Same(original, error.InnerException);
+        string displaced = Assert.Single(Directory.GetDirectories(Target, ".B.previous-*"));
+        Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
+        string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
+        Assert.Contains(b + " <- " + displaced, detail, StringComparison.OrdinalIgnoreCase);
+        if (scenario == "target taken") Assert.Equal("someone else", File.ReadAllText(Path.Combine(b, "other.ini")));
     }
 
     private void AssertRollbackRejected<TException>(ModInstallTransaction transaction, InstallTransactionErrorKind kind)

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Infrastructure;
 
@@ -16,9 +17,15 @@ public sealed class SafeDirectoryTreeTests : IDisposable
     {
         if (Directory.Exists(_root))
         {
+            foreach (string file in Directory.GetFiles(_root, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
             Directory.Delete(_root, recursive: true);
         }
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLinkW(string fileName, string existingFileName, IntPtr securityAttributes);
 
     [Fact]
     public void Inspect_ListsNestedDirectoriesAndFilesSorted()
@@ -89,6 +96,47 @@ public sealed class SafeDirectoryTreeTests : IDisposable
         SafeDirectoryTree.Delete(tree);
 
         Assert.False(Directory.Exists(tree));
+    }
+
+    // PR #192 re-check: read-only is an attribute of the file, not of one of its names. Clearing it to delete one
+    // hard link left the file read-write under its other name.
+    [Fact]
+    public void Delete_RefusesAReadOnlyFileWithAnotherHardLinkAndChangesNothing()
+    {
+        string kept = Path.Combine(_root, "kept.ini");
+        File.WriteAllText(kept, "data");
+        string tree = Path.Combine(_root, "copy");
+        Directory.CreateDirectory(tree);
+        string linked = Path.Combine(tree, "mod.ini");
+        Assert.True(CreateHardLinkW(linked, kept, IntPtr.Zero), "CreateHardLink failed: " + Marshal.GetLastWin32Error());
+        File.SetAttributes(kept, FileAttributes.ReadOnly);
+        Assert.Equal(2u, SafeDirectoryTree.HardLinkCount(kept));
+
+        var error = Assert.Throws<IOException>(() => SafeDirectoryTree.Delete(tree));
+
+        Assert.Contains(linked, error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(linked));
+        Assert.Equal("data", File.ReadAllText(kept));
+        Assert.True(File.GetAttributes(kept).HasFlag(FileAttributes.ReadOnly));
+    }
+
+    [Fact]
+    public void Delete_AReadOnlyFileThatCannotBeDeletedKeepsItsAttribute()
+    {
+        string tree = Path.Combine(_root, "locked");
+        Directory.CreateDirectory(tree);
+        string file = Path.Combine(tree, "mod.ini");
+        File.WriteAllText(file, "x");
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.ThrowsAny<IOException>(() => SafeDirectoryTree.Delete(tree));
+        }
+
+        Assert.True(File.Exists(file));
+        Assert.True(File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly));
+        Assert.Equal(1u, SafeDirectoryTree.HardLinkCount(file));
     }
 
     [Fact]

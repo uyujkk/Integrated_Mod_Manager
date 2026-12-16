@@ -167,16 +167,17 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot,
         Action<string, Exception>? log = null)
-        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete);
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move);
 
-    // deleteRestored removes a restored folder when the restore is undone; tests make it fail.
+    // deleteRestored removes a restored folder when the restore is undone, and move renames a folder; tests make them fail.
     internal static void Rollback(
         string transactionPath,
         ModInstallTransaction transaction,
         string targetRoot,
         string sourceRoot,
         Action<string, Exception>? log,
-        Action<string> deleteRestored)
+        Action<string> deleteRestored,
+        Action<string, string> move)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot);
@@ -198,38 +199,32 @@ public static class ModInstallTransactions
                 }
             }
 
+            // The folder being swapped when something fails: its current content was moved aside, the backup is not
+            // in place yet. It is put back on its own, before the finished ones (PR #192 re-check).
+            RestoreItem? halfSwitched = null;
             try
             {
                 foreach (RestoreItem item in restoreItems)
                 {
-                    bool displacedCurrent = false;
                     if (Directory.Exists(item.TargetPath))
                     {
-                        Directory.Move(item.TargetPath, item.DisplacedPath);
-                        displacedCurrent = true;
+                        move(item.TargetPath, item.DisplacedPath);
+                        halfSwitched = item;
                     }
 
-                    try
+                    if (item.ExistedBefore)
                     {
-                        if (item.ExistedBefore)
-                        {
-                            Directory.Move(item.StagingPath, item.TargetPath);
-                        }
-                        switchedItems.Add(item);
+                        move(item.StagingPath, item.TargetPath);
                     }
-                    catch
-                    {
-                        if (displacedCurrent && Directory.Exists(item.DisplacedPath) && !Directory.Exists(item.TargetPath))
-                        {
-                            Directory.Move(item.DisplacedPath, item.TargetPath);
-                        }
-                        throw;
-                    }
+                    switchedItems.Add(item);
+                    halfSwitched = null;
                 }
             }
             catch (Exception failure)
             {
-                IReadOnlyList<string> unrestored = PutBack(switchedItems, deleteRestored);
+                var unrestored = new List<string>();
+                if (halfSwitched is not null) unrestored.AddRange(PutBackDisplaced(halfSwitched, move));
+                unrestored.AddRange(PutBack(switchedItems, deleteRestored, move));
                 if (unrestored.Count == 0) throw;
                 throw ErrorTags.Tag(
                     new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
@@ -274,7 +269,25 @@ public static class ModInstallTransactions
 
     // Undoes the swaps newest first. Each folder is put back on its own, so one that cannot be (a locked file) does not
     // leave the others in their restored state; returns the ones left behind (core review of c11cd84, finding 07).
-    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored)
+    // Moves the content set aside back. Whatever is at the target now was not put there by this restore, so it is
+    // never deleted: the content stays where it was set aside and the message says where.
+    private static IReadOnlyList<string> PutBackDisplaced(RestoreItem item, Action<string, string> move)
+    {
+        if (!Directory.Exists(item.DisplacedPath)) return [];
+        if (Directory.Exists(item.TargetPath) || File.Exists(item.TargetPath))
+            return [$"{item.TargetPath} <- {item.DisplacedPath} (another folder is at the target now)"];
+        try
+        {
+            move(item.DisplacedPath, item.TargetPath);
+            return [];
+        }
+        catch (Exception ex)
+        {
+            return [$"{item.TargetPath} <- {item.DisplacedPath} ({ex.Message})"];
+        }
+    }
+
+    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored, Action<string, string> move)
     {
         var unrestored = new List<string>();
         for (int index = switchedItems.Count - 1; index >= 0; index--)
@@ -288,7 +301,7 @@ public static class ModInstallTransactions
                 }
                 if (Directory.Exists(item.DisplacedPath))
                 {
-                    Directory.Move(item.DisplacedPath, item.TargetPath);
+                    move(item.DisplacedPath, item.TargetPath);
                 }
             }
             catch (Exception ex)
