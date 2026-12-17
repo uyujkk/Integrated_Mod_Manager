@@ -369,6 +369,60 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(new CopyDeploymentLedger("A", Repository, _records).Owns(source, deployed));
     }
 
+    // PR #200 eighth review: the undo saves and puts back records by the same folder identity as the ledger. A record
+    // made through a junction to the loader folder is saved with a backup of the direct path, and an undo by the direct
+    // path ends it too, so no record under the other path is left behind.
+    [Fact]
+    public void UndoRecords_MatchOneFolderReachedByTwoPaths()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        string alias = Path.Combine(_root, "LoaderAlias");
+        DirectoryLinkDeployment.CreateJunction(alias, Loader);
+        try
+        {
+            string viaAlias = Path.Combine(alias, "Skin");
+            string transaction = Directory.CreateDirectory(Path.Combine(_root, "backup")).FullName;
+            new CopyDeploymentLedger("A", Repository, _records).Record(source, viaAlias);
+            TransactionCopyRecords.Save(transaction, _records, [deployed]);
+
+            new CopyDeploymentLedger("B", Repository, _records).Record(source, deployed);
+            Assert.DoesNotContain(_records, record => record.RepositoryId == "A");
+
+            Assert.True(TransactionCopyRecords.ApplyAfterUndo(_records, transaction, [deployed]));
+            CopyDeploymentRecord restored = Assert.Single(_records);
+            Assert.Equal("A", restored.RepositoryId);
+
+            Assert.True(TransactionCopyRecords.ApplyAfterUndo(_records, Directory.CreateDirectory(Path.Combine(_root, "empty")).FullName, [viaAlias]));
+            Assert.Empty(_records);
+        }
+        finally { DirectoryLinkDeployment.RemoveLink(alias); }
+    }
+
+    // PR #200 eighth review: a take-over records only plain folders that are there and as the preview showed them.
+    // A folder gone before its state was even read (absent both times), replaced by a link, changed, or not in the
+    // preview is refused; a plain folder as previewed is not.
+    [Fact]
+    public void TakeOver_RefusesFoldersThatAreNotAsPreviewed()
+    {
+        string kept = CopyOf(Mod(@"Character\Kept"), Path.Combine(Loader, "Kept"));
+        string changed = CopyOf(Mod(@"Character\Changed"), Path.Combine(Loader, "Changed"));
+        string gone = Path.Combine(Loader, "Gone");
+        string link = Path.Combine(Loader, "Link");
+        string unlisted = CopyOf(Mod(@"Character\Unlisted"), Path.Combine(Loader, "Unlisted"));
+        DirectoryLinkDeployment.CreateJunction(link, Mod(@"Character\Link"));
+        try
+        {
+            var previewed = new[] { kept, changed, gone, link }.ToDictionary(path => path, ModInstallTransactions.StateOf, StringComparer.OrdinalIgnoreCase);
+            File.WriteAllText(Path.Combine(changed, "user.ini"), "edited");
+
+            Assert.Empty(CopyTakeOverCheck.Refused([kept], previewed));
+            Assert.Equal([changed, gone, link, unlisted], CopyTakeOverCheck.Refused([kept, changed, gone, link, unlisted], previewed));
+            Assert.Equal([gone, link], CopyTakeOverCheck.Refused([kept, gone, link], null));
+        }
+        finally { DirectoryLinkDeployment.RemoveLink(link); }
+    }
+
     // The content is compared outside the lock: a mark made by another repository meanwhile stops the claim.
     [Fact]
     public void Ledger_AReviewMarkMadeWhileTheContentIsComparedStopsTheClaim()
@@ -428,9 +482,14 @@ public sealed class RemainingReviewTests : IDisposable
         string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
         int seen = combinations.IndexOf("previewedExternal = await Task.Run", StringComparison.Ordinal);
         int dialog = combinations.IndexOf("CombinationRestoreDialog.ConfirmAsync(", StringComparison.Ordinal);
-        int check = combinations.IndexOf("changedSincePreview", StringComparison.Ordinal);
-        int adopt = combinations.IndexOf("AdoptCopies(repository, preview.Deployment!.Unowned)", StringComparison.Ordinal);
-        Assert.True(seen > 0 && seen < dialog && dialog < check && check < adopt);
+        int adopt = combinations.IndexOf("AdoptCopies(repository, unowned, previewedExternal)", StringComparison.Ordinal);
+        int refused = combinations.IndexOf("takeOver.Refused.Count > 0", StringComparison.Ordinal);
+        Assert.True(seen > 0 && seen < dialog && dialog < adopt && adopt < refused);
+        // The check is in the take-over itself, before any record changes.
+        string ownership = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WinUI3", "Services", "Install", "InstallService.CopyOwnership.cs"));
+        string take = ownership[ownership.IndexOf("public CopyTakeOverResult AdoptCopies(", StringComparison.Ordinal)..];
+        Assert.True(take.IndexOf("CopyTakeOverCheck.Refused(folders, previewed)", StringComparison.Ordinal)
+            is > 0 and var checkAt && checkAt < take.IndexOf("ledger.Adopt(", StringComparison.Ordinal));
 
         foreach (string source in new[] { combinations, library })
         {
@@ -439,8 +498,11 @@ public sealed class RemainingReviewTests : IDisposable
             Assert.Contains("CommitInstallTransactionAsync(", source, StringComparison.Ordinal);
             Assert.Matches(@"CommitInstallTransactionAsync\(\w+, left\)", source);
         }
+        // A failed rollback says which folders are in neither state, never which are as before: every touched folder,
+        // and only those, is marked (PR #200 eighth review).
         Assert.Contains("RestoreCopyRecordsExcept(copyRecords, repository, unverified)", combinations, StringComparison.Ordinal);
-        Assert.Contains("UnrestoredTargets(rollbackError)", combinations, StringComparison.Ordinal);
+        Assert.Contains("IReadOnlyList<string> unverified = touched;", combinations, StringComparison.Ordinal);
+        Assert.DoesNotContain("UnrestoredTargets(", combinations, StringComparison.Ordinal);
         Assert.Contains("placed?.Invoke(ModInstallTransactions.LinkState(fullSourcePath))", library, StringComparison.Ordinal);
         Assert.Contains("staged = ModInstallTransactions.StateOf(targetPath);", library, StringComparison.Ordinal);
     }

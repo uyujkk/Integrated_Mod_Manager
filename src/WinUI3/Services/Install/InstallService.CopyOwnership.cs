@@ -268,27 +268,34 @@ internal sealed partial class InstallService
     }
 
     /// <summary>The user took over external folders: from now on they are the named Mods' deployments.</summary>
-    // Returns how many folders were taken over: one whose name no single repository Mod has is left alone. Saved
-    // strictly, right away (PR #200 re-check): a take-over the settings do not hold is taken back, so the session never
-    // trusts folders a restart would not, and an IOException says so; nothing waits for a later save.
-    public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
+    // Adopted: how many folders were taken over; one whose name no single repository Mod has is left alone. Refused:
+    // the folders that are no longer plain folders as the preview showed them (previewed: StateOf when it was made);
+    // when there is any, nothing is taken over (PR #200 re-checks), and the caller makes the preview again. Saved
+    // strictly, right away: a take-over the settings do not hold is taken back, so the session never trusts folders a
+    // restart would not, and an IOException says so; nothing waits for a later save.
+    public CopyTakeOverResult AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths,
+        IReadOnlyDictionary<string, string>? previewed = null)
     {
         if (UnreadableReviewJournal is not null)
         {
             ReportUnreadableReviewJournal();
-            return 0;
+            return new CopyTakeOverResult(0, []);
         }
+
+        string[] folders = deployedPaths.ToArray();
+        IReadOnlyList<string> refused = CopyTakeOverCheck.Refused(folders, previewed);
+        if (refused.Count > 0) return new CopyTakeOverResult(0, refused);
 
         List<CopyDeploymentRecord> before = CopyRecordsSnapshot();
         CopyDeploymentLedger ledger = CopyLedger(repository);
         int adopted = 0;
-        foreach (string deployed in deployedPaths)
+        foreach (string deployed in folders)
         {
             if (CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed) is not string source) continue;
             ledger.Adopt(source, deployed);
             adopted++;
         }
-        if (adopted == 0) return 0;
+        if (adopted == 0) return new CopyTakeOverResult(0, []);
         try
         {
             services.Configuration.SaveShell(throwOnError: true);
@@ -300,9 +307,12 @@ internal sealed partial class InstallService
             _log("Save a take-over", ex);
             throw new IOException(T("CopyReview.TakeOverNotSaved", ex.Message), ex);
         }
-        return adopted;
+        return new CopyTakeOverResult(adopted, []);
     }
 }
+
+/// <summary>What <see cref="InstallService.AdoptCopies"/> did: folders taken over, or the ones that stopped it.</summary>
+public sealed record CopyTakeOverResult(int Adopted, IReadOnlyList<string> Refused);
 
 /// <summary>Where the review marks of a failed rollback were saved.</summary>
 internal enum ReviewMarksSaved

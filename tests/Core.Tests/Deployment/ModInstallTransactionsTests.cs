@@ -517,7 +517,9 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
         Assert.Equal("current C", File.ReadAllText(Path.Combine(c, "mod.ini")));
         Assert.Empty(Directory.GetDirectories(Target, ".*.restore-*"));
-        // PR #200 re-check: only B is in neither state, and the error names it for the copy records.
+        // PR #200 re-check: only B is in neither state, and the error names it for the copy records. PR #200 eighth
+        // review: A and C are not named, yet they are where the failed change left them, not as before it. The error
+        // never says which folders are as before the change, so a caller marks every folder it touched.
         Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(error));
         Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(new IOException("localized", error)));
     }

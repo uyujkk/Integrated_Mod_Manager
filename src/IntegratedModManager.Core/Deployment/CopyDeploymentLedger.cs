@@ -367,11 +367,25 @@ public sealed class CopyDeploymentLedger
     private readonly Dictionary<string, string> _resolvedParents = new(StringComparer.OrdinalIgnoreCase);
 
     // The caller holds the lock (or owns the ledger alone).
-    private string ResolvedParent(string path)
+    private string ResolvedParent(string path) => ResolvedParent(path, _resolvedParents);
+
+    /// <summary>
+    /// One folder's identity for records across repositories and for an undo's saved records: the path with the
+    /// folders above the deployed one followed through links, the deployed folder itself not (in link mode it is a link
+    /// to its Mod). Two paths to one loader folder, one through a junction, give one identity (PR #200 re-checks).
+    /// <paramref name="cache"/> keeps resolved parents for one pass.
+    /// </summary>
+    public static string FolderIdentity(string path, IDictionary<string, string>? cache = null)
     {
-        string parent = Path.GetDirectoryName(path) ?? path;
-        if (!_resolvedParents.TryGetValue(parent, out string? resolved))
-            _resolvedParents[parent] = resolved = DeploymentPathSeparation.ResolveLinks(parent);
+        string full = Normalize(path);
+        return Path.Combine(ResolvedParent(full, cache ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)), Path.GetFileName(full));
+    }
+
+    private static string ResolvedParent(string normalizedPath, IDictionary<string, string> cache)
+    {
+        string parent = Path.GetDirectoryName(normalizedPath) ?? normalizedPath;
+        if (!cache.TryGetValue(parent, out string? resolved))
+            cache[parent] = resolved = Path.TrimEndingDirectorySeparator(DeploymentPathSeparation.ResolveLinks(parent));
         return resolved;
     }
 

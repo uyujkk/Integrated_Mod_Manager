@@ -13,10 +13,13 @@ public static class TransactionCopyRecords
     public const string FileName = "copy-records.json";
 
     /// <summary>Saves the records of <paramref name="targets"/> as they are now, before the install changes them.</summary>
+    // Folders are matched as the ledger matches them across repositories (CopyDeploymentLedger.FolderIdentity): a
+    // record made through another path to the same folder is saved and put back too (PR #200 re-check).
     public static void Save(string transactionPath, IEnumerable<CopyDeploymentRecord> records, IEnumerable<string> targets)
     {
-        HashSet<string> folders = targets.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        CopyDeploymentRecord[] covered = records.Where(record => folders.Contains(Normalize(record.DeployedPath))).ToArray();
+        var cache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> folders = targets.Select(target => Identity(target, cache)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        CopyDeploymentRecord[] covered = records.Where(record => folders.Contains(Identity(record.DeployedPath, cache))).ToArray();
         File.WriteAllText(Path.Combine(transactionPath, FileName), JsonSerializer.Serialize(covered), new UTF8Encoding(false));
     }
 
@@ -28,14 +31,15 @@ public static class TransactionCopyRecords
     /// </summary>
     public static bool ApplyAfterUndo(IList<CopyDeploymentRecord> records, string transactionPath, IEnumerable<string> restoredFolders)
     {
-        HashSet<string> folders = restoredFolders.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var cache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> folders = restoredFolders.Select(folder => Identity(folder, cache)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<CopyDeploymentRecord> saved = [];
         try
         {
             string file = Path.Combine(transactionPath, FileName);
             if (File.Exists(file))
                 saved = JsonSerializer.Deserialize<List<CopyDeploymentRecord>>(File.ReadAllText(file, Encoding.UTF8))?
-                    .Where(record => record is not null && folders.Contains(Normalize(record.DeployedPath))).ToList() ?? [];
+                    .Where(record => record is not null && folders.Contains(Identity(record.DeployedPath, cache))).ToList() ?? [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -45,7 +49,7 @@ public static class TransactionCopyRecords
         bool changed = false;
         for (int i = records.Count - 1; i >= 0; i--)
         {
-            if (!folders.Contains(Normalize(records[i].DeployedPath))) continue;
+            if (!folders.Contains(Identity(records[i].DeployedPath, cache))) continue;
             records.RemoveAt(i);
             changed = true;
         }
@@ -57,10 +61,10 @@ public static class TransactionCopyRecords
         return changed;
     }
 
-    private static string Normalize(string? path)
+    private static string Identity(string? path, Dictionary<string, string> cache)
     {
         if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        try { return CopyDeploymentLedger.FolderIdentity(path, cache); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
     }
 }
