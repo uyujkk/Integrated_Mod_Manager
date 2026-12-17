@@ -1,5 +1,4 @@
 using IntegratedModManager.Core.Deployment;
-using IntegratedModManager.Core.Infrastructure;
 
 namespace IntegratedModManager.Core.Tests;
 
