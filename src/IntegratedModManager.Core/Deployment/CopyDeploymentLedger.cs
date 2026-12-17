@@ -94,7 +94,7 @@ public sealed class CopyDeploymentLedger
             lock (_records)
             {
                 seen = RecordState.Of(Find(deployedPath));
-                if (ReviewedElsewhereSince(deployedPath, seen.Record)) return false;
+                if (RecordedElsewhereSince(deployedPath, seen.Record)) return false;
                 if (seen.Record is { } record)
                 {
                     if (record.Origin == CopyDeploymentOrigin.NeedsReview) return false;
@@ -110,8 +110,8 @@ public sealed class CopyDeploymentLedger
             lock (_records)
             {
                 if (RecordState.Of(Find(deployedPath)) != seen) continue;
-                // A review mark another repository made meanwhile is not part of the state above (PR #200 re-check).
-                if (ReviewedElsewhereSince(deployedPath, seen.Record)) return false;
+                // Another repository's record or review mark made meanwhile is not part of the state above (PR #200 re-check).
+                if (RecordedElsewhereSince(deployedPath, seen.Record)) return false;
                 if (seen.Record is null)
                 {
                     if (!same || ambiguous) return false;
@@ -197,12 +197,30 @@ public sealed class CopyDeploymentLedger
             && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>The copy was removed (or replaced by a link).</summary>
+    // The caller holds the lock. One folder is one repository's at a time (PR #200 re-check): another repository's
+    // record of it (a copy, a claim, a take-over or a review mark) made after this one's own record, or while this one
+    // has none, means this one does not claim it by content; the user can still take it over, which records it for
+    // this repository and ends the other's (AddLocked).
+    private bool RecordedElsewhereSince(string deployedPath, CopyDeploymentRecord? own)
+    {
+        string path = Normalize(deployedPath);
+        return _records.Any(record => !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+            && (own is null || record.RecordedAtUtc >= own.RecordedAtUtc)
+            && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The copy was removed (or replaced by a link): call it only once the folder is gone. This repository's record goes,
+    /// and so does any other repository's record that it is a copy of theirs, or one would take the next folder put there
+    /// for its own (PR #200 re-check). Other repositories' review marks stay; an undo puts every record back by path.
+    /// </summary>
     public void Forget(string deployedPath)
     {
         lock (_records)
         {
-            if (Find(deployedPath) is { } record)
+            string path = Normalize(deployedPath);
+            foreach (CopyDeploymentRecord record in _records.Where(record => string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase)
+                && (string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal) || record.Origin != CopyDeploymentOrigin.NeedsReview)).ToArray())
             {
                 _records.Remove(record);
                 Changed = true;

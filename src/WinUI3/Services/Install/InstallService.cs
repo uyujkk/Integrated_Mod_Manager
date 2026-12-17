@@ -272,8 +272,13 @@ internal sealed partial class InstallService(AppServices services)
         catch (Exception ex) { _log("Discard an unused install backup", ex); }
     }
 
+    /// <param name="expectedStates">
+    /// For a rollback right after a failed change: what that change made of each folder in
+    /// <paramref name="onlyTargets"/> (<see cref="ModInstallTransactions.AbsentState"/> where it removed the old one, the
+    /// state of the new copy or link where it placed one). Anything else there is kept, not removed.
+    /// </param>
     public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction, bool afterFailure = false,
-        IReadOnlyCollection<string>? onlyTargets = null)
+        IReadOnlyCollection<string>? onlyTargets = null, IReadOnlyDictionary<string, string>? expectedStates = null)
     {
         ModInstallTransaction transaction = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.ReadManifest(transactionPath)));
         WorkspaceRepository repository = services.Repositories.Items.FirstOrDefault(item => item.Id == transaction.RepositoryId)
@@ -306,7 +311,7 @@ internal sealed partial class InstallService(AppServices services)
             kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
                 ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
                     keepReplacedFolders: replaced.Count > 0, keepFolders: changed, onlyTargets: onlyTargets,
-                    keepUnlessAsCommitted: !afterFailure && replaced.Count == 0)));
+                    keepUnlessAsCommitted: !afterFailure && replaced.Count == 0, expectedStates: afterFailure ? expectedStates : null)));
         }
         catch (Exception ex) when (ModInstallTransactions.UnrestoredTargets(ex) is { Count: > 0 } unrestored)
         {

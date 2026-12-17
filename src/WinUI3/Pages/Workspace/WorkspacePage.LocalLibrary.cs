@@ -955,6 +955,9 @@ public sealed partial class WorkspacePage
         // and changes nothing, one partway puts back only these folders, and one after the commit (the refresh, a
         // message) undoes nothing (PR #200 re-check).
         var touched = new List<string>();
+        // What the change made of each touched folder so far: gone, or the copy or link it placed. A rollback removes
+        // only that; a folder that came from elsewhere meanwhile is kept (PR #200 re-check).
+        var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool committed = false;
         SetBusyState(true);
         try
@@ -978,6 +981,7 @@ public sealed partial class WorkspacePage
                 UpdateProgress(15, T("LocalLibrary.RemovingFolder"));
                 touched.Add(targetPath);
                 await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(targetPath));
+                left[targetPath] = ModInstallTransactions.AbsentState;
                 _services.Install.CopyLedger(repository).Forget(targetPath);
                 _host.SaveShellConfig();
                 UpdateProgress(100, T("LocalLibrary.RemovalComplete"));
@@ -995,7 +999,11 @@ public sealed partial class WorkspacePage
                         foreach (string oldLinkPath in siblingLinksToReplace)
                         {
                             DirectoryLinkDeployment.RemoveLink(oldLinkPath);
-                            lock (touched) touched.Add(oldLinkPath);
+                            lock (touched)
+                            {
+                                touched.Add(oldLinkPath);
+                                left[oldLinkPath] = ModInstallTransactions.AbsentState;
+                            }
                         }
                     });
                 }
@@ -1003,7 +1011,11 @@ public sealed partial class WorkspacePage
                 var progress = new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, info.Message));
                 // The target counts as changed once the copy or link is in place there: a staged copy that could not be
                 // moved in (something took the name meanwhile) changed nothing there (PR #200 re-check).
-                await DeployModAsync(item.Path, targetPath, repository, progress, placed: () => touched.Add(targetPath));
+                await DeployModAsync(item.Path, targetPath, repository, progress, placed: state =>
+                {
+                    touched.Add(targetPath);
+                    left[targetPath] = state;
+                });
                 string replacedNames = string.Join(T("Common.ListSeparator"), siblingLinksToReplace.Select(Path.GetFileName));
                 _services.Workspace.Status = repository.UseDirectoryLinks
                     ? siblingLinksToReplace.Count > 0
@@ -1037,7 +1049,8 @@ public sealed partial class WorkspacePage
             {
                 try
                 {
-                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true, afterFailure: true, onlyTargets: touched);
+                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true, afterFailure: true,
+                        onlyTargets: touched, expectedStates: left);
                 }
                 catch (Exception rollbackError)
                 {
@@ -1246,14 +1259,15 @@ public sealed partial class WorkspacePage
         string targetPath,
         WorkspaceRepository repository,
         IProgress<ProgressInfo> progress,
-        Action? placed = null)
+        Action<string>? placed = null)
     {
-        // placed runs once the copy or link is at the target, before anything is recorded for it: a caller that puts
-        // back what it changed when a later step fails knows then that the target is its own change.
+        // placed runs once the copy or link is at the target, before anything is recorded for it, with what is there
+        // (ModInstallTransactions.StateOf): a caller that puts back what it changed when a later step fails removes
+        // that, and keeps anything else found there then.
         if (!repository.UseDirectoryLinks)
         {
             await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
-            placed?.Invoke();
+            if (placed is not null) placed(await Task.Run(() => ModInstallTransactions.StateOf(targetPath)));
             // Issue #107: the manager's own copy, recorded in its settings.
             _services.Install.CopyLedger(repository).Record(sourcePath, targetPath);
             _host.SaveShellConfig();
@@ -1268,7 +1282,7 @@ public sealed partial class WorkspacePage
         }
 
         await Task.Run(() => DirectoryLinkDeployment.CreateJunction(targetPath, fullSourcePath));
-        placed?.Invoke();
+        if (placed is not null) placed(await Task.Run(() => ModInstallTransactions.StateOf(targetPath)));
         progress.Report(new ProgressInfo(100, T("LocalLibrary.DirectoryJunctionCreated")));
     }
 

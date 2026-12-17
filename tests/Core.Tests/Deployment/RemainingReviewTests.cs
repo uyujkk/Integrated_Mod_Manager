@@ -278,28 +278,72 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(ledger.Owns(source, deployed));
     }
 
-    // PR #200 fifth review, item 2: B takes over (or deploys) the folder A recorded before; A's record goes, so A does
-    // not take the folder back when it is selected again. Other repositories' review marks stay.
+    // PR #200 fifth and sixth reviews: two repositories share the loader folder and have the same Mod, same name and
+    // content. After B takes the folder over (or deploys it), A neither keeps its older record nor claims the folder
+    // again by content: one folder is one repository's. No other repository's mark is involved.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Ledger_ATakeOverEndsAnotherRepositorysOlderRecord(bool deploy)
+    public void Ledger_AfterATakeOverTheOtherRepositoryCannotClaimTheFolderAgain(bool deploy)
     {
         string source = Mod(@"Character\Skin");
         string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
         var a = new CopyDeploymentLedger("A", Repository, _records);
         var b = new CopyDeploymentLedger("B", Repository, _records);
         a.Record(source, deployed);
-        b.MarkForReview(deployed);
-        new CopyDeploymentLedger("C", Repository, _records).MarkForReview(deployed);
-        Assert.False(a.Owns(source, deployed));
+        Assert.True(a.Owns(source, deployed));
 
         if (deploy) b.Record(source, deployed); else b.Adopt(source, deployed);
 
         Assert.True(b.Owns(source, deployed));
         Assert.DoesNotContain(_records, record => record.RepositoryId == "A");
+        var aAgain = new CopyDeploymentLedger("A", Repository, _records);
+        Assert.False(aAgain.Owns(source, deployed));
+        Assert.False(aAgain.Changed);
+        Assert.Single(_records);
+    }
+
+    // B, which does not own the folder, removes it after confirming; A's record of it goes too, so a different folder
+    // put there later is not A's by that old record. A's review mark of the folder stays.
+    [Fact]
+    public void Ledger_RemovingTheFolderEndsEveryRepositorysOwnershipButNotOthersMarks()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        string other = Mod(@"Character\Other");
+        string otherDeployed = CopyOf(other, Path.Combine(Loader, "Other"));
+        new CopyDeploymentLedger("A", Repository, _records).Record(source, deployed);
+        new CopyDeploymentLedger("A", Repository, _records).MarkForReview(otherDeployed);
+
+        Directory.Delete(deployed, recursive: true);
+        var b = new CopyDeploymentLedger("B", Repository, _records);
+        b.Forget(deployed);
+        b.Forget(otherDeployed);
+
+        Assert.DoesNotContain(_records, record => string.Equals(record.DeployedPath, Path.GetFullPath(deployed), StringComparison.OrdinalIgnoreCase));
+        Directory.CreateDirectory(deployed);
+        File.WriteAllText(Path.Combine(deployed, "mod.ini"), "something else");
         Assert.False(new CopyDeploymentLedger("A", Repository, _records).Owns(source, deployed));
-        Assert.Contains(_records, record => record.RepositoryId == "C" && record.Origin == CopyDeploymentOrigin.NeedsReview);
+        Assert.Contains(_records, record => record.RepositoryId == "A" && record.Origin == CopyDeploymentOrigin.NeedsReview);
+    }
+
+    // An undo puts back every repository's record of the folders it restores, A's included, which B's take-over ended.
+    [Fact]
+    public void Ledger_AnUndoPutsBackTheRecordsOfEveryRepository()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        string transaction = Directory.CreateDirectory(Path.Combine(_root, "backup")).FullName;
+        new CopyDeploymentLedger("A", Repository, _records).Record(source, deployed);
+        TransactionCopyRecords.Save(transaction, _records, [deployed]);
+
+        new CopyDeploymentLedger("B", Repository, _records).Record(source, deployed);
+        Assert.DoesNotContain(_records, record => record.RepositoryId == "A");
+
+        Assert.True(TransactionCopyRecords.ApplyAfterUndo(_records, transaction, [deployed]));
+        CopyDeploymentRecord restored = Assert.Single(_records);
+        Assert.Equal("A", restored.RepositoryId);
+        Assert.True(new CopyDeploymentLedger("A", Repository, _records).Owns(source, deployed));
     }
 
     // The content is compared outside the lock: a mark made by another repository meanwhile stops the claim.
@@ -330,9 +374,9 @@ public sealed class RemainingReviewTests : IDisposable
         foreach (string source in new[] { library, combinations })
         {
             Assert.Contains("DiscardInstallTransaction(", source, StringComparison.Ordinal);
-            Assert.Contains("afterFailure: true, onlyTargets: touched", source, StringComparison.Ordinal);
+            Assert.Contains("onlyTargets: touched, expectedStates: left", source, StringComparison.Ordinal);
             // Fifth review: the deployed target counts once the copy or link is in place, not before.
-            Assert.Contains("placed: () => touched.Add(", source, StringComparison.Ordinal);
+            Assert.Contains("placed: state =>", source, StringComparison.Ordinal);
             Assert.DoesNotContain("touched.AddRange(", source, StringComparison.Ordinal);
             int touch = source.IndexOf("touched.Add(", StringComparison.Ordinal);
             int write = source.IndexOf("DeleteDirectoryTreeSafely(", touch, StringComparison.Ordinal);

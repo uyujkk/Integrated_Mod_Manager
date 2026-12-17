@@ -162,6 +162,7 @@
   "CombinationPresets.ReviewMarksKeptAside": "配置没能保存，这些标记已另存在配置旁边的 {0} 中，下次启动时会重新生效。",
   "CombinationPresets.ReviewMarksNotSaved": "配置没能保存，这些标记也没能另存：它们只在关闭管理器之前有效。下次启动后，请先手动检查这些文件夹，再恢复组合。",
   "CopyReview.JournalUnreadable": "无法读取 {0} 中的待复核标记。在这个文件能重新读取之前，所有复制的 Mod 文件夹都不按管理器的副本处理：不会自动认领、移除或替换，也不能接管。请检查这个文件（或在确认它可能列出的文件夹后把它移走），然后重启管理器。",
+  "CopyReview.TakeOverNotSaved": "没有接管这些文件夹：设置没能保存，所以它们仍按外部文件夹处理。{0}",
   "CopyReview.RestoredButRecordsNotSaved": "已完成，但归属未保存",
   "CopyReview.RecordsNotSaved": "文件已改好，但哪些副本属于管理器的记录没能保存到设置里。重启后，下面这些文件夹会按外部文件夹处理，直到你接管：\n{0}",
   "CombinationPresets.FoldersNeedReviewAfterRollback": "以下文件夹可能没有恢复原样。在你检查并接管之前，它们按外部文件夹处理，不会被移除或替换：\n{0}",

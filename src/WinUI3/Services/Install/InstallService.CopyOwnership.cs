@@ -251,7 +251,9 @@ internal sealed partial class InstallService
     }
 
     /// <summary>The user took over external folders: from now on they are the named Mods' deployments.</summary>
-    // Returns how many folders were taken over: one whose name no single repository Mod has is left alone.
+    // Returns how many folders were taken over: one whose name no single repository Mod has is left alone. Saved
+    // strictly, right away (PR #200 re-check): a take-over the settings do not hold is taken back, so the session never
+    // trusts folders a restart would not, and an IOException says so; nothing waits for a later save.
     public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
     {
         if (UnreadableReviewJournal is not null)
@@ -260,6 +262,7 @@ internal sealed partial class InstallService
             return 0;
         }
 
+        List<CopyDeploymentRecord> before = CopyRecordsSnapshot();
         CopyDeploymentLedger ledger = CopyLedger(repository);
         int adopted = 0;
         foreach (string deployed in deployedPaths)
@@ -268,7 +271,18 @@ internal sealed partial class InstallService
             ledger.Adopt(source, deployed);
             adopted++;
         }
-        if (adopted > 0) _saveShellConfig();
+        if (adopted == 0) return 0;
+        try
+        {
+            services.Configuration.SaveShell(throwOnError: true);
+            TryDeleteReviewJournal(CopyRecordsSnapshot());
+        }
+        catch (Exception ex)
+        {
+            LoadCopyRecords(before);
+            _log("Save a take-over", ex);
+            throw new IOException(T("CopyReview.TakeOverNotSaved", ex.Message), ex);
+        }
         return adopted;
     }
 }

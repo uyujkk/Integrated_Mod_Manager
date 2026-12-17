@@ -248,6 +248,8 @@ public sealed partial class WorkspacePage
         bool started = false, committed = false;
         // The folders this restore began to change: a failure puts back only these (PR #200 re-check).
         var touched = new List<string>();
+        // What the restore made of each touched folder so far (see ToggleDirectoryCopyAsync): a rollback removes only that.
+        var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string[] affected = [];
         // The copy records go back with the folders when the restore is rolled back.
         List<CopyDeploymentRecord> copyRecords = _services.Install.CopyRecordsSnapshot();
@@ -307,6 +309,7 @@ public sealed partial class WorkspacePage
             {
                 touched.Add(target);
                 await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(target));
+                left[target] = ModInstallTransactions.AbsentState;
                 ledger.Forget(target);
             }
             foreach (string source in deployment.InstallSources)
@@ -314,7 +317,11 @@ public sealed partial class WorkspacePage
                 string deployed = ModDeploymentLayout.DeployedPath(repository.TargetPath, source);
                 await DeployModAsync(source, deployed, repository,
                     new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, T("CombinationPresets.RestoringCombination") + Path.GetFileName(source))),
-                    placed: () => touched.Add(deployed));
+                    placed: state =>
+                    {
+                        if (!touched.Contains(deployed, StringComparer.OrdinalIgnoreCase)) touched.Add(deployed);
+                        left[deployed] = state;
+                    });
             }
             _host.SaveShellConfig();
             var actual = await Task.Run(() => ModCombinationDeploymentPolicy.Capture(repository.SourcePath, repository.TargetPath, _services.Install.OwnsCopy(repository)));
@@ -366,7 +373,7 @@ public sealed partial class WorkspacePage
                 }
                 else if (transaction is not null)
                 {
-                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true, afterFailure: true, onlyTargets: touched); }
+                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true, afterFailure: true, onlyTargets: touched, expectedStates: left); }
                     catch (Exception rollback) { errors.Add(T("CombinationPresets.DeploymentRollbackFailedInspectBackup") + rollback.Message); }
                 }
                 // The records from before describe the folders only when every one was put back. Otherwise a folder
