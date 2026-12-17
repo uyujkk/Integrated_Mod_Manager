@@ -285,7 +285,13 @@ public sealed partial class WorkspacePage
                 IReadOnlyList<string> unowned = preview.Deployment!.Unowned;
                 // On this thread, as before: the take-over sets the status and saves the settings. The check reads the
                 // folders once, right before their records change.
-                CopyTakeOverResult takeOver = _services.Install.AdoptCopies(repository, unowned, previewedExternal);
+                // A folder is taken over for the preset's Mod of its name, even when other repository Mods share that
+                // name (external review P2-22); the others still need a name only one Mod has.
+                IReadOnlyDictionary<string, string> presetSources = preview.Deployment!.DesiredSources
+                    .GroupBy(source => ModDeploymentLayout.DeployedPath(repository.TargetPath, source), StringComparer.OrdinalIgnoreCase)
+                    .Where(group => group.Count() == 1)
+                    .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
+                CopyTakeOverResult takeOver = _services.Install.AdoptCopies(repository, unowned, previewedExternal, presetSources);
                 if (takeOver.Refused.Count > 0)
                 {
                     await ShowMessageAsync(T("CombinationPresets.ExternalFoldersChangedBeforeTakeOver", string.Join("\n", takeOver.Refused)),

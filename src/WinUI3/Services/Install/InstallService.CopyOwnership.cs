@@ -273,8 +273,10 @@ internal sealed partial class InstallService
     // when there is any, nothing is taken over (PR #200 re-checks), and the caller makes the preview again. Saved
     // strictly, right away: a take-over the settings do not hold is taken back, so the session never trusts folders a
     // restart would not, and an IOException says so; nothing waits for a later save.
+    // chosenSources: the repository Mod chosen for a folder, by its deployed path: the preset's Mod of that name. A
+    // folder whose name several repository Mods have is then taken over for that one (external review P2-22).
     public CopyTakeOverResult AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths,
-        IReadOnlyDictionary<string, string>? previewed = null)
+        IReadOnlyDictionary<string, string>? previewed = null, IReadOnlyDictionary<string, string>? chosenSources = null)
     {
         if (UnreadableReviewJournal is not null)
         {
@@ -289,7 +291,7 @@ internal sealed partial class InstallService
         // Every folder's Mod is found before any record changes (PR #200 ninth review): finding one reads the library,
         // which can fail, and a failure then leaves the records as they were.
         (string Source, string Deployed)[] found = folders
-            .Select(deployed => (Source: CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed), Deployed: deployed))
+            .Select(deployed => (Source: CopyDeploymentLedger.SourceForTakeOver(repository.SourcePath, deployed, chosenSources), Deployed: deployed))
             .Where(pair => pair.Source is not null)
             .Select(pair => (pair.Source!, pair.Deployed))
             .ToArray();

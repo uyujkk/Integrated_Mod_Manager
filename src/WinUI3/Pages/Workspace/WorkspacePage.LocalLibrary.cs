@@ -392,7 +392,8 @@ public sealed partial class WorkspacePage
 
         SecondLevelListView.SelectedItem = item;
         var menu = new MenuFlyout();
-        bool isInstalled = item.State == StateCopiedText || item.State == StateLinkedText;
+        // Another folder under the Mod's name is there too: the action removes it, after asking (external review P2-21).
+        bool isInstalled = item.State == StateCopiedText || item.State == StateLinkedText || item.State == T("Localization.OtherFolder");
         var toggleItem = new MenuFlyoutItem
         {
             Text = isInstalled ? T("LocalLibrary.RemoveFromTarget") : T("LocalLibrary.DeployToTarget"),
@@ -828,10 +829,16 @@ public sealed partial class WorkspacePage
             _services.Workspace.Status = T("LocalLibrary.CurrentFirstLevelFolder") + firstItem.Path;
         }
 
-        if (_services.Workspace.SecondLevelItems.Count > 0)
+        // The first Mod the filters show, not the first of the character, which they may hide (external review P2-23).
+        // Before the list view is ready nothing is filtered yet.
+        if ((_repositoryV4Ready ? _modList.VisibleMods.FirstOrDefault() : _services.Workspace.SecondLevelItems.FirstOrDefault()) is { } firstVisible)
         {
-            SecondLevelListView.SelectedIndex = 0;
-            ApplySecondLevelSelectionState(_services.Workspace.SecondLevelItems[0], preserveStatus: true);
+            SecondLevelListView.SelectedItem = firstVisible;
+            ApplySecondLevelSelectionState(firstVisible, preserveStatus: true);
+        }
+        else
+        {
+            ApplySecondLevelSelectionState(null, preserveStatus: true);
         }
     }
 
@@ -884,7 +891,25 @@ public sealed partial class WorkspacePage
         };
     }
 
+    // Set before the first await of a deploy or removal and cleared when it ends: a second request (a repeated key, a
+    // double click) meanwhile is ignored, so two changes never plan for the same folder at once (external review P2-10).
+    private bool _deploymentToggleRunning;
+
     internal async Task ToggleDirectoryCopyAsync(SecondLevelFolderItem item)
+    {
+        if (_deploymentToggleRunning) return;
+        _deploymentToggleRunning = true;
+        try
+        {
+            await ToggleDirectoryCopyOnceAsync(item);
+        }
+        finally
+        {
+            _deploymentToggleRunning = false;
+        }
+    }
+
+    private async Task ToggleDirectoryCopyOnceAsync(SecondLevelFolderItem item)
     {
         if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.CannotContinue"))) return;
         string targetDir = Paths.Target.Trim();
@@ -954,12 +979,19 @@ public sealed partial class WorkspacePage
             }
         }
         IReadOnlyList<string> siblingLinksToReplace = Array.Empty<string>();
+        // What each sibling link was when the user was asked: it must still be that when the change starts, and each is
+        // removed only as its backup holds it (external review P2-11).
+        IReadOnlyDictionary<string, string> seenSiblings = new Dictionary<string, string>();
         try
         {
             if (!targetExists && repository.UseDirectoryLinks && !AllowsMultipleMods(repository, item.Path))
             {
-                siblingLinksToReplace = await Task.Run(() =>
-                    DirectoryLinkDeployment.FindSiblingLinksToReplace(item.Path, repository.SourcePath, targetDir));
+                (siblingLinksToReplace, seenSiblings) = await Task.Run(() =>
+                {
+                    IReadOnlyList<string> links = DirectoryLinkDeployment.FindSiblingLinksToReplace(item.Path, repository.SourcePath, targetDir);
+                    return (links, (IReadOnlyDictionary<string, string>)links.ToDictionary(link => link, ModInstallTransactions.StateOf,
+                        StringComparer.OrdinalIgnoreCase));
+                });
             }
 
             if (!targetExists && _host.EnableConflictDetection)
@@ -1012,6 +1044,8 @@ public sealed partial class WorkspacePage
             if (!IsStillSelected(repositoryId, repositorySource, targetDir)
                 || !await Task.Run(() => Directory.Exists(item.Path) && ModInstallTransactions.StateOf(targetPath) == seenTarget))
                 throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", targetPath));
+            if (await Task.Run(() => seenSiblings.FirstOrDefault(pair => ModInstallTransactions.StateOf(pair.Key) != pair.Value).Key) is { } changedSibling)
+                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", changedSibling));
 
             if (targetExists)
             {
@@ -1039,16 +1073,21 @@ public sealed partial class WorkspacePage
                 {
                     UpdateProgress(10, T("LocalLibrary.DisconnectingThePreviousLinkForThis"));
                     // Each link counts as changed once it is gone, not the whole set before the first (PR #200 re-check).
+                    // Each goes only as its backup holds it, the link the user agreed to replace: one pointed elsewhere
+                    // meanwhile stops the change, and the links already removed go back (external review P2-11).
                     await Task.Run(() =>
                     {
                         foreach (string oldLinkPath in siblingLinksToReplace)
                         {
-                            DirectoryLinkDeployment.RemoveLink(oldLinkPath);
+                            TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(transactionPath!, oldLinkPath);
+                            if (!removal.Removed)
+                                throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", oldLinkPath, removal.LeftAt ?? oldLinkPath));
                             lock (touched)
                             {
                                 touched.Add(oldLinkPath);
                                 left[oldLinkPath] = ModInstallTransactions.AbsentState;
                             }
+                            if (removal.LeftAt is { } leftover) _host.LogApplicationIssue("Replace a sibling link", new IOException("Could not delete " + leftover));
                         }
                     });
                 }

@@ -553,7 +553,8 @@ public sealed partial class MainWindow
 
             // Only on the repository page, with the Mod list focused and nothing running: from another page, or while
             // the list is being refilled, Enter would deploy or remove a Mod the user cannot see (PR #200 re-check).
-            if (e.Key == VirtualKey.Enter)
+            // A held key repeats: only the first press counts (external review P2-10).
+            if (e.Key == VirtualKey.Enter && !e.KeyStatus.WasKeyDown)
             {
                 if (_shell.CurrentSection == PrimarySection.Repository && _workspaceView is { IsWorkspaceBusy: false } view
                     && view.ModListHasFocus() && view.GetSelectedSecondLevelItem() is { } item)
