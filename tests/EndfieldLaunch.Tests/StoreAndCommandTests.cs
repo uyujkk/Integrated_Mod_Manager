@@ -158,6 +158,29 @@ public sealed class StoreAndCommandTests : IDisposable
         Assert.False(service.Integration.IsConfigured(profile));
     }
 
+    // External review P2-35: the restore point is written first; when XXMI's configuration then cannot be written, the
+    // restore point goes back too and the setup reports the failure instead of leaving a half setup.
+    [Fact]
+    public void EfmiSetupIsUndoneWhenTheXxmiConfigurationCannotBeWritten()
+    {
+        LaunchProfile profile = _fixture.CreateXxmi("{\"Importers\":{\"EFMI\":{\"Importer\":{\"xxmi_dll_inject_mode\":\"DIRECT\"}}}}");
+        profile.Parent = Path.Combine(_fixture.Root, "Official", "Games.exe");
+        var service = new EndfieldLaunchService(_fixture.Store.DataDirectory, _fixture.ManagerExecutable, _ => false);
+        string config = File.ReadAllText(_fixture.XxmiConfig);
+
+        EndfieldLaunchException error;
+        // Readable, but not replaceable while open.
+        using (new FileStream(_fixture.XxmiConfig, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            error = Assert.Throws<EndfieldLaunchException>(() => service.ConfigureXxmi(profile));
+        }
+
+        Assert.Contains("已撤销", error.Text.Zh);
+        Assert.Equal(config, File.ReadAllText(_fixture.XxmiConfig));
+        Assert.False(File.Exists(_fixture.Store.RestoreStatePath));
+        Assert.False(File.Exists(_fixture.Store.ProfilePath));
+    }
+
     [Fact]
     public void EfmiSetupIsUndoneWhenARepeatedSettingsSaveFails()
     {

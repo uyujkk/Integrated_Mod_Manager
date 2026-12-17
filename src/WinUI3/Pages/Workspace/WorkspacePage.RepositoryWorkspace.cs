@@ -896,13 +896,14 @@ public sealed partial class WorkspacePage
         if (!_repositoryV4Ready) return;
         using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.Filter, _services.Workspace.SecondLevelItems.Count);
         string? current = _modList.SelectedMod?.Path ?? _services.Workspace.CurrentModPath;
-        string? path = RepositoryWorkspacePolicy.PreserveSelection(_services.Workspace.SecondLevelItems.Select(mod => mod.Path), current);
-        _modList.SelectedMod = _services.Workspace.SecondLevelItems.FirstOrDefault(mod => string.Equals(mod.Path, path, StringComparison.OrdinalIgnoreCase));
         SelectedLocalLibrary();
         foreach (var mod in _services.Workspace.SecondLevelItems) ApplyModRowState(mod);
         var visible = _services.Workspace.SecondLevelItems
             .Where(mod => MatchesLocalLibraryFilter(mod) && RepositoryWorkspacePolicy.MatchesStateFilter(mod.Tone, _modList.StateFilter))
             .ToArray();
+        // The selection is kept or moved among the Mods the filters show, never to one they hide (external review P2-23).
+        string? path = RepositoryWorkspacePolicy.PreserveSelection(visible.Select(mod => mod.Path), current);
+        _modList.SelectedMod = visible.FirstOrDefault(mod => string.Equals(mod.Path, path, StringComparison.OrdinalIgnoreCase));
         _syncingRepositorySelection = true;
         try
         {
@@ -915,6 +916,9 @@ public sealed partial class WorkspacePage
         // A search or filter that hides the selected Mod moves the selection to the first match,
         // so the details never describe a Mod the list no longer shows.
         if (SecondLevelListView.SelectedItem is null && visible.Length > 0) SecondLevelListView.SelectedItem = visible[0];
+        // Nothing matches: no Mod is selected, so the details and the actions on a Mod describe none, rather than one
+        // the list no longer shows (external review P2-23).
+        if (visible.Length == 0 && _services.Workspace.CurrentModPath is not null) ApplySecondLevelSelectionState(null, preserveStatus: true);
         RepositoryModTitleTextBlock.Text = _services.Workspace.Characters.Selected is { } role ? role.Name : T("RepositoryWorkspace.ModFiles");
         RepositoryModCountTextBlock.Text = T("RepositoryWorkspace.Mods", visible.Length, _services.Workspace.SecondLevelItems.Count);
         if (_localFiltersButton is not null)

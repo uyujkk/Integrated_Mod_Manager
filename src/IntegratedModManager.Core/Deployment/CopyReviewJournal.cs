@@ -163,6 +163,42 @@ public static class CopyReviewJournal
         return true;
     }
 
+    /// <summary>
+    /// After an undo put <paramref name="folders"/> back and the records it put back with them were saved: the marks
+    /// for those folders made before the undo began (<paramref name="undoStartedUtc"/>) are settled by it and go, in any
+    /// repository's name. The records an undo puts back keep their old times, so such a mark would otherwise win over
+    /// them at the next start (external review P2-03). Later marks, and marks for other folders, stay; the file goes
+    /// once it holds none. Throws when it cannot be read: such a file is kept. Returns whether any mark went.
+    /// </summary>
+    public static bool SettleAfterUndo(string path, IEnumerable<string> folders, DateTimeOffset undoStartedUtc)
+    {
+        if (!File.Exists(path)) return false;
+        string text = File.ReadAllText(path, Encoding.UTF8);
+        List<CopyDeploymentRecord> marks = Read(path);
+        HashSet<string> undone = folders.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int before = marks.Count;
+        marks.RemoveAll(mark => mark.RecordedAtUtc <= undoStartedUtc && undone.Contains(Normalize(mark.DeployedPath)));
+        if (marks.Count == before) return false;
+        // Not when another write changed it since it was read: that write's marks are newer than this undo.
+        if (!string.Equals(File.ReadAllText(path, Encoding.UTF8), text, StringComparison.Ordinal)) return false;
+        if (marks.Count == 0)
+        {
+            File.Delete(path);
+            return true;
+        }
+        string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(marks), new UTF8Encoding(false));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+        return true;
+    }
+
     private static bool Supersedes(CopyDeploymentRecord record, CopyDeploymentRecord mark)
         => record.Origin != CopyDeploymentOrigin.NeedsReview && record.RecordedAtUtc > mark.RecordedAtUtc;
 

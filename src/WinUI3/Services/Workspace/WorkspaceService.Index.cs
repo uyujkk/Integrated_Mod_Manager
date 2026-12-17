@@ -32,6 +32,7 @@ internal sealed partial class WorkspaceService
         string repositoryId,
         string sourceDir,
         string targetDir,
+        Func<string, string, bool> ownsByRecord,
         CancellationToken cancellationToken,
         out int warningCount)
     {
@@ -57,7 +58,7 @@ internal sealed partial class WorkspaceService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 firstItem.Children.Add(new SecondLevelFolderItem(
-                    mod.ModPath, mod.Files.ToList(), FolderCopyState(targetDir, mod.ModPath)));
+                    mod.ModPath, mod.Files.ToList(), FolderCopyState(targetDir, mod.ModPath, ownsByRecord)));
             }
             loadedItems.Add(firstItem);
         }

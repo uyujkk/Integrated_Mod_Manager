@@ -1,5 +1,6 @@
-# Shared by package-release.ps1 and test-all.ps1: paths, relative to a release root,
-# that belong to the user's runtime state and must never be packaged or staged.
+# Shared by package-release.ps1, test-all.ps1 and build_winui.bat (the managed-file manifest): paths, relative to a
+# release root, that belong to the user's runtime state and must never be packaged, staged or listed as the app's own.
+# LocalUpdateAgent.IsPreserved keeps the same files on an update (external review P2-36).
 function Test-IsUserStatePath {
     param([Parameter(Mandatory)] [string]$RelativePath)
 
@@ -11,9 +12,23 @@ function Test-IsUserStatePath {
         return $true
     }
 
+    # What the app writes beside its settings: a damaged file kept aside, and a write or a restore in progress.
+    foreach ($stateName in @('config.ini.', 'beta-shell.json.', 'copy-review-pending.json.')) {
+        if ($fileName.StartsWith($stateName, [StringComparison]::OrdinalIgnoreCase)) {
+            $suffix = $fileName.Substring($stateName.Length)
+            foreach ($kind in @('unreadable-', 'tmp-', 'restore-')) {
+                if ($suffix.StartsWith($kind, [StringComparison]::OrdinalIgnoreCase)) {
+                    return $true
+                }
+            }
+        }
+    }
+
     $preservedFiles = @(
         'config.ini',
         'beta-shell.json',
+        'copy-review-pending.json',
+        'WinUI3\copy-review-pending.json',
         'startup.log',
         'update-success.log',
         'update-rollback.log',

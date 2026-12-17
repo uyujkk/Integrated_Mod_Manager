@@ -40,6 +40,19 @@ public sealed record CombinationRestorePreview(
 /// </summary>
 public static class CombinationRestorePreviewService
 {
+    /// <summary>
+    /// The Mods of a preset that would be deployed under one folder name: a restore refuses such a preset. A preset is
+    /// checked with this before it is saved, so it is never saved in a state it cannot be restored from (external
+    /// review P2-12). Each group lists every Mod that uses the name.
+    /// </summary>
+    public static IReadOnlyList<string[]> DeployedNameClashes(IEnumerable<string> modRelativePaths)
+        => modRelativePaths.Distinct(StringComparer.OrdinalIgnoreCase)
+            .GroupBy(relative => Path.GetFileName(Path.TrimEndingDirectorySeparator(relative.Replace('/', Path.DirectorySeparatorChar))),
+                StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.ToArray())
+            .ToList();
+
     public static CombinationRestorePreview Prepare(CombinationRestoreRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -101,7 +114,7 @@ public static class CombinationRestorePreviewService
             if (code.HasValue) issues.Add(new(code.Value, normalized));
             mods.Add(new(normalized, path, code.HasValue ? CombinationModAction.Unavailable : CombinationModAction.Pending));
         }
-        foreach (var group in sources.Keys.GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+        foreach (string[] group in DeployedNameClashes(sources.Keys))
             issues.Add(new(CombinationPreviewIssueCode.AmbiguousTargetName, string.Join(" · ", group)));
 
         if (request.IncludeState)

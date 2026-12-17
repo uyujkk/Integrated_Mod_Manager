@@ -59,6 +59,18 @@ internal sealed partial class ModTrackingService
 
     /// <summary>The tracked Mods being replaced right now, by folder.</summary>
     public HashSet<string> InProgress { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // The backup of each tracking record's last replacement, so a check that ends after it still offers it
+    // (external review P2-28).
+    private readonly Dictionary<TrackedModOrigin, string> _lastBackups = new(ReferenceEqualityComparer.Instance);
+
+    // One automatic check again after a check whose batches failed (external review P2-29).
+    private static readonly TimeSpan FailedCheckRetryDelay = TimeSpan.FromMinutes(10);
+    private bool _retryScheduled;
+
+    /// <summary>Whether <paramref name="result"/> was made for the Mod as it is tracked now (external review P2-28).</summary>
+    public static bool Covers(TrackedModUpdateResult result, TrackedModOrigin origin)
+        => result.Origin is null ? result.ItemId == origin.ItemId : ReferenceEquals(result.Origin, origin);
     private bool _showingModUpdateNotification;
 
     public async Task NotifyModUpdatesAvailableAsync()
@@ -83,6 +95,7 @@ internal sealed partial class ModTrackingService
         DownloadTaskItem? task = null;
         bool committed = false;
         string? work = null;
+        string? rollbackBackup = null;
         try
         {
             if (!_services.Tracking.Origins.TryGetValue(result.Path, out TrackedModOrigin? origin)
@@ -126,8 +139,17 @@ internal sealed partial class ModTrackingService
             string backupRoot = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath)))!, ".imm-mod-update-backups");
             task.ReplacementCommitting = true;
             _services.Downloads.UpdateTask(task, DownloadTaskState.Extracting, 98, M("ModUpdates.BackingUp"), forceRefresh: true);
-            ModUpdateReplacementResult replaced = await Task.Run(() => ModUpdateReplacement.Replace(snapshot, payload, backupRoot,
-                JsonSerializer.Serialize(origin), task.Cancellation.Token));
+            ModUpdateReplacementResult replaced;
+            try
+            {
+                replaced = await Task.Run(() => ModUpdateReplacement.Replace(snapshot, payload, backupRoot,
+                    JsonSerializer.Serialize(origin), task.Cancellation.Token));
+            }
+            catch (ModUpdateRollbackFailedException rollback)
+            {
+                rollbackBackup = rollback.BackupPath;
+                throw;
+            }
             committed = true;
             origin.LastKnownUpdatedAt = mod.UpdatedAt;
             origin.DownloadFileId = selected.FileId;
@@ -136,15 +158,25 @@ internal sealed partial class ModTrackingService
             origin.ProfileUrl = mod.ProfileUrl;
             origin.PreviewUrl = mod.PreviewUrl;
             _modLinks[result.Path] = origin.ProfileUrl;
-            result.HasUpdate = false;
-            result.LastKnownUpdatedAt = origin.LastKnownUpdatedAt;
-            result.Status = M("ModUpdates.Replaced");
-            result.BackupPath = replaced.BackupPath;
+            _lastBackups[origin] = replaced.BackupPath;
+            // The row shown may come from a check that ended while this update ran (external review P2-28).
+            foreach (TrackedModUpdateResult shown in _services.Tracking.Results.Where(item => Covers(item, origin)
+                && string.Equals(item.Path, result.Path, StringComparison.OrdinalIgnoreCase)).Append(result).Distinct())
+            {
+                shown.HasUpdate = false;
+                shown.LastKnownUpdatedAt = origin.LastKnownUpdatedAt;
+                shown.LatestUpdatedAt = origin.LastKnownUpdatedAt;
+                shown.Title = origin.Title;
+                shown.Status = M("ModUpdates.Replaced");
+                shown.BackupPath = replaced.BackupPath;
+            }
             int keptImages = replaced.PreservedImages.Count;
             _setStatus(keptImages > 0
                 ? M("ModUpdates.UpdatedWithBackupAndImages", origin.Title, keptImages)
                 : M("ModUpdates.UpdatedWithBackup", origin.Title));
             _services.Downloads.UpdateTask(task, DownloadTaskState.Completed, 100, M("ModUpdates.ReplacedBackup", replaced.BackupPath), forceRefresh: true);
+            // The automatic bindings come from the new files; the user's own stay (external review P2-30).
+            await _services.ShortcutBindings.RebuildAutomaticAsync(result.Path);
             if (!_saveConfig()) throw new IOException(T("ModUpdates.UpdatedFilesWereReplacedButTracking"));
             SaveShellConfig(throwOnError: true);
             if (_services.Repositories.Selected?.Id == repositoryId) await _refreshWorkspaceListsAsync();
@@ -158,8 +190,12 @@ internal sealed partial class ModTrackingService
         {
             _logWithStack("Tracked Mod update", ex);
             if (task is not null && !committed) _services.Downloads.UpdateTask(task, DownloadTaskState.Failed, task.Progress, M("ModUpdates.Failed", ex.Message), forceRefresh: true);
+            // Neither the update nor the original is in the Mod's folder: say where the original is (external review P2-27).
+            if (rollbackBackup is not null) result.BackupPath = rollbackBackup;
             if (!_services.IsClosing) await ShowMessageAsync(
-                (committed ? T("ModUpdates.ReplacedButSaveFailed") : T("ModUpdates.StoppedOriginalsKept")) + ex.Message,
+                (committed ? T("ModUpdates.ReplacedButSaveFailed")
+                    : rollbackBackup is not null ? T("ModUpdates.OriginalNotMovedBack", rollbackBackup)
+                    : T("ModUpdates.StoppedOriginalsKept")) + ex.Message,
                 T("ModUpdates.ModUpdate"));
         }
         finally
@@ -213,21 +249,26 @@ internal sealed partial class ModTrackingService
             _setStatus(M("Updates.CheckingTrackedMods", _services.Tracking.Origins.Count));
             _refreshUpdatesPane();
 
+            // Kept for the replacement that runs while this check waits (external review P2-28).
+            foreach (TrackedModUpdateResult previous in _services.Tracking.Results)
+                if (previous.Origin is not null && previous.BackupPath is not null) _lastBackups.TryAdd(previous.Origin, previous.BackupPath);
             _services.Tracking.Results.Clear();
             TrackedModOrigin[] origins = _services.Tracking.Origins.Values
                 .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
             int[] itemIds = origins.Select(origin => origin.ItemId).Where(id => id > 0).Distinct().ToArray();
             bool rateLimited = false;
+            var failedIds = new HashSet<int>();
             Dictionary<int, GameBananaModUpdateSnapshot> snapshots = await _services.OnlineDownloads.FetchGameBananaModUpdatesBatchAsync(
                 itemIds,
-                onBatchFailed: (_, ex) =>
+                onBatchFailed: (batch, ex) =>
                 {
                     if (ex is OnlineRateLimitException)
                     {
                         rateLimited = true;
                     }
 
+                    failedIds.UnionWith(batch);
                     _log("Check tracked Mod update batch", ex);
                 });
 
@@ -241,7 +282,9 @@ internal sealed partial class ModTrackingService
                 }
 
                 snapshots.TryGetValue(origin.ItemId, out GameBananaModUpdateSnapshot? latest);
-                TrackedModUpdateResult result = BuildTrackedModUpdateResult(origin, latest);
+                TrackedModUpdateResult result = BuildTrackedModUpdateResult(origin, latest, failedIds.Contains(origin.ItemId));
+                result.Origin = origin;
+                if (_lastBackups.TryGetValue(origin, out string? backup)) result.BackupPath = backup;
                 _services.Tracking.Results.Add(result);
 
                 if (!string.IsNullOrWhiteSpace(result.PreviewUrl))
@@ -261,10 +304,16 @@ internal sealed partial class ModTrackingService
                 }
             }
 
-            // Do not advance LastCheckUtc when rate limiting skipped later batches, so unchecked mods remain eligible on the next auto-check.
-            if (!rateLimited)
+            // Do not advance LastCheckUtc when a batch failed (rate limited, offline, a bad answer), so its Mods remain
+            // eligible on the next auto-check (external review P2-29); an automatic check is tried once more soon.
+            bool batchFailed = rateLimited || failedIds.Count > 0;
+            if (!batchFailed)
             {
                 LastCheckUtc = DateTimeOffset.UtcNow;
+            }
+            else if (!showDialogs)
+            {
+                ScheduleRetryAfterFailedCheck();
             }
 
             _services.Updates.HasChecked = true;
@@ -315,7 +364,21 @@ internal sealed partial class ModTrackingService
         }
     }
 
-    private static TrackedModUpdateResult BuildTrackedModUpdateResult(TrackedModOrigin origin, GameBananaModUpdateSnapshot? latest)
+    private async void ScheduleRetryAfterFailedCheck()
+    {
+        if (_retryScheduled) return;
+        _retryScheduled = true;
+        try
+        {
+            await Task.Delay(FailedCheckRetryDelay);
+            if (!_services.IsClosing && !IsChecking) await CheckTrackedModUpdatesAsync(showDialogs: false);
+        }
+        catch (Exception ex) { _log("Check tracked Mod updates again", ex); }
+        finally { _retryScheduled = false; }
+    }
+
+    // batchFailed: the site was not reached for this Mod, as opposed to a Mod the site no longer lists (P2-29).
+    private static TrackedModUpdateResult BuildTrackedModUpdateResult(TrackedModOrigin origin, GameBananaModUpdateSnapshot? latest, bool batchFailed)
     {
         if (latest is null || !latest.UpdatedAt.HasValue)
             return new TrackedModUpdateResult
@@ -323,7 +386,7 @@ internal sealed partial class ModTrackingService
                 Path = origin.Path, ItemId = origin.ItemId, Title = origin.Title,
                 ProfileUrl = origin.ProfileUrl, PreviewUrl = origin.PreviewUrl,
                 LastKnownUpdatedAt = origin.LastKnownUpdatedAt, CheckFailed = true,
-                Status = M("Updates.CheckFailedLatestUnavailable")
+                Status = M(batchFailed ? "Updates.CheckFailedNotReached" : "Updates.CheckFailedLatestUnavailable")
             };
 
         DateTimeOffset? latestUpdatedAt = latest.UpdatedAt;

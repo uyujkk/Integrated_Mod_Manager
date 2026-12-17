@@ -66,16 +66,31 @@ public sealed partial class WorkspacePage
             long bytes = plan.Items.Sum(item => item.Snapshot.Files.Sum(file => file.Length));
             if (!await ExistingModImportDialogs.PreviewAsync(_services, plan, destination, OnlineDownloadService.FormatFileSize(bytes), _host.Root.ActualHeight)) return;
             string manifest = Path.Combine(_services.Workspace.ExistingImportRecordsRoot, Guid.NewGuid().ToString("N") + ".json");
-            _services.Online.Preferences.LastImportManifest = manifest;
-            _host.SaveShellConfig();
+            // The undo entry moves to this import only once it has a copy to undo: one that stops before its first
+            // copy no longer replaces the previous import's undo (external review P2-26).
+            void UseForUndo()
+            {
+                if (string.Equals(_services.Online.Preferences.LastImportManifest, manifest, StringComparison.OrdinalIgnoreCase)) return;
+                _services.Online.Preferences.LastImportManifest = manifest;
+                _host.SaveShellConfig();
+            }
             (ContentDialog operation, TextBlock status) = ExistingModImportDialogs.Progress(_services, cancellation);
             Task<ContentDialogResult> shown = _services.Dialogs.ShowAsync(operation);
             try
             {
                 await Task.Run(() => ExistingModImportService.ExecuteAsync(plan, manifest,
-                    (done, total) => DispatcherQueue.TryEnqueue(() => status.Text = T("ExistingModImport.CopiedMods", done, total)), cancellation.Token));
+                    (done, total) => DispatcherQueue.TryEnqueue(() =>
+                    {
+                        status.Text = T("ExistingModImport.CopiedMods", done, total);
+                        if (done == 1) UseForUndo();
+                    }), cancellation.Token));
             }
-            finally { _services.Dialogs.Close(operation); await shown; }
+            finally
+            {
+                _services.Dialogs.Close(operation);
+                await shown;
+                if (await Task.Run(() => HasImportOutputs(manifest))) UseForUndo();
+            }
             if (_services.Repositories.Selected?.Id == context.RepositoryId) await RefreshListsAsync();
             ShowAppNotification(T("ExistingModImport.Imported"));
         }
@@ -106,13 +121,29 @@ public sealed partial class WorkspacePage
                 throw new InvalidDataException(T("ExistingModImport.SwitchToTheOriginalRepositoryBefore"));
             if (!await ExistingModImportDialogs.ConfirmUndoAsync(_services)) return;
             _existingModImportBusy = true;
-            ExistingModImportUndoResult result = await Task.Run(() => ExistingModImportService.Undo(manifest, record.DestinationRoot));
+            // A copy the loader folder links to is kept: removing it would leave the link broken (external review P2-25).
+            // So is every copy while a configured loader folder cannot be scanned in full (#203 review).
+            string loaderRoot = repository.TargetPath;
+            Func<string, bool> isDeployed = path => DirectoryLinkDeployment.MayBeLinked(path, loaderRoot);
+            ExistingModImportUndoResult result = await Task.Run(() => ExistingModImportService.Undo(manifest, record.DestinationRoot, isDeployed));
             await RefreshListsAsync();
-            await ShowMessageAsync(T("ExistingModImport.RemovedUnchangedCopiesPreservedModifiedOr", result.Removed.Length, result.Preserved.Length)
-                + "\n" + string.Join("\n", result.Preserved), T("ExistingModImport.UndoResult"));
+            string details = T("ExistingModImport.RemovedUnchangedCopiesPreservedModifiedOr", result.Removed.Length, result.Preserved.Length)
+                + "\n" + string.Join("\n", result.Preserved);
+            if (result.Deployed is { Length: > 0 } deployedCopies)
+                details += "\n\n" + T("ExistingModImport.KeptBecauseDeployed", string.Join("\n", deployedCopies));
+            if (result.LeftAside is { Length: > 0 } leftAside)
+                details += "\n\n" + T("ExistingModImport.PartlyRemoved", string.Join("\n", leftAside));
+            await ShowMessageAsync(details, T("ExistingModImport.UndoResult"));
         }
         catch (Exception ex) { await _services.OnlineDownloads.ReportOnlineActionErrorAsync(ex.Message, T("ExistingModImport.CannotUndoImport"), ex); }
         finally { _existingModImportBusy = false; }
+    }
+
+    // Whether an import record holds a copy an undo could remove.
+    private static bool HasImportOutputs(string manifest)
+    {
+        try { return File.Exists(manifest) && RecoveryJsonFile.Read<ExistingModImportManifest>(manifest).Outputs is { Count: > 0 }; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { return false; }
     }
 
     private async Task RecoverExistingModImportAsync()

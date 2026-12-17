@@ -308,19 +308,26 @@ internal sealed class AppUpdateService(AppServices services)
             return;
         }
 
-        await StartLocalUpdateAsync(_localUpdatePackagePath);
+        if (_updateRunning) return;
+        _updateRunning = true;
+        try { await StartLocalUpdateAsync(_localUpdatePackagePath); }
+        finally { _updateRunning = false; }
     }
 
-    private async Task StartLocalUpdateAsync(string packagePath)
+    // One application update at a time: two would share the package and its progress (external review P2-34).
+    private bool _updateRunning;
+
+    /// <summary>Whether the updater was started and the window closed; false when nothing was handed off.</summary>
+    private async Task<bool> StartLocalUpdateAsync(string packagePath)
     {
-        if (!ApplicationReleasePolicy.ApplicationSelfUpdateEnabled) { return; }
+        if (!ApplicationReleasePolicy.ApplicationSelfUpdateEnabled) { return false; }
         if (IntegratedModManager.EndfieldLaunch.LaunchCommand.IsLaunchRunning())
         {
             // The window-less launch process runs this executable until the game exits.
             await ShowMessageAsync(
                 T("Updates.AnEndfieldLaunchSessionIsStill"),
                 T("Updates.UpdateUnavailable"));
-            return;
+            return false;
         }
 
         try
@@ -338,11 +345,16 @@ internal sealed class AppUpdateService(AppServices services)
                 await ShowMessageAsync(
                     T("Updates.LocalUpdateAgentExeIsMissingDownloadThe"),
                     T("Updates.UnableToUpdate"));
-                return;
+                return false;
             }
 
-            _services.Configuration.Save();
-            _services.Configuration.SaveShell();
+            // The updater closes the app: settings that are not on disk would be lost, so nothing is handed off then
+            // (external review P2-33). Save writes both settings files and is true only when both were written.
+            if (!_services.Configuration.Save())
+            {
+                await ShowMessageAsync(T("Updates.SettingsNotSavedBeforeUpdate", _services.Workspace.Status), T("Updates.UnableToUpdate"));
+                return false;
+            }
 
             string updaterCopy = Path.Combine(Path.GetTempPath(), $"IntegratedModManagerUpdateAgent-{Guid.NewGuid():N}.exe");
             File.Copy(updaterSource, updaterCopy, overwrite: true);
@@ -364,12 +376,14 @@ internal sealed class AppUpdateService(AppServices services)
             });
 
             _closeWindow();
+            return true;
         }
         catch (Exception ex)
         {
             await ShowMessageAsync(
                 T("Updates.FailedToStartTheLocalUpdate") + ex.Message,
                 T("Common.UpdateFailed"));
+            return false;
         }
     }
 
@@ -466,7 +480,14 @@ internal sealed class AppUpdateService(AppServices services)
     }
     private async Task DownloadAndInstallApplicationUpdateAsync(LatestReleaseInfo release)
     {
-        if (!ApplicationReleasePolicy.ApplicationSelfUpdateEnabled) { return; }
+        if (!ApplicationReleasePolicy.ApplicationSelfUpdateEnabled || _updateRunning) { return; }
+        _updateRunning = true;
+        try { await DownloadAndInstallApplicationUpdateOnceAsync(release); }
+        finally { _updateRunning = false; }
+    }
+
+    private async Task DownloadAndInstallApplicationUpdateOnceAsync(LatestReleaseInfo release)
+    {
         if (string.IsNullOrWhiteSpace(release.PackageUrl) || !TryParseVersion(release.Tag, out Version releaseVersion))
         {
             await ShowMessageAsync(
@@ -478,7 +499,8 @@ internal sealed class AppUpdateService(AppServices services)
 
         string installRoot = GetInstallRootPath();
         string finalPath = Path.Combine(installRoot, $"Integrated_Mod_Manager-v{releaseVersion}.zip");
-        string temporaryPath = finalPath + ".download";
+        // This download's own file: another one never writes into it (external review P2-34).
+        string temporaryPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".download";
         try
         {
             _showSettings();
@@ -513,7 +535,13 @@ internal sealed class AppUpdateService(AppServices services)
             _localUpdatePackagePath = finalPath;
             _localUpdatePackageVersion = releaseVersion;
             _services.Settings.ReportDownload(100, T("ProductivityFeatures.DownloadCompleteStartingUpdater"));
-            await StartLocalUpdateAsync(finalPath);
+            // Not handed off (refused, blocked, settings not saved): the progress ends, and the verified package stays
+            // for the update button to try again (external review P2-34).
+            if (!await StartLocalUpdateAsync(finalPath))
+            {
+                _services.Settings.EndDownload();
+                RefreshAppUpdateInstallState();
+            }
         }
         catch (Exception ex)
         {

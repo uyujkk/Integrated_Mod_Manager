@@ -23,9 +23,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels its older run; every commit on main is tested to the end.
+# A newer push to a pull request cancels its older run. Every push to main and every run by hand gets a group of its
+# own, so each is tested to the end: in a shared group GitHub keeps only the newest waiting run and cancels the others
+# (external review P3-02).
 concurrency:
-  group: build-and-test-${{ github.ref }}
+  group: build-and-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

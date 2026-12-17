@@ -52,9 +52,18 @@ public sealed class EndfieldLaunchService
         string configPath = XxmiIntegration.ConfigPath(profile.Xxmi);
         string? configBefore = ReadIfExists(configPath);
         string? stateBefore = ReadIfExists(Store.RestoreStatePath);
-        string backup = Integration.Apply(profile, allowConfigured: true);
-        string? configWritten = ReadIfExists(configPath);
-        string? stateWritten = ReadIfExists(Store.RestoreStatePath);
+        // The two writes of the setup and the settings save are one step: what the setup wrote is known from the
+        // setup itself, not read back, and a failure at any point after the first write undoes it (external review P2-35).
+        var writes = new XxmiSetupWrites();
+        string backup;
+        try
+        {
+            backup = Integration.Apply(profile, allowConfigured: true, writes: writes);
+        }
+        catch (Exception ex) when (writes.State is not null && ex is IOException or UnauthorizedAccessException)
+        {
+            throw UndoSetupAfterFailedSave(configPath, configBefore, writes.Config, stateBefore, writes.State, writes.Backup, ex, setupWritten: false);
+        }
         LaunchProfile saved = profile.Clone();
         saved.WithMods = true;
         try
@@ -64,7 +73,7 @@ public sealed class EndfieldLaunchService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndfieldLaunchException or JsonException)
         {
             // XXMI already starts the manager, but the manager has nothing to start the game with (review finding 18).
-            throw UndoSetupAfterFailedSave(configPath, configBefore, configWritten, stateBefore, stateWritten, ex);
+            throw UndoSetupAfterFailedSave(configPath, configBefore, writes.Config, stateBefore, writes.State, writes.Backup, ex);
         }
         return configured ? null : backup;
     }
@@ -73,33 +82,48 @@ public sealed class EndfieldLaunchService
     /// Puts XXMI's configuration and the restore point back as they were before this setup, each only while it still
     /// holds what this setup wrote. When that is not possible the setup stays, and the message says so.
     /// </summary>
+    /// <param name="configWritten">What the setup wrote to XXMI's configuration; null when that write did not begin.</param>
+    /// <param name="backup">The full-file backup of XXMI's configuration, named when the undo cannot finish.</param>
     private EndfieldLaunchException UndoSetupAfterFailedSave(string configPath, string? configBefore, string? configWritten,
-        string? stateBefore, string? stateWritten, Exception cause)
+        string? stateBefore, string? stateWritten, string? backup, Exception cause, bool setupWritten = true)
     {
         string reason = cause is EndfieldLaunchException launch ? launch.Text.En : cause.Message;
         string reasonZh = cause is EndfieldLaunchException launchZh ? launchZh.Text.Zh : cause.Message;
         try
         {
-            if (configBefore is null || configWritten is null || ReadIfExists(configPath) != configWritten
-                || stateWritten is null || ReadIfExists(Store.RestoreStatePath) != stateWritten)
+            // Each file goes back only while it holds what the setup wrote, or is already as it was.
+            string? configNow = ReadIfExists(configPath), stateNow = ReadIfExists(Store.RestoreStatePath);
+            bool configAsBefore = configNow == configBefore, stateAsBefore = stateNow == stateBefore;
+            if (configBefore is null || stateWritten is null
+                || !configAsBefore && (configWritten is null || configNow != configWritten)
+                || !stateAsBefore && stateNow != stateWritten)
             {
                 throw new IOException("The XXMI configuration or the restore point changed after the setup.");
             }
 
-            LaunchStore.WriteAtomic(configPath, configBefore);
-            if (stateBefore is null) File.Delete(Store.RestoreStatePath);
-            else LaunchStore.WriteAtomic(Store.RestoreStatePath, stateBefore);
-            return new EndfieldLaunchException(
-                $"无法保存管理器的启动设置，EFMI 适配已撤销，XXMI 配置恢复为适配前的内容：{reasonZh}",
-                $"The manager's launch settings could not be saved, so the EFMI setup was undone and XXMI's configuration is as it was before: {reason}");
+            if (!configAsBefore) LaunchStore.WriteAtomic(configPath, configBefore);
+            if (!stateAsBefore)
+            {
+                if (stateBefore is null) File.Delete(Store.RestoreStatePath);
+                else LaunchStore.WriteAtomic(Store.RestoreStatePath, stateBefore);
+            }
+            return setupWritten
+                ? new EndfieldLaunchException(
+                    $"无法保存管理器的启动设置，EFMI 适配已撤销，XXMI 配置恢复为适配前的内容：{reasonZh}",
+                    $"The manager's launch settings could not be saved, so the EFMI setup was undone and XXMI's configuration is as it was before: {reason}")
+                : new EndfieldLaunchException(
+                    $"无法写入 XXMI 配置，EFMI 适配已撤销，XXMI 配置和恢复点保持适配前的内容：{reasonZh}",
+                    $"XXMI's configuration could not be written, so the EFMI setup was undone and XXMI's configuration and the restore point are as they were before: {reason}");
         }
         catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
         {
+            string backupZh = backup is null ? string.Empty : $"适配前的 XXMI 配置备份在：{backup}\n";
+            string backupEn = backup is null ? string.Empty : $"XXMI's configuration from before the setup is backed up at: {backup}\n";
             return new EndfieldLaunchException(
                 $"EFMI 只适配了一半：XXMI 已改为通过管理器启动，但管理器的启动设置没有保存（{reasonZh}），撤销也没有完成（{undo.Message}）。"
-                    + "在这种状态下用 XXMI 启动会失败。请关闭占用设置文件的程序后再点一次“备份并适配 EFMI”，或点“恢复 EFMI”回到适配前。",
+                    + "在这种状态下用 XXMI 启动会失败。请关闭占用设置文件的程序后再点一次“备份并适配 EFMI”，或点“恢复 EFMI”回到适配前。\n" + backupZh,
                 $"EFMI is only partly set up: XXMI now starts through the manager, but the manager's launch settings were not saved ({reason}) and undoing the setup did not finish ({undo.Message}). "
-                    + "Starting from XXMI fails in this state. Close what holds the settings file and use Back up and set up EFMI again, or use Restore EFMI to go back.");
+                    + "Starting from XXMI fails in this state. Close what holds the settings file and use Back up and set up EFMI again, or use Restore EFMI to go back.\n" + backupEn);
         }
     }
 

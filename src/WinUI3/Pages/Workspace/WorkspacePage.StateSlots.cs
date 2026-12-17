@@ -190,6 +190,12 @@ public sealed partial class WorkspacePage
             // The dialogs are no lock: the folder must still be this Mod when the slot is written.
             if (!await StillDeployedAsThisModAsync(repository, modPath, T("PersistentSlots.CannotCapture"))) return;
 
+            // What saving this slot changes in memory: the slots (a default slot may be added first), the Mods given
+            // a default slot, and the loader file. A save the settings do not hold puts all of it back (external
+            // review P2-15).
+            ModPersistentSlot[] slotsBefore = [.. _services.Slots.Items];
+            string? userIniBefore = repository.PersistentUserIniPath;
+            bool seededBefore = _services.Slots.DefaultSeeds.TryGetValue(repository.Id, out HashSet<string>? seedsBefore) && seedsBefore.Contains(relative);
             await _services.Slots.EnsureDefaultSlotAsync(repository, modPath, relative);
             var slot = new ModPersistentSlot
             {
@@ -205,7 +211,9 @@ public sealed partial class WorkspacePage
             try { _services.Configuration.SaveShell(throwOnError: true); }
             catch (Exception ex)
             {
-                _services.Slots.Items.Remove(slot);
+                _services.Slots.Items.RemoveAll(item => !slotsBefore.Contains(item));
+                repository.PersistentUserIniPath = userIniBefore;
+                if (!seededBefore && _services.Slots.DefaultSeeds.TryGetValue(repository.Id, out HashSet<string>? seeds)) seeds.Remove(relative);
                 _host.LogApplicationIssue("Save state slot", ex);
                 RefreshPersistentSlotControls();
                 await ShowMessageAsync(T("PersistentSlots.SlotNotSaved", ex.Message), T("PersistentSlots.CaptureFailed"));
@@ -307,9 +315,22 @@ public sealed partial class WorkspacePage
                 T("PersistentSlots.DeleteSlotModINIsWillNot", slot.Name),
                 T("PersistentSlots.DeleteStateSlot"), T("Dialogs.Delete"))) return;
 
+            // The picture goes only once the settings no longer hold the slot: a restart after a failed save would
+            // bring the slot back without it (external review P2-19).
+            int index = _services.Slots.Items.IndexOf(slot);
+            string? selectedBefore = _services.Slots.SelectedId;
             _services.Slots.Items.Remove(slot);
             _services.Slots.SelectedId = null;
-            _host.SaveShellConfig();
+            try { _services.Configuration.SaveShell(throwOnError: true); }
+            catch (Exception ex)
+            {
+                _services.Slots.Items.Insert(Math.Clamp(index, 0, _services.Slots.Items.Count), slot);
+                _services.Slots.SelectedId = selectedBefore;
+                _host.LogApplicationIssue("Delete state slot", ex);
+                RefreshPersistentSlotControls();
+                await ShowMessageAsync(T("PersistentSlots.SlotNotSaved", ex.Message), T("PersistentSlots.DeleteStateSlot"));
+                return;
+            }
             _services.PresetPreviews.DeletePresetPreview(slot.PreviewFile);
             RefreshPersistentSlotControls();
         }

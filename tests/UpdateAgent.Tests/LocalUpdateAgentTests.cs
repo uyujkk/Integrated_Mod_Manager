@@ -158,6 +158,14 @@ public sealed class LocalUpdateAgentTests
     [InlineData("cache/app-index.db", false)]
     [InlineData("WinUI3/cache-old/app-index.db", false)]
     [InlineData("config.ini.bak", false)]
+    // External review P2-36: what the app writes beside its settings, and an update download, are never the app's own.
+    [InlineData("WinUI3/copy-review-pending.json", true)]
+    [InlineData("WinUI3/config.ini.unreadable-20261201-101010000", true)]
+    [InlineData("WinUI3/beta-shell.json.tmp-0123456789abcdef0123456789abcdef", true)]
+    [InlineData("WinUI3/copy-review-pending.json.tmp-0123456789abcdef0123456789abcdef", true)]
+    [InlineData("WinUI3/beta-shell.json.restore-0123456789abcdef0123456789abcdef", true)]
+    [InlineData("Integrated_Mod_Manager-v4.9.1.zip.0123456789abcdef0123456789abcdef.download", true)]
+    [InlineData("WinUI3/config.ini.example", false)]
     public void IsPreserved_MatchesOnlyConfiguredFilesAndDirectories(string path, bool expected)
     {
         string platformPath = path.Replace('/', Path.DirectorySeparatorChar);

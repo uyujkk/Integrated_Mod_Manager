@@ -234,7 +234,7 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.DoesNotContain("Delete", halfBody, StringComparison.Ordinal);
 
         // 11: an added Mod gets a state in a preset with loader values.
-        Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPreset").ToString(), StringComparison.Ordinal);
+        Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPresetAsync").ToString(), StringComparison.Ordinal);
 
         // 17: the overlay switch passes what it wrote, and marks the slot active only when the loader read it.
         string swap = Method(Read("Services", "Slots", "SlotService.cs"), "SwitchSlotFromOverlayAsync").ToString();
@@ -483,7 +483,7 @@ public sealed class RemainingReviewTests : IDisposable
         string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
         int seen = combinations.IndexOf("previewedExternal = await Task.Run", StringComparison.Ordinal);
         int dialog = combinations.IndexOf("CombinationRestoreDialog.ConfirmAsync(", StringComparison.Ordinal);
-        int adopt = combinations.IndexOf("AdoptCopies(repository, unowned, previewedExternal)", StringComparison.Ordinal);
+        int adopt = combinations.IndexOf("AdoptCopies(repository, unowned, previewedExternal, presetSources)", StringComparison.Ordinal);
         int refused = combinations.IndexOf("takeOver.Refused.Count > 0", StringComparison.Ordinal);
         Assert.True(seen > 0 && seen < dialog && dialog < adopt && adopt < refused);
         // The check is in the take-over itself, before any record changes.
@@ -522,7 +522,7 @@ public sealed class RemainingReviewTests : IDisposable
         string failed = library[library.IndexOf("touched.Count == 0 && notAsBackedUp)", StringComparison.Ordinal)..];
         Assert.True(failed.IndexOf("RestoreCopyRecordsExcept(_services.Install.CopyRecordsSnapshot(), repository, [targetPath])", StringComparison.Ordinal)
             is > 0 and var marked && marked < failed.IndexOf("DiscardInstallTransaction(", StringComparison.Ordinal));
-        int found = take.IndexOf("SourceForDeployedFolder(", StringComparison.Ordinal);
+        int found = take.IndexOf("SourceForTakeOver(", StringComparison.Ordinal);
         int tryAt = take.IndexOf("try", found, StringComparison.Ordinal);
         int written = take.IndexOf("ledger.Adopt(", StringComparison.Ordinal);
         int saved = take.IndexOf("SaveShell(throwOnError: true)", StringComparison.Ordinal);
@@ -597,7 +597,8 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.DoesNotContain("afterFailure", Read("Services", "Install", "InstallService.Backups.cs"), StringComparison.Ordinal);
 
         // 2: what the user agreed to is checked again after the backup, and a copy never goes into an existing folder.
-        string toggle = Method(library, "ToggleDirectoryCopyAsync").ToString();
+        // The checks live in the body the single-flight wrapper runs (external review P2-10).
+        string toggle = Method(library, "ToggleDirectoryCopyOnceAsync").ToString();
         int seen = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath));", StringComparison.Ordinal);
         int asked = toggle.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
         int backup = toggle.IndexOf("CreateInstallTransactionAsync(", StringComparison.Ordinal);

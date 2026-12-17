@@ -87,6 +87,34 @@ internal sealed class ShortcutBindingService(AppServices services)
         return Bindings[modFolder].Count;
     }
 
+    /// <summary>
+    /// After a Mod's files were replaced by a newer version (external review P2-30): reads its automatic bindings again
+    /// from the new files and keeps the ones the user wrote. A folder that cannot be read keeps its bindings as they are.
+    /// Returns whether anything changed; config.ini is saved then.
+    /// </summary>
+    public async Task<bool> RebuildAutomaticAsync(string modFolder)
+    {
+        if (string.IsNullOrWhiteSpace(modFolder) || !Directory.Exists(modFolder)) return false;
+        IReadOnlyList<DetectedModShortcut> detected;
+        try
+        {
+            detected = await Task.Run(() => ModShortcutScanner.ScanDirectory(modFolder, ScanSafetyLimit));
+        }
+        catch (Exception ex)
+        {
+            _log("Read Mod shortcut INI after an update", ex);
+            return false;
+        }
+
+        List<ShortcutBinding> existing = Bindings.TryGetValue(modFolder, out List<ShortcutBinding>? current) ? current : [];
+        List<ShortcutBinding> rebuilt = ModShortcutRebuild.Merge(existing, detected, CreateAutomatic, ScanSafetyLimit);
+        if (existing.Count == 0 && rebuilt.Count == 0) return false;
+        if (rebuilt.Count == 0) Bindings.Remove(modFolder);
+        else Bindings[modFolder] = rebuilt;
+        _saveConfig();
+        return true;
+    }
+
     private string DescribeDetectedShortcut(DetectedModShortcut shortcut)
     {
         return ModShortcutDescriptionFormatter.Describe(

@@ -24,7 +24,7 @@ public sealed partial class WorkspacePage
         switch (choice.Action)
         {
             case 0:
-                AddModsToPreset(repository, chosen, choice.ProfileId!);
+                await AddModsToPresetAsync(repository, chosen, choice.ProfileId!);
                 break;
             case 1:
                 await CopyModsToFolderAsync(chosen);
@@ -42,9 +42,20 @@ public sealed partial class WorkspacePage
     }
 
     // The preset restores this set of Mods next time; loader values for the added Mods are not captured here.
-    private void AddModsToPreset(WorkspaceRepository repository, IReadOnlyList<SecondLevelFolderItem> mods, string profileId)
+    private async Task AddModsToPresetAsync(WorkspaceRepository repository, IReadOnlyList<SecondLevelFolderItem> mods, string profileId)
     {
         if (_services.Combinations.Profiles.FirstOrDefault(item => item.Id == profileId) is not { } profile) return;
+        // Checked by the folder name each Mod is deployed under, over the whole set the preset would hold: two Mods with
+        // one name would make a preset that cannot be restored. Nothing is added then, and both sides are named
+        // (external review P2-12).
+        IReadOnlyList<string[]> clashes = CombinationRestorePreviewService.DeployedNameClashes(
+            profile.ModRelativePaths.Concat(mods.Select(mod => Path.GetRelativePath(repository.SourcePath, mod.Path))));
+        if (clashes.Count > 0)
+        {
+            await ShowMessageAsync(T("BatchMods.SameDeployedName", profile.Name,
+                string.Join(Environment.NewLine, clashes.Select(group => string.Join(" ↔ ", group)))), T("BatchMods.Title"));
+            return;
+        }
         int before = profile.ModRelativePaths.Count;
         foreach (SecondLevelFolderItem mod in mods)
         {

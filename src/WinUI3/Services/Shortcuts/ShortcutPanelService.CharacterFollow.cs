@@ -13,6 +13,8 @@ internal sealed partial class ShortcutPanelService
     private readonly CharacterImageMatcher _characterMatcher = new();
     private CharacterFollowProfile _characterProfile = new();
     private string? _characterProfilePath;
+    // Why the repository's reference file could not be read; while set, nothing is saved over it (external review P2-20).
+    private string? _characterProfileUnread;
     private System.Threading.Timer? _characterFollowTimer;
     private bool _characterCaptureBusy;
     private bool _characterAutoSelecting;
@@ -87,26 +89,43 @@ internal sealed partial class ShortcutPanelService
         _characterProfile = new();
         _characterPreferredMods.Clear();
         _characterProfilePath = CharacterFollowProfilePath(repository);
+        _characterProfileUnread = null;
         try
         {
-            if (File.Exists(_characterProfilePath) && new FileInfo(_characterProfilePath).Length < 2 * 1024 * 1024)
-                _characterProfile = JsonSerializer.Deserialize<CharacterFollowProfile>(File.ReadAllText(_characterProfilePath)) ?? new();
+            // Read and written with one limit; a file that cannot be read is kept, not replaced by the next save
+            // (external review P2-20).
+            if (CharacterFollowProfileFile.Read(_characterProfilePath) is { } text)
+                _characterProfile = JsonSerializer.Deserialize<CharacterFollowProfile>(text) ?? new();
             _characterProfile.Normalize();
             foreach (var pair in _characterProfile.PreferredMods) _characterPreferredMods[pair.Key] = pair.Value;
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.References.Count);
         }
-        catch (Exception ex) { _shortcuts.CharacterFollowStatus = ex.Message; _characterProfile = new(); }
+        catch (Exception ex)
+        {
+            _characterProfileUnread = ex is CharacterFollowProfileTooLargeException tooLarge
+                ? T("CharacterFollow.ProfileTooLarge", tooLarge.Path, tooLarge.Limit / 1024 / 1024)
+                : T("CharacterFollow.ProfileNotRead", _characterProfilePath, ex.Message);
+            _shortcuts.CharacterFollowStatus = _characterProfileUnread;
+            _characterProfile = new();
+            _characterPreferredMods.Clear();
+        }
         UpdateCharacterFollowSummary();
     }
 
     private void SaveCharacterFollowProfile()
     {
         if (_characterProfilePath is null) throw new InvalidOperationException(T("Common.SelectARepositoryFirst"));
-        Directory.CreateDirectory(Path.GetDirectoryName(_characterProfilePath)!);
-        string temporary = _characterProfilePath + ".tmp";
+        // A file that could not be read is never replaced by what this session holds, which lacks its references.
+        if (_characterProfileUnread is not null) throw new InvalidOperationException(_characterProfileUnread);
         _characterProfile.PreferredMods = new(_characterPreferredMods, StringComparer.OrdinalIgnoreCase);
-        File.WriteAllText(temporary, JsonSerializer.Serialize(_characterProfile));
-        File.Move(temporary, _characterProfilePath, true);
+        try
+        {
+            CharacterFollowProfileFile.Write(_characterProfilePath, JsonSerializer.Serialize(_characterProfile));
+        }
+        catch (CharacterFollowProfileTooLargeException tooLarge)
+        {
+            throw new InvalidOperationException(T("CharacterFollow.ProfileWouldBeTooLarge", tooLarge.Limit / 1024 / 1024), tooLarge);
+        }
         UpdateCharacterFollowSummary();
     }
 

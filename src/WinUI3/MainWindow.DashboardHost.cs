@@ -234,6 +234,9 @@ public sealed partial class MainWindow
         SaveSelectedRepositoryFromInputs();
         _shell.CurrentSection = PrimarySection.Repository;
         ApplyShellState(refreshRepository: false);
+        // The refresh below is the one a repository switch left pending: the switch's own refresh must not scan
+        // again after it and drop the character selected here (external review P3-03).
+        _pendingRepositoryRefresh = false;
         WorkspacePage workspace = EnsureWorkspacePage();
         workspace.FirstLevelSearchTextBox.Text = string.Empty;
         await RefreshListsAsync();

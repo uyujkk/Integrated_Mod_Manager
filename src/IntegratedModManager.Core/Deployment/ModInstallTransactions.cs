@@ -122,16 +122,28 @@ public static class ModInstallTransactions
                 string backupRelativePath = existed && !wasDirectoryLink
                     ? Path.Combine("files", index.ToString("D4"))
                     : string.Empty;
-                transaction.Entries.Add(new ModInstallBackupEntry
+                var entry = new ModInstallBackupEntry
                 {
                     TargetPath = fullTargetPath,
                     ExistedBefore = existed,
                     BackupRelativePath = backupRelativePath,
                     LinkTarget = linkTarget
-                });
+                };
+                transaction.Entries.Add(entry);
                 if (existed && !wasDirectoryLink)
                 {
-                    SafeDirectoryTree.Copy(fullTargetPath, Path.Combine(transactionPath, backupRelativePath));
+                    string copy = Path.Combine(transactionPath, backupRelativePath);
+                    SafeDirectoryTree.Copy(fullTargetPath, copy);
+                    // The copy is read back and compared with the folder: a backup that does not hold what the folder
+                    // held is no backup, and its state is kept so a restore can tell it lost files since (P2-08).
+                    string state = StateOf(copy);
+                    if (state.StartsWith(UnreadablePrefix, StringComparison.Ordinal) || state != StateOf(fullTargetPath))
+                    {
+                        throw ErrorTags.Tag(
+                            new IOException("The backup copy does not hold what the folder holds: " + fullTargetPath),
+                            InstallTransactionErrorKind.BackupIncomplete);
+                    }
+                    entry.BackupState = state;
                 }
 
                 index++;
@@ -194,6 +206,20 @@ public static class ModInstallTransactions
         return PlanRestore(transactionPath, transaction, targetRoot, sourceRoot)
             .Where(item => Directory.Exists(item.TargetPath))
             .Select(item => item.TargetPath)
+            .ToList();
+    }
+
+    /// <summary>
+    /// The target folders whose backup copy cannot be checked before it is put back: made by an earlier version, which
+    /// did not note what the copy held (<see cref="ModInstallBackupEntry.BackupState"/>). An undo the user asks for says
+    /// so first instead of restoring them silently (external review P2-08).
+    /// </summary>
+    public static IReadOnlyList<string> UnverifiedBackupCopies(ModInstallTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        return transaction.Entries
+            .Where(entry => entry.ExistedBefore && string.IsNullOrWhiteSpace(entry.LinkTarget) && entry.BackupState is null)
+            .Select(entry => Path.GetFullPath(entry.TargetPath))
             .ToList();
     }
 
@@ -541,6 +567,14 @@ public static class ModInstallTransactions
                             new DirectoryNotFoundException("The install backup is incomplete."),
                             InstallTransactionErrorKind.BackupIncomplete);
                     }
+                    // A copy that lost or changed files since it was made would replace the folder with less than it
+                    // held: the restore stops before anything moves (external review P2-08).
+                    if (entry.BackupState is { } made && StateOf(backupPath) != made)
+                    {
+                        throw ErrorTags.Tag(
+                            new IOException("The install backup no longer holds what it held when it was made, or cannot be read."),
+                            InstallTransactionErrorKind.BackupIncomplete);
+                    }
                 }
             }
 
@@ -763,9 +797,12 @@ public static class ModInstallTransactions
         try { return StateOf(PathSafety.ResolveInsideDirectory(transactionPath, entry.BackupRelativePath)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
-            return "unreadable:" + Guid.NewGuid().ToString("N");
+            return UnreadablePrefix + Guid.NewGuid().ToString("N");
         }
     }
+
+    // What StateOf gives for a path it cannot read: never equal to anything, not even itself read again.
+    private const string UnreadablePrefix = "unreadable:";
 
     /// <summary>
     /// What a target folder is, to compare later: absent, a link and where it leads, or a folder by the names and
@@ -796,7 +833,7 @@ public static class ModInstallTransactions
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
             or InvalidOperationException or InvalidDataException)
         {
-            return "unreadable:" + Guid.NewGuid().ToString("N");
+            return UnreadablePrefix + Guid.NewGuid().ToString("N");
         }
     }
 }

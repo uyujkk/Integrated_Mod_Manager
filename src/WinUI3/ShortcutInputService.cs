@@ -39,6 +39,22 @@ internal sealed class ShortcutInputService : IDisposable
 
     public async Task<string> SendAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
         ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English)
+        => (await SendWithResultAsync(target, plan, holdMilliseconds, mode, language)).Report;
+
+    /// <summary>
+    /// Sends the keys and throws, with the report, when Windows rejected their release: a key the caller relies on, such
+    /// as the loader's reload key, is then not taken for sent (external review P2-16).
+    /// </summary>
+    public async Task SendCompletelyAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
+        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English)
+    {
+        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language);
+        if (!released) throw new InvalidOperationException(report);
+    }
+
+    // Released: every key pressed was released as well.
+    private async Task<(string Report, bool Released)> SendWithResultAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
+        ShortcutInputMode mode, string language)
     {
         if (busy || Environment.TickCount64 - lastSend < 300) throw new InvalidOperationException(T(language, "ShortcutInput.Busy"));
         if (lifetime.IsCancellationRequested) throw new OperationCanceledException();
@@ -51,6 +67,7 @@ internal sealed class ShortcutInputService : IDisposable
         string? failure = null;
         string security = string.Empty;
         string report = string.Empty;
+        bool released = true;
         int lastError = 0;
         var timing = Stopwatch.StartNew();
         try
@@ -112,6 +129,7 @@ internal sealed class ShortcutInputService : IDisposable
                     failure = "Windows rejected key-release input.";
                     MainWindow.LogApplicationIssueWithStack("Shortcut key release", new InvalidOperationException("Windows rejected key-release input."));
                     report = T(language, "ShortcutInput.ReleaseRejected");
+                    released = false;
                 }
             }
             WriteInputDiagnostic(new { Utc = DateTimeOffset.UtcNow, TargetPid = target.ProcessId,
@@ -123,7 +141,7 @@ internal sealed class ShortcutInputService : IDisposable
             lastSend = Environment.TickCount64;
             busy = false;
         }
-        return report;
+        return (report, released);
     }
 
     private static string T(string language, string key, params object?[] values) => UiText.Format(language, key, values);

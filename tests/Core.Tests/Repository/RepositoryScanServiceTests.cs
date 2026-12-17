@@ -40,6 +40,21 @@ public sealed class RepositoryScanServiceTests(ITestOutputHelper output)
         Assert.Equal("Skin", Path.GetFileName(Assert.Single(Assert.Single(scan.Categories).Mods).ModPath));
     }
 
+    // External review P2-24: an import or update staged in the repository, or left there when it stopped, was listed
+    // (and could be deployed) as an ordinary Mod.
+    [Fact]
+    public void ScanSkipsFoldersTheManagerWorksIn()
+    {
+        using var fixture = new Fixture();
+        fixture.AddMod("Character", "Skin", "mod.ini");
+        fixture.AddMod("Character", ".imm-import-0123456789abcdef", "mod.ini");
+        fixture.AddMod("Character", ".imm-update-stage-0123456789abcdef", "mod.ini");
+        fixture.AddMod(".imm-bundle-0123456789abcdef", "Bundled", "mod.ini");
+        var scan = fixture.Scan();
+        Assert.Equal(1, scan.ModCount);
+        Assert.Equal("Skin", Path.GetFileName(Assert.Single(Assert.Single(scan.Categories).Mods).ModPath));
+    }
+
     [Theory]
     [InlineData(100)]
     [InlineData(500)]

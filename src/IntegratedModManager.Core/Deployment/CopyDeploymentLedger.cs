@@ -127,6 +127,24 @@ public sealed class CopyDeploymentLedger
         }
     }
 
+    /// <summary>
+    /// Whether the records alone say <paramref name="deployedPath"/> is this repository's copy of
+    /// <paramref name="sourcePath"/>: for showing a Mod's state, which reads no content and records nothing (external
+    /// review P2-21). A folder with this Mod's name that no record gives to it, or that another repository's record or
+    /// a review mark holds, is not shown as this Mod's copy; <see cref="Owns"/> decides when something is done with it.
+    /// </summary>
+    public bool OwnsByRecord(string sourcePath, string deployedPath)
+    {
+        string relative = Relative(sourcePath);
+        lock (_records)
+        {
+            CopyDeploymentRecord? record = Find(deployedPath);
+            return record is not null && record.Origin != CopyDeploymentOrigin.NeedsReview
+                && string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase)
+                && !RecordedElsewhereSince(deployedPath, record);
+        }
+    }
+
     // Another enabled repository Mod with the deployed folder's name whose content equals it too.
     private bool OtherIdenticalSource(string sourcePath, string deployedPath)
     {
@@ -260,6 +278,31 @@ public sealed class CopyDeploymentLedger
             .Where(mod => string.Equals(Path.GetFileName(mod), name, StringComparison.OrdinalIgnoreCase))
             .Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
+    }
+
+    /// <summary>
+    /// The repository Mod a take-over gives <paramref name="deployedPath"/> to: the one the user chose for it, such as the
+    /// Mod of that name in the preset being restored, when it is a Mod folder of the repository with the folder's name;
+    /// otherwise the one Mod with that name (<see cref="SourceForDeployedFolder"/>). Two Mods with one name are then no
+    /// longer a dead end: the preset says which (external review P2-22).
+    /// </summary>
+    public static string? SourceForTakeOver(string repositorySourcePath, string deployedPath, IReadOnlyDictionary<string, string>? chosen)
+    {
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(deployedPath));
+        if (chosen is not null
+            && chosen.FirstOrDefault(pair => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(pair.Key)), folder,
+                StringComparison.OrdinalIgnoreCase)).Value is { } source)
+        {
+            string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositorySourcePath));
+            string relative = Path.GetRelativePath(root, full);
+            string[] parts = relative.Split(Path.DirectorySeparatorChar);
+            bool isRepositoryMod = parts.Length == 2 && parts.All(part => part.Length > 0 && part != "..") && !Path.IsPathRooted(relative)
+                && Directory.Exists(full) && (File.GetAttributes(full) & FileAttributes.ReparsePoint) == 0
+                && string.Equals(Path.GetFileName(full), Path.GetFileName(folder), StringComparison.OrdinalIgnoreCase);
+            return isRepositoryMod ? full : null;
+        }
+        return SourceForDeployedFolder(repositorySourcePath, deployedPath);
     }
 
     /// <summary>

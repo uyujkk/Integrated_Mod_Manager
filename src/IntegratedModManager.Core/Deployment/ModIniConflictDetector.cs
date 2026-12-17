@@ -275,6 +275,27 @@ public static class ModIniConflictDetector
         return FindConflicts(candidate, installed);
     }
 
+    /// <summary>
+    /// The INI conflicts between the Mods one change installs together, which <see cref="FindConflictsInTarget"/> cannot
+    /// see: neither is in the loader folder yet (external review P2-13). Each pair once: Candidate is the first Mod's
+    /// name, and the summary names the second.
+    /// </summary>
+    public static IReadOnlyList<(string Candidate, ModIniConflictSummary Summary)> FindConflictsAmong(IReadOnlyList<string> modDirectories)
+    {
+        ArgumentNullException.ThrowIfNull(modDirectories);
+        (string Name, ModIniProfile Profile)[] mods = modDirectories.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(directory => (Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)), ScanDirectory(directory)))
+            .ToArray();
+        var conflicts = new List<(string Candidate, ModIniConflictSummary Summary)>();
+        for (int first = 0; first < mods.Length; first++)
+        {
+            if (mods[first].Profile.Overrides.Count == 0 && mods[first].Profile.Shortcuts.Count == 0) continue;
+            foreach (ModIniConflictSummary summary in FindConflicts(mods[first].Profile, mods.Skip(first + 1)))
+                conflicts.Add((mods[first].Name, summary));
+        }
+        return conflicts;
+    }
+
     public static IReadOnlyList<ModIniConflictSummary> FindConflicts(
         ModIniProfile candidate,
         IEnumerable<(string Name, ModIniProfile Profile)> installedMods)

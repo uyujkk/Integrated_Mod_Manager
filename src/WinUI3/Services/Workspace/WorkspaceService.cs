@@ -128,6 +128,7 @@ internal sealed partial class WorkspaceService(AppServices services)
 
         _saveConfig();
         string repositoryId = _services.Repositories.Selected?.Id ?? sourceDir;
+        Func<string, string, bool> ownsByRecord = CopiesByRecord(_services.Repositories.Selected);
         using var cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
         SetScanning(true);
@@ -135,7 +136,7 @@ internal sealed partial class WorkspaceService(AppServices services)
         {
             var result = await Task.Run(() =>
             {
-                var items = LoadFolderItemsUsingIndex(repositoryId, sourceDir, targetDir, cancellation.Token, out int warnings);
+                var items = LoadFolderItemsUsingIndex(repositoryId, sourceDir, targetDir, ownsByRecord, cancellation.Token, out int warnings);
                 return (items.Items, items.SecondCount, Warnings: warnings);
             }, cancellation.Token);
 
