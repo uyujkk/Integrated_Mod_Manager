@@ -22,19 +22,19 @@
   [Discord 社区](https://discord.gg/G9nszEQgrV)
 </div>
 
-> [!NOTE]
-> **v4.9.0 已发布。** 浮窗可以识别当前角色（新功能，尚未在真实游戏中核对），槽位图片更大，第一次打开有导览；Mod 预览图不再误用贴图，可以从 GameBanana 下载；已追踪 Mod 的更新改为批量检查。[发布说明](releases/v4.9.0.md) · [下载](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [版本历史](#版本历史)
+> [!WARNING]
+> **v4.9.1 是重要安全更新，建议所有用户升级。** 它修复了会删到仓库或加载器文件夹以外、在删除、撤销、恢复组合或更新失败时丢失文件、链接或记录，以及启动时清空设置的问题。[发布说明](releases/v4.9.1.md) · [下载](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [版本历史](#版本历史)
 
 > [!IMPORTANT]
 > 本项目是非官方的爱好者工具，与 XXMI、任何游戏发行商及相关开发者均无隶属、授权、认可或赞助关系。使用 Mod 前，请遵守对应游戏、平台和 Mod 作者的规则。
 
 ## 项目简介
 
-当前正式版：[v4.9.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.0)。每个版本新增了什么，见 [4.9 新增](#49-新增)和[版本历史](#版本历史)。仓库里的角色显示头像，一个角色可以同时启用多个 Mod，每个 Mod 可以保存多个命名状态槽位，置顶浮窗（4.8.2 重新设计，有自己的标题栏、目标窗口选择和发送开关）可以保存预设（先发送 F10）、在游戏中切换槽位，并在 Mod 变化后刷新。快捷键面板、内置终末地启动、浏览下载、旧库整理和组合预设继续保留。使用前请阅读 [4.8.0 发布说明](./releases/v4.8.0.md)、[快捷键面板说明](./guides/zh-CN/快捷键与浮窗.md)及[内置启动与账号风险说明](./guides/zh-CN/终末地启动.md)。
+当前正式版：[v4.9.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.1)（重要安全更新）。每个版本新增了什么，见 [4.9 新增](#49-新增)和[版本历史](#版本历史)。仓库里的角色显示头像，一个角色可以同时启用多个 Mod，每个 Mod 可以保存多个命名状态槽位，置顶浮窗（4.8.2 重新设计，有自己的标题栏、目标窗口选择和发送开关）可以保存预设（先发送 F10）、在游戏中切换槽位，并在 Mod 变化后刷新。快捷键面板、内置终末地启动、浏览下载、旧库整理和组合预设继续保留。使用前请阅读 [4.8.0 发布说明](./releases/v4.8.0.md)、[快捷键面板说明](./guides/zh-CN/快捷键与浮窗.md)及[内置启动与账号风险说明](./guides/zh-CN/终末地启动.md)。
 
 集成化 Mod 管理器以独立“仓库”管理不同游戏或不同 Mod 环境。它可以在本地仓库和游戏实际读取的目标目录之间复制或移除完整 Mod 文件夹，并集中管理预览图、来源链接、快捷键说明、在线下载、更新记录、配置方案和安装备份。
 
-主程序、启动器、更新器和开发者工具统一为 **4.9.0**（`4.9.0.0`）。工具维护者为 `uyujkk`，既有 Bandizip 备用解压功能由 [CaramelizedCUDA](https://github.com/CaramelizedCUDA) 贡献；此前的 [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) 继续独立保留。
+主程序、启动器、更新器和开发者工具统一为 **4.9.1**（`4.9.1.0`）。工具维护者为 `uyujkk`，既有 Bandizip 备用解压功能由 [CaramelizedCUDA](https://github.com/CaramelizedCUDA) 贡献；此前的 [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) 继续独立保留。
 
 ## 界面预览
 
@@ -101,6 +101,7 @@
 
 | 版本 | 主要内容 | 说明 |
 | --- | --- | --- |
+| **4.9.1** | 重要安全更新：删除、撤销和恢复组合只作用于确认过的文件夹，失败时文件和记录保持完整，启动时不再清空设置，被打断的应用更新会还原 | [4.9.1](./releases/v4.9.1.md) |
 | **4.9.0** | 浮窗角色识别（新功能）、更大的浮窗图片和导览、更好的 Mod 预览图、批量检查更新 | [4.9.0](./releases/v4.9.0.md) |
 | **4.8.11** | 在线页更流畅、Mod 详情不等翻译、下载时仓库页可用、不再误报 3DMigoto 冲突、终末地 Mod 兼容性检查 | [4.8.11](./releases/v4.8.11.md) |
 | **4.8.10** | 网络代理设置（系统代理、自己填写或不用代理）和连接测试 | [4.8.10](./releases/v4.8.10.md) |

@@ -22,19 +22,19 @@
   [Discord](https://discord.gg/G9nszEQgrV)
 </div>
 
-> [!NOTE]
-> **v4.9.0 is out.** The overlay can recognise the current character (new, not yet checked in a real game), shows larger slot pictures and has a first-use tour; Mod previews skip texture maps and can come from GameBanana; tracked Mods are checked for updates in batches. [Release notes](docs/releases/v4.9.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+> [!WARNING]
+> **v4.9.1 is an important security update. We recommend that everyone upgrades.** It fixes problems that could delete folders outside the repository or the loader folder, lose files, links or records when a delete, undo, combination restore or update failed, or empty the settings at startup. [Release notes](docs/releases/v4.9.1.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
 
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-**Current stable version: [v4.9.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.0).** What each release added is in [What's New in 4.9](#whats-new-in-49) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay (redesigned in 4.8.2, with its own title bar, a target window picker and a send switch) can save presets (sending F10 first), switch slots in game and refresh after Mod changes. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
+**Current stable version: [v4.9.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.1)** (important security update). What each release added is in [What's New in 4.9](#whats-new-in-49) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay (redesigned in 4.8.2, with its own title bar, a target window picker and a send switch) can save presets (sending F10 first), switch slots in game and refresh after Mod changes. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
 
 Integrated Mod Manager organizes different games or mod environments into independent repositories. It copies or removes complete mod folders between a local library and the target directory read by the game, while keeping preview images, source links, shortcut notes, online downloads, update records, profiles, and installation backups in one application.
 
-The application, launcher, updater and Developer Tools use version **4.9.0** (`4.9.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
+The application, launcher, updater and Developer Tools use version **4.9.1** (`4.9.1.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
 
 ## Interface Preview
 
@@ -101,6 +101,7 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 | Version | Highlights | Notes |
 | --- | --- | --- |
+| **4.9.1** | Important security update: deletes, undo and combination restores act only on confirmed folders, failures keep files and records whole, settings are no longer emptied, interrupted app updates are put back | [4.9.1](./docs/releases/v4.9.1.md) |
 | **4.9.0** | Character recognition in the overlay (new), larger overlay pictures and a tour, better Mod previews, batched update checks | [4.9.0](./docs/releases/v4.9.0.md) |
 | **4.8.11** | Smoother Online page, Mod details without waiting for translation, Repositories usable during downloads, no false 3DMigoto conflicts, Endfield Mod compatibility check | [4.8.11](./docs/releases/v4.8.11.md) |
 | **4.8.10** | Network proxy setting (system, your own or none) with a connection test | [4.8.10](./docs/releases/v4.8.10.md) |
