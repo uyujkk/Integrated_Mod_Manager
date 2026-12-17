@@ -1,4 +1,8 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using IntegratedModManager.Core.Infrastructure;
+using Microsoft.Win32.SafeHandles;
 
 namespace IntegratedModManager.Core.Deployment;
 
@@ -8,10 +12,29 @@ namespace IntegratedModManager.Core.Deployment;
 public sealed record ModFolderRemovalResult(string? Leftover, Exception? LeftoverError);
 
 /// <summary>
+/// A Mod folder as the user saw it when they were asked to confirm its delete (main review P1-04): its full path, the
+/// folder's Windows file ID (volume serial number and file index, kept by a rename on the same volume, new for any other
+/// folder put at that path) and a fingerprint of every entry in it (name, size, last write time, link target and the
+/// SHA-256 of each file's content). Take it with <see cref="ModFolderRemoval.Capture"/> before the confirmation and
+/// hand it to <see cref="ModFolderRemoval.Remove"/> after it.
+/// </summary>
+public sealed record ModFolderIdentity(string Path, string FolderId, string Fingerprint);
+
+/// <summary>
+/// The folder found at the confirmed path is not the one the user confirmed: nothing was deleted and no link was removed.
+/// <see cref="Location"/> is where that folder is now, normally its own path again.
+/// </summary>
+public sealed class ModFolderChangedException(string location, string message) : IOException(message)
+{
+    public string Location { get; } = location;
+}
+
+/// <summary>
 /// Deletes a Mod folder and its deployment links so that a failure never leaves the Mod half gone (review finding 12).
-/// The folder is first renamed aside, which Windows refuses while a file in it is open: then nothing has changed. Only
-/// after that are the links removed, and a failure there puts the folder and the links back. What cannot be deleted
-/// after that stays in the renamed folder, which <see cref="IsLeftover"/> keeps out of the library.
+/// The folder is first renamed aside, which Windows refuses while a file in it is open: then nothing has changed. The
+/// renamed folder is then checked against what the user confirmed, and put back untouched when it differs (main review
+/// P1-04). Only after that are the links removed, and a failure there puts the folder and the links back. What cannot be
+/// deleted after that stays in the renamed folder, which <see cref="IsLeftover"/> keeps out of the library.
 /// </summary>
 public static class ModFolderRemoval
 {
@@ -21,20 +44,46 @@ public static class ModFolderRemoval
     public static bool IsLeftover(string path)
         => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).StartsWith(LeftoverPrefix, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Removes the folder and those of <paramref name="links"/> that still point at it. Throws when nothing was removed;
-    /// the folder and every link are then as they were. Returns normally once the Mod is gone, even when some of its
-    /// files stay behind in a renamed folder.
-    /// </summary>
-    public static ModFolderRemovalResult Remove(string modPath, IReadOnlyList<string> links)
+    /// <summary>The Mod folder as it is now, to be confirmed for deletion. Throws when it cannot be read in full.</summary>
+    public static ModFolderIdentity Capture(string modPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modPath);
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath));
+        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("The Mod folder does not exist: " + folder);
+        return new ModFolderIdentity(folder, FolderId(folder), Fingerprint(folder));
+    }
+
+    /// <summary>
+    /// Removes the confirmed folder and those of <paramref name="links"/> that still point at it. Throws when nothing was
+    /// removed; the folder and every link are then as they were. Throws <see cref="ModFolderChangedException"/> when the
+    /// folder at that path is no longer the confirmed one. Returns normally once the Mod is gone, even when some of its
+    /// files stay behind in a renamed folder.
+    /// </summary>
+    public static ModFolderRemovalResult Remove(ModFolderIdentity confirmed, IReadOnlyList<string> links)
+    {
+        ArgumentNullException.ThrowIfNull(confirmed);
+        ArgumentException.ThrowIfNullOrWhiteSpace(confirmed.Path);
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(confirmed.Path));
         string staged = Path.Combine(Path.GetDirectoryName(folder)!,
             LeftoverPrefix + Path.GetFileName(folder) + "-" + Guid.NewGuid().ToString("N")[..8]);
 
         // Refused while a file inside is open, before anything else changes.
         Directory.Move(folder, staged);
+
+        // Checked once the folder is aside, where nothing else writes into it: what is deleted is what was confirmed.
+        bool same;
+        try
+        {
+            same = string.Equals(FolderId(staged), confirmed.FolderId, StringComparison.Ordinal)
+                && string.Equals(Fingerprint(staged), confirmed.Fingerprint, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { same = false; }
+        if (!same)
+        {
+            string location = MoveBackUnchanged(folder, staged);
+            throw new ModFolderChangedException(location,
+                $"The folder at {folder} changed after the delete was confirmed, so nothing was deleted. It is now at {location}.");
+        }
 
         var removed = new List<string>();
         try
@@ -63,6 +112,20 @@ public static class ModFolderRemoval
         }
     }
 
+    // A folder that is not the confirmed one goes back to its path; when that fails it stays where it was set aside.
+    private static string MoveBackUnchanged(string folder, string staged)
+    {
+        try
+        {
+            Directory.Move(staged, folder);
+            return folder;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return staged;
+        }
+    }
+
     private static void PutBack(string folder, string staged, List<string> removed, Exception cause)
     {
         try
@@ -77,4 +140,88 @@ public static class ModFolderRemoval
                 + "these links were removed: " + (removed.Count == 0 ? "none" : string.Join(", ", removed)), cause);
         }
     }
+
+    // Every entry below the folder, links not followed, with each file's content: a file changed in place differs here
+    // even when its size and write time were kept. Moving the folder aside changes none of it.
+    private static string Fingerprint(string root)
+    {
+        var entries = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(root);
+        var options = new EnumerationOptions { RecurseSubdirectories = false, ReturnSpecialDirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0 };
+        while (pending.Count > 0)
+        {
+            string current = pending.Pop();
+            foreach (FileSystemInfo entry in new DirectoryInfo(current).EnumerateFileSystemInfos("*", options))
+            {
+                string relative = Path.GetRelativePath(root, entry.FullName);
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    entries.Add("L|" + relative + "|" + entry.LinkTarget);
+                }
+                else if (entry is DirectoryInfo)
+                {
+                    entries.Add("D|" + relative);
+                    pending.Push(entry.FullName);
+                }
+                else
+                {
+                    var file = (FileInfo)entry;
+                    entries.Add("F|" + relative + "|" + file.Length + "|" + file.LastWriteTimeUtc.Ticks + "|" + ContentHash(file.FullName));
+                }
+            }
+        }
+        entries.Sort(StringComparer.Ordinal);
+        var text = new StringBuilder();
+        foreach (string entry in entries) text.Append(entry).Append('\n');
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    private static string ContentHash(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    // The folder itself, not what is at its path: the same folder keeps this ID when renamed on its volume.
+    private static string FolderId(string folder)
+    {
+        if (!OperatingSystem.IsWindows()) return string.Empty;
+        using SafeFileHandle handle = CreateFileW(folder, FileReadAttributes, FileShareAll, IntPtr.Zero, OpenExisting,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid) throw new IOException("Could not open the folder " + folder + ": " + Marshal.GetLastPInvokeErrorMessage());
+        if (!GetFileInformationByHandle(handle, out ByHandleFileInformation information))
+            throw new IOException("Could not read the folder ID of " + folder + ": " + Marshal.GetLastPInvokeErrorMessage());
+        return $"{information.VolumeSerialNumber:X8}-{information.FileIndexHigh:X8}{information.FileIndexLow:X8}";
+    }
+
+    private const uint FileReadAttributes = 0x80;
+    private const uint FileShareAll = 0x7;
+    private const uint OpenExisting = 3;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
+
+    // BY_HANDLE_FILE_INFORMATION: its FILETIME fields are two DWORDs, so 4-byte packing keeps the layout.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public long CreationTime;
+        public long LastAccessTime;
+        public long LastWriteTime;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+        uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
 }

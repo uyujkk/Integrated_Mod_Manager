@@ -434,10 +434,12 @@ public sealed partial class WorkspacePage
 
     // Removes the deployment links too: deleting only the source would leave links that break conflict checks for every
     // later installation. Throws with the folder, its links and its records as they were; the records go only once the
-    // Mod is gone (review finding 12). Returns the folder that kept files which could not be deleted, if any.
-    private ModFolderRemovalResult RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks)
+    // Mod is gone (review finding 12). Returns the folder that kept files which could not be deleted, if any. Deletes
+    // only the folder the user confirmed: one changed or swapped in since is put back and reported (main review P1-04).
+    // The removal reads every file again, so it runs off the UI thread; the records are dropped back on it.
+    private async Task<ModFolderRemovalResult> RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks, ModFolderIdentity confirmed)
     {
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(item.Path, deployedLinks);
+        ModFolderRemovalResult result = await Task.Run(() => ModFolderRemoval.Remove(confirmed, deployedLinks));
         _services.Tracking.Origins.Remove(item.Path);
         _services.ShortcutBindings.Links.Remove(item.Path);
         if (result.Leftover is not null) _host.LogApplicationIssue("Delete Mod files", result.LeftoverError!);
@@ -467,6 +469,23 @@ public sealed partial class WorkspacePage
             }
             string ownerId = owner.Id, ownerSource = owner.SourcePath, ownerTarget = owner.TargetPath;
             string loaderRoot = (_services.Repositories.Selected?.TargetPath ?? Paths.Target).Trim();
+            // The folder as it is when the user is asked: the delete acts on this one only (main review P1-04).
+            ModFolderIdentity confirmedFolder;
+            SetBusyState(true);
+            try
+            {
+                confirmedFolder = await Task.Run(() => ModFolderRemoval.Capture(item.Path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _host.LogApplicationIssue("Read Mod folder before delete", ex);
+                await ShowMessageAsync(T("LocalLibrary.DeleteNothingChanged", item.Name, ex.Message), T("LocalLibrary.DeleteFailed"));
+                return;
+            }
+            finally
+            {
+                SetBusyState(false);
+            }
             // Without the full list of links, deleting the folder could leave links to a missing folder (issue #109):
             // a loader folder that is set but cannot be reached stops the delete like a failed scan.
             LinkScanResult scan = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(item.Path, loaderRoot));
@@ -504,15 +523,27 @@ public sealed partial class WorkspacePage
             {
                 string selectedFirstLevelPath = (_services.Workspace.Characters.Selected)?.Path ?? string.Empty;
                 ModFolderRemovalResult removed;
+                SetBusyState(true);
                 try
                 {
-                    removed = RemoveModAndItsLinks(item, deployedLinks);
+                    removed = await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder);
+                }
+                catch (ModFolderChangedException ex)
+                {
+                    _host.LogApplicationIssue("Delete Mod", ex);
+                    await ShowMessageAsync(T("LocalLibrary.ChangedAfterDeleteConfirmed", item.Name, ex.Location), T("LocalLibrary.DeleteFailed"));
+                    await RefreshListsAsync();
+                    return;
                 }
                 catch (Exception ex)
                 {
                     _host.LogApplicationIssue("Delete Mod", ex);
                     await ShowMessageAsync(T("LocalLibrary.DeleteNothingChanged", item.Name, ex.Message), T("LocalLibrary.DeleteFailed"));
                     return;
+                }
+                finally
+                {
+                    SetBusyState(false);
                 }
                 _host.SaveConfig();
                 await RefreshListsAsync();
@@ -1172,30 +1203,9 @@ public sealed partial class WorkspacePage
                 throw new InvalidOperationException(T("LocalLibrary.TheDroppedFileIsNotA"));
             }
 
-            string extension = Path.GetExtension(imagePath).ToLowerInvariant();
-            string savedFileName = "preview" + extension;
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(item.Path);
-                HashSet<string> iniReferenced = ModPreviewImagePolicy.CollectIniReferencedImagePaths(item.Path, MainWindow.ImageExtensions);
-                foreach (string existingFile in Directory.GetFiles(item.Path))
-                {
-                    if (ModPreviewImagePolicy.IsIniReferencedPath(existingFile, iniReferenced))
-                    {
-                        continue;
-                    }
-
-                    string baseName = Path.GetFileNameWithoutExtension(existingFile).ToLowerInvariant();
-                    if (IsImageFile(existingFile) && (baseName == "preview" || baseName == "cover" || baseName == "thumbnail" || baseName == "image"))
-                    {
-                        File.Delete(existingFile);
-                    }
-                }
-
-                string targetPath = ModPreviewImagePolicy.ChooseImportPreviewFilePath(item.Path, extension, iniReferenced);
-                File.Copy(imagePath, targetPath, true);
-                savedFileName = Path.GetFileName(targetPath);
-            });
+            // Copied in under a new name; no file of the Mod is overwritten or removed (main review P1-06, review of #202).
+            ModCoverImportResult imported = await Task.Run(() => ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions));
+            string savedFileName = Path.GetFileName(imported.SavedPath);
 
             RememberLocalPreviewFile(item.Path, savedFileName);
             _services.Workspace.Status = item.Name + T("LocalLibrary.SPreviewImageWasUpdated");

@@ -99,19 +99,39 @@ public sealed partial class WorkspacePage
         }
         string loaderRoot = (repository.TargetPath ?? string.Empty).Trim();
         var links = new Dictionary<SecondLevelFolderItem, IReadOnlyList<string>>();
+        // Each folder as it is when the user is asked: only these are deleted (main review P1-04).
+        var confirmedFolders = new Dictionary<SecondLevelFolderItem, ModFolderIdentity>();
         // A Mod whose links could not be listed is kept: deleting it could leave links to a missing folder. That
         // includes a loader folder that is set but cannot be reached right now (issue #109).
         var unverified = new List<string>();
-        foreach (SecondLevelFolderItem mod in mods)
+        SetBusyState(true);
+        try
         {
-            LinkScanResult scan = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(mod.Path, loaderRoot));
-            if (scan.IsComplete)
+            foreach (SecondLevelFolderItem mod in mods)
             {
-                links[mod] = scan.Links;
-                continue;
+                try
+                {
+                    confirmedFolders[mod] = await Task.Run(() => ModFolderRemoval.Capture(mod.Path));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _host.LogApplicationIssue("Read Mod folder before delete", ex);
+                    unverified.Add(mod.Name + ": " + ex.Message);
+                    continue;
+                }
+                LinkScanResult scan = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(mod.Path, loaderRoot));
+                if (scan.IsComplete)
+                {
+                    links[mod] = scan.Links;
+                    continue;
+                }
+                _host.LogApplicationIssue("Find deployed links before delete", new IOException($"{scan.Status}: {scan.Detail}"));
+                unverified.Add(mod.Name + ": " + (scan.Status == LinkScanStatus.Unavailable ? T("BatchMods.LoaderUnavailable", scan.Detail) : scan.Detail));
             }
-            _host.LogApplicationIssue("Find deployed links before delete", new IOException($"{scan.Status}: {scan.Detail}"));
-            unverified.Add(mod.Name + ": " + (scan.Status == LinkScanStatus.Unavailable ? T("BatchMods.LoaderUnavailable", scan.Detail) : scan.Detail));
+        }
+        finally
+        {
+            SetBusyState(false);
         }
         SecondLevelFolderItem[] deletable = mods.Where(links.ContainsKey).ToArray();
         string unverifiedNote = unverified.Count == 0 ? string.Empty : T("BatchMods.LinksUnknown", string.Join("\n", unverified));
@@ -133,21 +153,34 @@ public sealed partial class WorkspacePage
         string selectedFirstLevelPath = _services.Workspace.Characters.Selected?.Path ?? string.Empty;
         var failed = new List<string>();
         var leftovers = new List<string>();
-        foreach (SecondLevelFolderItem mod in deletable)
+        SetBusyState(true);
+        try
         {
-            // A Mod that could not be deleted keeps its folder, links and records (review finding 12).
-            try
+            foreach (SecondLevelFolderItem mod in deletable)
             {
-                if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
-                    throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
-                ModFolderRemovalResult removed = RemoveModAndItsLinks(mod, links[mod]);
-                if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
+                // A Mod that could not be deleted keeps its folder, links and records (review finding 12).
+                try
+                {
+                    if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
+                        throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
+                    ModFolderRemovalResult removed = await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod]);
+                    if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
+                }
+                catch (ModFolderChangedException ex)
+                {
+                    _host.LogApplicationIssue("Batch delete Mod", ex);
+                    failed.Add(mod.Name + ": " + T("BatchMods.ChangedAfterDeleteConfirmed", ex.Location));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    _host.LogApplicationIssue("Batch delete Mod", ex);
+                    failed.Add(mod.Name + ": " + ex.Message);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
-            {
-                _host.LogApplicationIssue("Batch delete Mod", ex);
-                failed.Add(mod.Name + ": " + ex.Message);
-            }
+        }
+        finally
+        {
+            SetBusyState(false);
         }
         _host.SaveConfig();
         await RefreshListsAsync();
