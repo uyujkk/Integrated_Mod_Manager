@@ -256,7 +256,9 @@ internal sealed partial class SlotService(AppServices services)
         LoaderHotReloadResult result = await LoaderHotReload.ReloadAsync(userIni,
             async _ =>
             {
-                await _shortcutInput.SendAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
+                // A key whose release Windows rejected is reported as not sent: the slot is not marked current
+                // (external review P2-16).
+                await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
                 keySent?.Invoke();
             },
             LoaderHotReload.DefaultHold, expected: expected);
@@ -463,8 +465,14 @@ internal sealed partial class SlotService(AppServices services)
             return;
         }
         string backup = $"{path}.imm-autosave-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-        File.Copy(path, backup);
-        await File.WriteAllTextAsync(path, updated, new System.Text.UTF8Encoding(false));
+        // Written only over the file the user was asked about: a change made while the question was open is kept, and
+        // the interval is shown again as it is now (external review P2-18).
+        if (!await Task.Run(() => LoaderAutoSaveSetting.ReplaceIfUnchanged(path, text, updated, backup)))
+        {
+            _showStatus(T("SlotCapture.AutoSaveFileChanged", path));
+            RefreshLoaderAutoSave();
+            return;
+        }
         LoaderAutoSaveOriginals.TryAdd(path, current.Value);
         if (LoaderAutoSaveOriginals[path] == seconds) LoaderAutoSaveOriginals.Remove(path);
         SaveShellConfig();

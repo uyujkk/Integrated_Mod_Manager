@@ -18,6 +18,11 @@ public static class LoaderHotReload
 {
     public static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(3);
 
+    // One reload of a file at a time, from setting it read-only to putting its attributes back: a second reload that
+    // started meanwhile (a snapshot and an overlay switch) took the first one's read-only flag for the file's own and
+    // left the file read-only for good (external review P2-17).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> FileLocks = new(StringComparer.OrdinalIgnoreCase);
+
     public static async Task<LoaderHotReloadResult> ReloadAsync(
         string userIniPath, Func<CancellationToken, Task> sendReloadKey, TimeSpan hold, CancellationToken cancellationToken = default,
         byte[]? expected = null)
@@ -27,6 +32,21 @@ public static class LoaderHotReload
             throw new InvalidDataException("Choose the loader's d3dx_user.ini.");
         }
 
+        SemaphoreSlim fileLock = FileLocks.GetOrAdd(Path.GetFullPath(userIniPath), _ => new SemaphoreSlim(1, 1));
+        await fileLock.WaitAsync(cancellationToken);
+        try
+        {
+            return await ReloadLockedAsync(userIniPath, sendReloadKey, hold, cancellationToken, expected);
+        }
+        finally
+        {
+            fileLock.Release();
+        }
+    }
+
+    private static async Task<LoaderHotReloadResult> ReloadLockedAsync(
+        string userIniPath, Func<CancellationToken, Task> sendReloadKey, TimeSpan hold, CancellationToken cancellationToken, byte[]? expected)
+    {
         FileAttributes original = File.GetAttributes(userIniPath);
         File.SetAttributes(userIniPath, original | FileAttributes.ReadOnly);
         string? sendError = null;

@@ -21,6 +21,35 @@ public static partial class LoaderAutoSaveSetting
             : null;
     }
 
+    /// <summary>
+    /// Writes <paramref name="updated"/> over d3dx.ini only while it still holds <paramref name="seen"/>, what the
+    /// change was made from and the user agreed to: a file the loader or the user changed while the question was open is
+    /// left as it is, and false comes back (external review P2-18). The old file is copied to <paramref name="backupPath"/>
+    /// first; the new one is written beside it and moved in whole.
+    /// </summary>
+    public static bool ReplaceIfUnchanged(string path, string seen, string updated, string backupPath)
+    {
+        if (!string.Equals(File.ReadAllText(path), seen, StringComparison.Ordinal)) return false;
+        string temporary = path + ".imm-tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(temporary, updated, new System.Text.UTF8Encoding(false));
+            File.Copy(path, backupPath);
+            // Checked once more right before the move, after the slower writes.
+            if (!string.Equals(File.ReadAllText(path), seen, StringComparison.Ordinal))
+            {
+                File.Delete(backupPath);
+                return false;
+            }
+            File.Move(temporary, path, overwrite: true);
+            return true;
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
     private static Match? Find(string text)
     {
         bool inSystem = false;

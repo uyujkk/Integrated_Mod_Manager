@@ -234,7 +234,7 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.DoesNotContain("Delete", halfBody, StringComparison.Ordinal);
 
         // 11: an added Mod gets a state in a preset with loader values.
-        Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPreset").ToString(), StringComparison.Ordinal);
+        Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPresetAsync").ToString(), StringComparison.Ordinal);
 
         // 17: the overlay switch passes what it wrote, and marks the slot active only when the loader read it.
         string swap = Method(Read("Services", "Slots", "SlotService.cs"), "SwitchSlotFromOverlayAsync").ToString();
