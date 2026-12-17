@@ -134,9 +134,15 @@ internal sealed partial class InstallService
     {
         string path = services.ShellConfig.CopyReviewJournalPath;
         if (!File.Exists(path)) return;
+        List<CopyDeploymentRecord> marks, rehomed;
         try
         {
-            CopyReviewJournal.MergeInto(_copyDeployments, CopyReviewJournal.Read(path));
+            marks = CopyReviewJournal.Read(path);
+            // Settings not loaded from their file: the repositories are new, so the marks go to the one holding each
+            // folder, or they would protect nothing (PR #200 re-check).
+            rehomed = settingsLoadedFromFile ? marks : CopyReviewJournal.Rehome(marks,
+                services.Repositories.Items.Select(repository => (repository.Id, (string?)repository.TargetPath)));
+            CopyReviewJournal.MergeInto(_copyDeployments, rehomed);
         }
         catch (Exception ex)
         {
@@ -148,7 +154,22 @@ internal sealed partial class InstallService
             return;
         }
 
-        if (!settingsLoadedFromFile) return;
+        if (!settingsLoadedFromFile)
+        {
+            // The file keeps the marks under the new ids, so a later start that loads the settings can remove it once
+            // they were saved; if this fails the marks still name the old ids and are given again next time.
+            CopyDeploymentRecord[] changed = rehomed.Except(marks).ToArray();
+            if (changed.Length == 0) return;
+            try
+            {
+                CopyReviewJournal.Write(path, changed, replacing: marks.Except(rehomed));
+            }
+            catch (Exception ex)
+            {
+                _log("Keep review marks aside", ex);
+            }
+            return;
+        }
         try
         {
             List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
