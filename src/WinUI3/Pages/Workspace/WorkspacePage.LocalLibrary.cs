@@ -959,8 +959,8 @@ public sealed partial class WorkspacePage
         // only that; a folder that came from elsewhere meanwhile is kept (PR #200 re-check).
         var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool committed = false;
-        // The folder to remove had changed since the backup and could not be moved back (TargetRemoval.LeftAside).
-        bool leftAside = false;
+        // The folder to remove was not as backed up (TargetRemoval.NotAsBackedUp); setAside: and it could not be moved back.
+        bool notAsBackedUp = false, setAside = false;
         HashSet<string> recordsBefore = _services.Install.CopyRecordsFingerprint();
         SetBusyState(true);
         try
@@ -986,7 +986,8 @@ public sealed partial class WorkspacePage
                 TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transactionPath!, targetPath));
                 if (!removal.Removed)
                 {
-                    leftAside = removal.LeftAside;
+                    notAsBackedUp = removal.NotAsBackedUp;
+                    setAside = removal.LeftAside;
                     throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", targetPath, removal.LeftAt ?? targetPath));
                 }
                 touched.Add(targetPath);
@@ -1053,13 +1054,15 @@ public sealed partial class WorkspacePage
         }
         catch (Exception ex)
         {
-            if (!string.IsNullOrWhiteSpace(transactionPath) && !committed && touched.Count == 0 && leftAside)
+            if (!string.IsNullOrWhiteSpace(transactionPath) && !committed && touched.Count == 0 && notAsBackedUp)
             {
-                // The folder was set aside and could not be moved back (PR #200 tenth review): the target is empty, and
-                // only the backup holds what was there before. The backup stays, nothing is put at the target, and the
-                // old record, which would pass to whatever is put there next, becomes a review mark saved strictly.
+                // What was there is not what the backup holds, whether it is back at the target or, when it could not
+                // be moved back, set aside with the target empty (PR #200 tenth and eleventh reviews). Only the backup
+                // holds what was there before, so it stays; nothing is put at the target; and the old record, which
+                // would pass to what is there now or put there next, becomes a review mark saved strictly.
                 ReviewMarksSaved saved = _services.Install.RestoreCopyRecordsExcept(_services.Install.CopyRecordsSnapshot(), repository, [targetPath]);
-                ex = new IOException(ex.Message + "\n\n" + T("InstallTransactions.BackupKeptForFolderSetAside")
+                ex = new IOException(ex.Message + "\n\n"
+                    + T(setAside ? "InstallTransactions.BackupKeptForFolderSetAside" : "InstallTransactions.FolderNotAsBackedUpMarkedForReview")
                     + (_services.Install.RecordsNotSavedNote(saved, [targetPath]) is { Length: > 0 } note ? "\n" + note : string.Empty), ex);
             }
             else if (!string.IsNullOrWhiteSpace(transactionPath) && !committed && touched.Count == 0)
@@ -1081,7 +1084,7 @@ public sealed partial class WorkspacePage
 
             await ShowMessageAsync(
                 T(committed ? "LocalLibrary.DoneButAfterwardsFailed"
-                    : leftAside ? "LocalLibrary.StoppedWithTheFolderSetAside"
+                    : setAside ? "LocalLibrary.StoppedWithTheFolderSetAside"
                     : touched.Count == 0 ? "LocalLibrary.StoppedBeforeAnyChange"
                     : "LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
                 T("LocalLibrary.Error"));

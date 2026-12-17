@@ -600,6 +600,7 @@
   "IniConflicts.ThePreInstallCheckFoundThese": "安装前检查发现以下潜在冲突。是否仍要继续？",
   "IniConflicts.UseTheSameShortcutOnePress": "使用相同的快捷键（按一次会同时触发）：",
   "InstallTransactions.ABackupTargetIsOccupiedBy": "备份目标被同名文件占用。",
+  "InstallTransactions.FolderNotAsBackedUpMarkedForReview": "文件夹已移回原位，但它和备份里的内容不一致，所以不再被当作原来的 Mod：已标为待复核，直到你接管或重新部署。这次操作前的备份已保留。",
   "InstallTransactions.BackupKeptForFolderSetAside": "这次操作前的备份已保留，原位置没有放回任何内容，并已标为待复核：请先检查上面给出的文件夹，再接管或重新部署。",
   "InstallTransactions.AndMore": "\n……另有 {0} 个",
   "InstallTransactions.BrokenModLinksFound": "发现失效的 Mod 联接",

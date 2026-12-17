@@ -600,6 +600,7 @@
   "IniConflicts.ThePreInstallCheckFoundThese": "Проверка перед установкой нашла возможные конфликты. Всё равно продолжить?",
   "IniConflicts.UseTheSameShortcutOnePress": "Используют одну горячую клавишу (одно нажатие срабатывает в обоих):",
   "InstallTransactions.ABackupTargetIsOccupiedBy": "Место резервной копии занято файлом.",
+  "InstallTransactions.FolderNotAsBackedUpMarkedForReview": "Папка возвращена на место, но она не совпадает с резервной копией, поэтому больше не считается тем модом: она отмечена для проверки, пока вы не примете её или не развернёте заново. Резервная копия, сделанная до этого действия, сохранена.",
   "InstallTransactions.BackupKeptForFolderSetAside": "Резервная копия, сделанная до этого действия, сохранена, на прежнее место ничего не возвращено, и оно отмечено для проверки: проверьте указанную выше папку, затем примите её или разверните заново.",
   "InstallTransactions.AndMore": "\n…и ещё {0}",
   "InstallTransactions.BrokenModLinksFound": "Найдены битые ссылки на моды",

@@ -693,9 +693,10 @@ public static class ModInstallTransactions
     /// <summary>
     /// Removes a target of the change, but only what its backup holds (PR #200 ninth review). The folder may have been
     /// changed between the backup and now, and what is new would be in no backup: it is moved aside under a name the
-    /// loader skips first, and what was moved is compared with the backup. Only then is it deleted. When it differs, it
-    /// is moved back to the target and nothing is removed; when it cannot be moved back, it stays at the place
-    /// returned. A link holds no content and is removed as it is.
+    /// loader skips first, and what was moved is compared with the backup. Only then is it removed, the way the backup's
+    /// kind allows: a link as a link only, never followed; a folder that is still a folder (PR #200 tenth and eleventh
+    /// reviews). Whatever differs from the backup is not removed and is reported so (<see cref="TargetRemoval.NotAsBackedUp"/>),
+    /// whether it could be moved back to the target or not: no record from before describes it.
     /// </summary>
     public static TargetRemoval RemoveAsBackedUp(string transactionPath, string targetPath,
         Action<string>? deleteDirectory = null, Action<string, string>? moveDirectory = null)
@@ -706,8 +707,8 @@ public static class ModInstallTransactions
         ModInstallBackupEntry entry = ReadManifest(transactionPath).Entries
             .FirstOrDefault(item => string.Equals(Path.GetFullPath(item.TargetPath), target, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("Refused to remove a folder the change did not back up: " + target);
-        if (File.Exists(target)) return new TargetRemoval(false, null);
-        if (!Directory.Exists(target)) return new TargetRemoval(true, null);
+        if (File.Exists(target)) return TargetRemoval.Differs(null);
+        if (!Directory.Exists(target)) return TargetRemoval.Done(null);
 
         // A link moves as the link itself; a folder with its content. Either way what is checked is what was moved,
         // so nothing put at the target after the check is removed (PR #200 tenth review: a link is no exception).
@@ -716,18 +717,25 @@ public static class ModInstallTransactions
         moveDirectory(target, aside);
         if (StateOf(aside) == BackupState(transactionPath, entry))
         {
-            // What was moved is what the backup holds: removing it loses nothing. A link is removed as a link only,
-            // never followed. What cannot be removed stays under its skipped name.
+            // What was moved is what the backup holds: removing it loses nothing. How it is removed follows the
+            // backup: a link only through the link removal, which refuses anything but a link; a folder only while it
+            // is not a link. Anything that changed kind meanwhile stays where it is, under its skipped name.
+            bool backupIsLink = !string.IsNullOrWhiteSpace(entry.LinkTarget);
+            if (backupIsLink != DirectoryLinkDeployment.IsDirectoryLink(aside)) return TargetRemoval.Differs(aside);
             try
             {
-                if (DirectoryLinkDeployment.IsDirectoryLink(aside)) DirectoryLinkDeployment.RemoveLink(aside);
+                if (backupIsLink) DirectoryLinkDeployment.RemoveLink(aside);
                 else deleteDirectory(aside);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (InvalidOperationException)
             {
-                return new TargetRemoval(true, aside);
+                return TargetRemoval.Differs(aside);
             }
-            return new TargetRemoval(true, null);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return TargetRemoval.Done(aside);
+            }
+            return TargetRemoval.Done(null);
         }
 
         if (!Directory.Exists(target) && !File.Exists(target))
@@ -735,13 +743,13 @@ public static class ModInstallTransactions
             try
             {
                 moveDirectory(aside, target);
-                return new TargetRemoval(false, null);
+                return TargetRemoval.Differs(null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
             }
         }
-        return new TargetRemoval(false, aside);
+        return TargetRemoval.Differs(aside);
     }
 
     /// <summary>What <see cref="StateOf"/> gives for a directory link to <paramref name="linkTarget"/>.</summary>
@@ -795,15 +803,20 @@ public static class ModInstallTransactions
 
 /// <summary>
 /// What <see cref="ModInstallTransactions.RemoveAsBackedUp"/> did. Removed: the target is gone, and what was there was
-/// what the backup holds. Not removed: it had changed since the backup and is at the target again, or, when it could
-/// not be moved back, at <see cref="LeftAt"/>. LeftAt is also set for a removed folder that could not be deleted.
+/// what the backup holds; <see cref="LeftAt"/> is then a copy of it that could not be deleted, under a skipped name.
+/// Not removed: what was there is not what the backup holds (<see cref="NotAsBackedUp"/>); it is at the target again,
+/// or, when it could not be moved back, at <see cref="LeftAt"/>.
 /// </summary>
-public sealed record TargetRemoval(bool Removed, string? LeftAt)
+public sealed record TargetRemoval(bool Removed, string? LeftAt, bool NotAsBackedUp = false)
 {
+    internal static TargetRemoval Done(string? leftAt) => new(true, leftAt);
+
+    internal static TargetRemoval Differs(string? leftAt) => new(false, leftAt, NotAsBackedUp: true);
+
     /// <summary>
-    /// Not removed, and not at the target either: the target is empty, what was there is at <see cref="LeftAt"/>, and
-    /// only the backup holds what was there before the change. The caller keeps the backup, marks the target for
-    /// review and puts nothing there (PR #200 tenth review).
+    /// Not as backed up and not at the target either: the target is empty, what was there is at <see cref="LeftAt"/>.
+    /// Either way a caller keeps the backup and marks the target for review; this only says where the folder is and
+    /// that nothing is at the target (PR #200 tenth and eleventh reviews).
     /// </summary>
-    public bool LeftAside => !Removed && LeftAt is not null;
+    public bool LeftAside => NotAsBackedUp && LeftAt is not null;
 }

@@ -510,12 +510,16 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(removeLoop.IndexOf("RemoveAsBackedUp(", StringComparison.Ordinal) is > 0 and var removedAt
             && removedAt < removeLoop.IndexOf("touched.Add(target)", StringComparison.Ordinal));
         Assert.DoesNotContain("DeleteDirectoryTreeSafely(target)", combinations, StringComparison.Ordinal);
-        // Tenth review: a folder left set aside keeps the backup, gets nothing put back, and is marked for review strictly.
-        Assert.Contains("if (removal.LeftAside) leftAside.Add(target);", combinations, StringComparison.Ordinal);
-        Assert.Contains("if (leftAside.Count == 0) _services.Install.DiscardInstallTransaction(transaction);", combinations, StringComparison.Ordinal);
-        Assert.Contains("if (rolledBack && leftAside.Count == 0)", combinations, StringComparison.Ordinal);
-        Assert.Contains("IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. leftAside];", combinations, StringComparison.Ordinal);
-        string failed = library[library.IndexOf("touched.Count == 0 && leftAside)", StringComparison.Ordinal)..];
+        // Tenth and eleventh reviews: a folder not as backed up, moved back or set aside, keeps the backup, gets nothing
+        // put back, and is marked for review strictly; where it is only changes the message.
+        string removing = removeLoop[..removeLoop.IndexOf("touched.Add(target)", StringComparison.Ordinal)];
+        Assert.Contains("notAsBackedUp.Add(target);", removing, StringComparison.Ordinal);
+        Assert.DoesNotContain("if (removal.LeftAside)", removing, StringComparison.Ordinal);
+        Assert.Contains("if (notAsBackedUp.Count == 0) _services.Install.DiscardInstallTransaction(transaction);", combinations, StringComparison.Ordinal);
+        Assert.Contains("if (rolledBack && notAsBackedUp.Count == 0)", combinations, StringComparison.Ordinal);
+        Assert.Contains("IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. notAsBackedUp];", combinations, StringComparison.Ordinal);
+        Assert.Contains("notAsBackedUp = removal.NotAsBackedUp;", library, StringComparison.Ordinal);
+        string failed = library[library.IndexOf("touched.Count == 0 && notAsBackedUp)", StringComparison.Ordinal)..];
         Assert.True(failed.IndexOf("RestoreCopyRecordsExcept(_services.Install.CopyRecordsSnapshot(), repository, [targetPath])", StringComparison.Ordinal)
             is > 0 and var marked && marked < failed.IndexOf("DiscardInstallTransaction(", StringComparison.Ordinal));
         int found = take.IndexOf("SourceForDeployedFolder(", StringComparison.Ordinal);

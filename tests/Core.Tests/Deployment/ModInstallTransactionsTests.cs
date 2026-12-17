@@ -971,7 +971,10 @@ public sealed class ModInstallTransactionsTests : IDisposable
 
         TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x);
 
-        Assert.Equal(new TargetRemoval(false, null), removal);
+        // PR #200 eleventh review: back at the target, yet not what the backup holds, and the result says so; the
+        // caller marks it for review instead of keeping the record from before.
+        Assert.Equal(new TargetRemoval(false, null, NotAsBackedUp: true), removal);
+        Assert.False(removal.LeftAside);
         Assert.Equal("in no backup", File.ReadAllText(Path.Combine(x, "new.ini")));
         Assert.Equal(["X"], Directory.GetFileSystemEntries(Target).Select(Path.GetFileName));
     }
@@ -991,6 +994,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         });
 
         Assert.False(removal.Removed);
+        Assert.True(removal.NotAsBackedUp);
         Assert.True(removal.LeftAside);
         string left = Assert.IsType<string>(removal.LeftAt);
         Assert.StartsWith("DISABLED .X.removed-", Path.GetFileName(left), StringComparison.Ordinal);
@@ -1032,7 +1036,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         else WriteMod(Target, "Mod", ("user.ini", "the user's own"));
         try
         {
-            Assert.Equal(new TargetRemoval(false, null), ModInstallTransactions.RemoveAsBackedUp(path, link));
+            Assert.Equal(new TargetRemoval(false, null, NotAsBackedUp: true), ModInstallTransactions.RemoveAsBackedUp(path, link));
 
             if (now == "another link") Assert.Equal(ModInstallTransactions.LinkState(other), ModInstallTransactions.StateOf(link));
             else Assert.Equal("the user's own", File.ReadAllText(Path.Combine(link, "user.ini")));

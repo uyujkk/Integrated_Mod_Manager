@@ -250,8 +250,10 @@ public sealed partial class WorkspacePage
         var touched = new List<string>();
         // What the restore made of each touched folder so far (see ToggleDirectoryCopyAsync): a rollback removes only that.
         var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // Folders to remove that had changed since the backup and could not be moved back (TargetRemoval.LeftAside).
-        var leftAside = new List<string>();
+        // Folders to remove that were not as backed up (TargetRemoval.NotAsBackedUp), moved back or not: no record from
+        // before describes them. setAside: one of them could not be moved back and its target is empty.
+        var notAsBackedUp = new List<string>();
+        bool setAside = false;
         string[] affected = [];
         // The copy records go back with the folders when the restore is rolled back.
         List<CopyDeploymentRecord> copyRecords = _services.Install.CopyRecordsSnapshot();
@@ -332,9 +334,11 @@ public sealed partial class WorkspacePage
                 TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transaction!, target));
                 if (!removal.Removed)
                 {
-                    // Set aside and not moved back: the target is not touched by the rollback (nothing is put over
-                    // whatever is there now), keeps the backup, and is marked for review (PR #200 tenth review).
-                    if (removal.LeftAside) leftAside.Add(target);
+                    // Not as backed up, whether moved back or not: the rollback leaves the target alone (nothing is put
+                    // over whatever is there now), the backup is kept, and the target is marked for review, so its old
+                    // record never passes to what is there (PR #200 tenth and eleventh reviews).
+                    notAsBackedUp.Add(target);
+                    setAside |= removal.LeftAside;
                     throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", target, removal.LeftAt ?? target));
                 }
                 touched.Add(target);
@@ -399,7 +403,7 @@ public sealed partial class WorkspacePage
                 {
                     // Stopped before any folder was changed: nothing to put back. The backup goes, unless a folder was
                     // left set aside: then only the backup holds what was there before.
-                    if (leftAside.Count == 0) _services.Install.DiscardInstallTransaction(transaction);
+                    if (notAsBackedUp.Count == 0) _services.Install.DiscardInstallTransaction(transaction);
                     rolledBack = true;
                 }
                 else if (transaction is not null)
@@ -410,7 +414,7 @@ public sealed partial class WorkspacePage
                 // The records from before describe the folders only when every one was put back. Otherwise a folder
                 // left in its restored state would be taken for the Mod an old record names (core review of e4b8fa2):
                 // the touched folders get no record and count as external until the user takes them over.
-                if (rolledBack && leftAside.Count == 0)
+                if (rolledBack && notAsBackedUp.Count == 0)
                 {
                     _services.Install.RestoreCopyRecords(copyRecords);
                 }
@@ -420,10 +424,12 @@ public sealed partial class WorkspacePage
                     // folders it names could not even be put back there): none of the folders the restore touched is
                     // then known to be as before it, so all of them are marked, and only they. A folder the restore
                     // never touched is as before it and keeps its record (PR #200 re-checks).
-                    // A folder left set aside is empty at the target; the record from before would pass to whatever is
-                    // put there next, so it is marked too, and the backup is kept (PR #200 tenth review).
-                    IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. leftAside];
-                    if (leftAside.Count > 0) errors.Add(T("InstallTransactions.BackupKeptForFolderSetAside"));
+                    // A folder that was not as backed up is not what its record from before describes, whether it is
+                    // back at the target or set aside with the target empty: it is marked too, and the backup is kept
+                    // (PR #200 tenth and eleventh reviews).
+                    IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. notAsBackedUp];
+                    if (notAsBackedUp.Count > 0)
+                        errors.Add(T(setAside ? "InstallTransactions.BackupKeptForFolderSetAside" : "InstallTransactions.FolderNotAsBackedUpMarkedForReview"));
                     ReviewMarksSaved saved = _services.Install.RestoreCopyRecordsExcept(copyRecords, repository, unverified);
                     if (unverified.Count > 0)
                     {

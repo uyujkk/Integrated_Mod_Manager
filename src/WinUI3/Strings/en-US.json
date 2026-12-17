@@ -600,6 +600,7 @@
   "IniConflicts.ThePreInstallCheckFoundThese": "The pre-install check found these potential conflicts. Continue anyway?",
   "IniConflicts.UseTheSameShortcutOnePress": "Use the same shortcut (one press triggers both):",
   "InstallTransactions.ABackupTargetIsOccupiedBy": "A backup target is occupied by a file.",
+  "InstallTransactions.FolderNotAsBackedUpMarkedForReview": "The folder is back in its place, but it is not what the backup holds, so it is no longer taken for that Mod: it is marked for review until you take it over or deploy again. The backup made before this change is kept.",
   "InstallTransactions.BackupKeptForFolderSetAside": "The backup made before this change is kept, nothing was put back at that place, and it is marked for review: check the folder named above, then take it over or deploy again.",
   "InstallTransactions.AndMore": "\n…and {0} more",
   "InstallTransactions.BrokenModLinksFound": "Broken Mod links found",
