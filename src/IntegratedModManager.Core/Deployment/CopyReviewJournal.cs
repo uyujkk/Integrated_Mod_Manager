@@ -37,13 +37,32 @@ public static class CopyReviewJournal
         }
     }
 
-    /// <summary>The marks in the file; throws when it cannot be read, so it is never taken for empty.</summary>
+    /// <summary>
+    /// The marks in the file; throws when it cannot be read, so it is never taken for empty. Every mark must name a
+    /// repository and a full folder path that can be used as one: a path that fails only when it is merged would stop
+    /// the start instead of the file being kept (PR #197 re-check).
+    /// </summary>
     public static List<CopyDeploymentRecord> Read(string path)
     {
         List<CopyDeploymentRecord>? marks = JsonSerializer.Deserialize<List<CopyDeploymentRecord>>(File.ReadAllText(path, Encoding.UTF8));
-        if (marks is null || marks.Any(mark => mark is null || mark.Origin != CopyDeploymentOrigin.NeedsReview || string.IsNullOrWhiteSpace(mark.DeployedPath)))
+        if (marks is null || marks.Any(mark => mark is null || mark.Origin != CopyDeploymentOrigin.NeedsReview
+                || string.IsNullOrWhiteSpace(mark.RepositoryId) || !IsUsableFolderPath(mark.DeployedPath)))
             throw new InvalidDataException("The pending review marks cannot be read: " + path);
         return marks;
+    }
+
+    private static bool IsUsableFolderPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || !Path.IsPathFullyQualified(path)) return false;
+        try
+        {
+            string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            return Path.GetFileName(full).Length > 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -108,5 +127,16 @@ public static class CopyReviewJournal
         => string.Equals(first.RepositoryId, second.RepositoryId, StringComparison.Ordinal)
             && string.Equals(Normalize(first.DeployedPath), Normalize(second.DeployedPath), StringComparison.OrdinalIgnoreCase);
 
-    private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    // A record from the settings with an odd path is compared as written rather than stopping the merge.
+    private static string Normalize(string path)
+    {
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path ?? string.Empty;
+        }
+    }
 }

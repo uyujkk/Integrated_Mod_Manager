@@ -145,6 +145,12 @@ public sealed class CopyReviewJournalTests : IDisposable
     [InlineData("null")]
     [InlineData("""[ { "RepositoryId": "repo", "DeployedPath": "x", "Origin": "copied" } ]""")]
     [InlineData("""[ { "RepositoryId": "repo", "DeployedPath": "", "Origin": "review" } ]""")]
+    // PR #197 re-check: well-formed JSON with a path that only fails once it is used.
+    [InlineData("""[ { "RepositoryId": "repo", "DeployedPath": "relative\\Skin", "Origin": "review" } ]""")]
+    [InlineData("""[ { "RepositoryId": "repo", "DeployedPath": "C:\\Loader\\Sk\u0000in", "Origin": "review" } ]""")]
+    [InlineData("""[ { "RepositoryId": "repo", "DeployedPath": "C:\\Loader\\Sk|in", "Origin": "review" } ]""")]
+    [InlineData("""[ { "RepositoryId": "repo", "DeployedPath": "C:\\", "Origin": "review" } ]""")]
+    [InlineData("""[ { "RepositoryId": "", "DeployedPath": "C:\\Loader\\Skin", "Origin": "review" } ]""")]
     public void Read_AFileThatCannotBeReadIsNeverTakenForEmpty(string text)
     {
         File.WriteAllText(Journal, text);
@@ -171,6 +177,11 @@ public sealed class CopyReviewJournalTests : IDisposable
         Assert.DoesNotContain(Invocations(except, "_saveShellConfig"), _ => true);
 
         MethodDeclarationSyntax apply = Method(install, "ApplyPendingReviewMarks");
+        // Reading and merging share one protective branch.
+        InvocationExpressionSyntax merge = Assert.Single(Invocations(apply, "MergeInto"));
+        TryStatementSyntax guarded = merge.Ancestors().OfType<TryStatementSyntax>().First();
+        Assert.True(guarded.Block.Span.Contains(merge.Span));
+        Assert.Contains("UnreadableReviewJournal = path", Assert.Single(guarded.Catches).ToString(), StringComparison.Ordinal);
         InvocationExpressionSyntax strict = Assert.Single(Invocations(apply, "SaveShell"));
         Assert.Equal("throwOnError: true", Assert.Single(strict.ArgumentList.Arguments).ToString());
         Assert.True(Assert.Single(Invocations(apply, "MergeInto")).SpanStart < strict.SpanStart);

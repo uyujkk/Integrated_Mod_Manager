@@ -124,21 +124,20 @@ internal sealed partial class InstallService
     {
         string path = services.ShellConfig.CopyReviewJournalPath;
         if (!File.Exists(path)) return;
-        List<CopyDeploymentRecord> marks;
         try
         {
-            marks = CopyReviewJournal.Read(path);
+            CopyReviewJournal.MergeInto(_copyDeployments, CopyReviewJournal.Read(path));
         }
         catch (Exception ex)
         {
-            // Not taken for empty: the file stays, and copies are not trusted until it reads again.
+            // Reading or merging: either way the file is not taken for empty, it stays, the start goes on, and copies
+            // are not trusted until it reads again (PR #197 re-check).
             _log("Read pending review marks", ex);
             UnreadableReviewJournal = path;
             ReportUnreadableReviewJournal();
             return;
         }
 
-        CopyReviewJournal.MergeInto(_copyDeployments, marks);
         if (!settingsLoadedFromFile) return;
         try
         {
@@ -166,10 +165,11 @@ internal sealed partial class InstallService
             UnreadableReviewJournal = path;
             ReportUnreadableReviewJournal();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex)
         {
+            // Kept whatever went wrong; one that no longer reads also stops trusting copies.
             _log("Remove pending review marks", ex);
-            if (ex is System.Text.Json.JsonException)
+            if (ex is not (IOException or UnauthorizedAccessException))
             {
                 UnreadableReviewJournal = path;
                 ReportUnreadableReviewJournal();
