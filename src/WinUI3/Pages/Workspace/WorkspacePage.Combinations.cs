@@ -358,8 +358,15 @@ public sealed partial class WorkspacePage
                 }
                 else
                 {
-                    _services.Install.RestoreCopyRecordsExcept(copyRecords, repository, affected);
-                    if (affected.Length > 0) errors.Add(T("CombinationPresets.FoldersNeedReviewAfterRollback", string.Join("\n", affected)));
+                    ReviewMarksSaved saved = _services.Install.RestoreCopyRecordsExcept(copyRecords, repository, affected);
+                    if (affected.Length > 0)
+                    {
+                        errors.Add(T("CombinationPresets.FoldersNeedReviewAfterRollback", string.Join("\n", affected)));
+                        if (saved == ReviewMarksSaved.InJournal)
+                            errors.Add(T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName));
+                        else if (saved == ReviewMarksSaved.NotSaved)
+                            errors.Add(T("CombinationPresets.ReviewMarksNotSaved"));
+                    }
                 }
             }
             await ShowMessageAsync(string.Join("\n", errors) + T("CombinationPresets.KeepTheLoaderClosedAndInspect"), T("CombinationPresets.CombinationRestoreIncomplete"));

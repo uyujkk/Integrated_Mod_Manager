@@ -59,10 +59,12 @@ internal sealed partial class InstallService
 
     /// <summary>
     /// After a rollback that did not put every folder back: the records from before go back for the folders it did not
-    /// touch, and the touched ones are marked for review and saved, so whatever is there now is no Mod's, not even one
-    /// whose content it matches, until the user takes it over or a deployment there succeeds (PR #197 re-check).
+    /// touch, and the touched ones are marked for review, so whatever is there now is no Mod's, not even one whose
+    /// content it matches, until the user takes it over or a deployment there succeeds (PR #197 re-check). The marks
+    /// must reach the disk: when beta-shell.json cannot be written they go to a file of their own beside it, which the
+    /// next start merges in. The result says which happened.
     /// </summary>
-    public void RestoreCopyRecordsExcept(IReadOnlyCollection<CopyDeploymentRecord> records, WorkspaceRepository repository, IEnumerable<string> unverifiedFolders)
+    public ReviewMarksSaved RestoreCopyRecordsExcept(IReadOnlyCollection<CopyDeploymentRecord> records, WorkspaceRepository repository, IEnumerable<string> unverifiedFolders)
     {
         string[] folders = unverifiedFolders.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -71,7 +73,65 @@ internal sealed partial class InstallService
             !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
         CopyDeploymentLedger ledger = CopyLedger(repository);
         foreach (string folder in folders) ledger.MarkForReview(folder);
-        _saveShellConfig();
+
+        try
+        {
+            services.Configuration.SaveShell(throwOnError: true);
+            // Marks an earlier failed save kept aside were merged in at start and are in the settings now too.
+            TryDeleteReviewJournal();
+            return ReviewMarksSaved.InSettings;
+        }
+        catch (Exception ex)
+        {
+            _log("Save review marks", ex);
+        }
+
+        try
+        {
+            CopyReviewJournal.Write(services.ShellConfig.CopyReviewJournalPath, CopyRecordsSnapshot()
+                .Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
+                    && unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))));
+            return ReviewMarksSaved.InJournal;
+        }
+        catch (Exception ex)
+        {
+            _log("Keep review marks aside", ex);
+            return ReviewMarksSaved.NotSaved;
+        }
+    }
+
+    /// <summary>
+    /// At start: review marks a failed save left beside the settings go into the records, and the file is removed only
+    /// once the settings holding them were saved. While the settings did not load from their file, the marks protect the
+    /// folders in this session and the file stays.
+    /// </summary>
+    public void ApplyPendingReviewMarks(bool settingsLoadedFromFile)
+    {
+        string path = services.ShellConfig.CopyReviewJournalPath;
+        if (!File.Exists(path)) return;
+        try
+        {
+            CopyReviewJournal.MergeInto(_copyDeployments, CopyReviewJournal.Read(path));
+            if (!settingsLoadedFromFile) return;
+            services.Configuration.SaveShell(throwOnError: true);
+            File.Delete(path);
+        }
+        catch (Exception ex)
+        {
+            _log("Apply pending review marks", ex);
+        }
+    }
+
+    private void TryDeleteReviewJournal()
+    {
+        try
+        {
+            if (File.Exists(services.ShellConfig.CopyReviewJournalPath)) File.Delete(services.ShellConfig.CopyReviewJournalPath);
+        }
+        catch (Exception ex)
+        {
+            _log("Remove pending review marks", ex);
+        }
     }
 
     /// <summary>
@@ -112,4 +172,12 @@ internal sealed partial class InstallService
         if (adopted > 0) _saveShellConfig();
         return adopted;
     }
+}
+
+/// <summary>Where the review marks of a failed rollback were saved.</summary>
+internal enum ReviewMarksSaved
+{
+    InSettings,
+    InJournal,
+    NotSaved
 }

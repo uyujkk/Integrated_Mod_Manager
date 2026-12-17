@@ -159,6 +159,8 @@
   "CombinationPresets.DeploymentDoesNotMatchThePreset": "Deployment does not match the preset; parameter write was stopped.",
   "CombinationPresets.DeploymentFolderUnavailableCheckItsPath": "Deployment folder unavailable; check its path",
   "CombinationPresets.DeploymentOrParametersChangedDuringConfirmation": "Deployment or parameters changed during confirmation; restore was not started. Prepare a new preview.",
+  "CombinationPresets.ReviewMarksKeptAside": "The settings could not be saved, so these marks are kept in {0} beside them; the next start applies them.",
+  "CombinationPresets.ReviewMarksNotSaved": "The settings could not be saved, and the marks could not be kept aside either: they hold only until the manager closes. Check these folders by hand before restoring a combination after the next start.",
   "CombinationPresets.FoldersNeedReviewAfterRollback": "These folders may not be as they were. Until you check them and take them over, they are treated as external folders and are not removed or replaced:\n{0}",
   "CombinationPresets.DeploymentRollbackFailedInspectBackup": "Deployment rollback failed; inspect backup: ",
   "CombinationPresets.DeploymentUncheckedResolveBlockingIssuesFirst": "Deployment unchecked (resolve blocking issues first)",

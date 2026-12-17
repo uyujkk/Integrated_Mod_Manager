@@ -159,6 +159,8 @@
   "CombinationPresets.DeploymentDoesNotMatchThePreset": "Развёртывание не соответствует пресету; запись параметров остановлена.",
   "CombinationPresets.DeploymentFolderUnavailableCheckItsPath": "Папка развёртывания недоступна; проверьте путь",
   "CombinationPresets.DeploymentOrParametersChangedDuringConfirmation": "Развёртывание или параметры изменились во время подтверждения; восстановление не начато. Подготовьте новый предпросмотр.",
+  "CombinationPresets.ReviewMarksKeptAside": "Настройки не удалось сохранить, поэтому эти отметки сохранены рядом с ними в файле {0}; при следующем запуске они будут применены.",
+  "CombinationPresets.ReviewMarksNotSaved": "Настройки не удалось сохранить, и отметки тоже не удалось сохранить отдельно: они действуют только до закрытия менеджера. После следующего запуска проверьте эти папки вручную, прежде чем восстанавливать комбинацию.",
   "CombinationPresets.FoldersNeedReviewAfterRollback": "Эти папки могли не вернуться в исходное состояние. Пока вы не проверите их и не возьмёте под управление, они считаются внешними и не удаляются и не заменяются:\n{0}",
   "CombinationPresets.DeploymentRollbackFailedInspectBackup": "Откат развёртывания не удался; проверьте резервную копию: ",
   "CombinationPresets.DeploymentUncheckedResolveBlockingIssuesFirst": "Развёртывание не проверено (сначала устраните блокирующие проблемы)",

@@ -14,6 +14,9 @@ internal sealed class ShellConfigService(string baseDirectory)
     public string ConfigPath { get; } = Path.Combine(baseDirectory, "config.ini");
     public string ShellConfigPath { get; } = Path.Combine(baseDirectory, "beta-shell.json");
 
+    /// <summary>Review marks that could not be saved with beta-shell.json (see <see cref="IntegratedModManager.Core.Deployment.CopyReviewJournal"/>).</summary>
+    public string CopyReviewJournalPath { get; } = Path.Combine(baseDirectory, IntegratedModManager.Core.Deployment.CopyReviewJournal.FileName);
+
     /// <summary>Unknown keys of beta-shell.json, written back unchanged so newer settings survive.</summary>
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
