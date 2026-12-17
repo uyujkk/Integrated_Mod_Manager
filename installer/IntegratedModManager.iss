@@ -96,13 +96,20 @@ const
 var
   PreviousManagedFiles: TArrayOfString;
 
+// One line of a file list in the form both lists are compared in: a list written with "/" (as some test packages
+// were) names the same files as one written with "\", as the in-app updater also reads it.
+function NormalizedManagedLine(Line: String): String;
+begin
+  Result := Trim(Line);
+  StringChangeEx(Result, '/', '\', True);
+end;
+
 // A program file the package lists, relative to the install folder; anything else is never touched.
 function ManagedPath(Line: String; var Path: String): Boolean;
 var
   Relative: String;
 begin
-  Relative := Trim(Line);
-  StringChangeEx(Relative, '/', '\', True);
+  Relative := NormalizedManagedLine(Line);
   Result := (Relative <> '') and (Pos('..', Relative) = 0) and (Pos(':', Relative) = 0) and (Copy(Relative, 1, 1) <> '\');
   if Result then Path := ExpandConstant('{app}\') + Relative;
 end;
@@ -112,13 +119,17 @@ begin
   Result := LoadStringsFromFile(ExpandConstant('{app}\') + ManagedFiles, Lines);
 end;
 
+// Both sides are normalized the same way, so an old "/" list never marks a file the new version still has (and
+// that ManagedPath would then delete) as obsolete.
 function ListContains(const Lines: TArrayOfString; Value: String): Boolean;
 var
   Index: Integer;
+  Wanted: String;
 begin
   Result := False;
+  Wanted := NormalizedManagedLine(Value);
   for Index := 0 to GetArrayLength(Lines) - 1 do
-    if CompareText(Trim(Lines[Index]), Trim(Value)) = 0 then
+    if CompareText(NormalizedManagedLine(Lines[Index]), Wanted) = 0 then
     begin
       Result := True;
       Exit;
