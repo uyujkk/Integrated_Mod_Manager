@@ -8,6 +8,17 @@ public sealed record ModUpdateSnapshot(string Repository, string ModPath, string
 /// <param name="PreservedImages">Top-level preview images carried over from the old folder (file names in the new folder).</param>
 public sealed record ModUpdateReplacementResult(string ModPath, string BackupPath, IReadOnlyList<string> PreservedImages);
 
+/// <summary>
+/// The update could not be put in place and the original could not be moved back either (external review P2-27): the
+/// Mod's folder is missing or partial, and the original files are in <see cref="BackupPath"/>.
+/// </summary>
+public sealed class ModUpdateRollbackFailedException(string backupPath, Exception replaceError, Exception rollbackError)
+    : IOException("The update could not be put in place, and the original could not be moved back. The original files are in: " + backupPath,
+        new AggregateException(replaceError, rollbackError))
+{
+    public string BackupPath { get; } = backupPath;
+}
+
 /// <summary>Stage a complete replacement, retain the original, and refuse stale or linked inputs.</summary>
 public static class ModUpdateReplacement
 {
@@ -48,6 +59,12 @@ public static class ModUpdateReplacement
     public static ModUpdateReplacementResult Replace(
         ModUpdateSnapshot snapshot, string payload, string backupRoot,
         string trackingRecord, CancellationToken cancellationToken = default)
+        => Replace(snapshot, payload, backupRoot, trackingRecord, Directory.Move, cancellationToken);
+
+    // move renames a folder; tests make the second and third moves fail.
+    internal static ModUpdateReplacementResult Replace(
+        ModUpdateSnapshot snapshot, string payload, string backupRoot,
+        string trackingRecord, Action<string, string> move, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         payload = FullPath(payload);
@@ -96,12 +113,14 @@ public static class ModUpdateReplacement
             }));
             string originalBackup = Path.Combine(backup, "original");
             cancellationToken.ThrowIfCancellationRequested();
-            // Both moves leave the original path intact on failure; the backup is never deleted.
-            Directory.Move(snapshot.ModPath, originalBackup);
-            try { Directory.Move(stage, snapshot.ModPath); }
-            catch
+            // Both moves leave the original path intact on failure; the backup is never deleted. When the original
+            // cannot be moved back either, the error names where it is (external review P2-27).
+            move(snapshot.ModPath, originalBackup);
+            try { move(stage, snapshot.ModPath); }
+            catch (Exception replaceError)
             {
-                Directory.Move(originalBackup, snapshot.ModPath);
+                try { move(originalBackup, snapshot.ModPath); }
+                catch (Exception rollbackError) { throw new ModUpdateRollbackFailedException(originalBackup, replaceError, rollbackError); }
                 throw;
             }
             return new(snapshot.ModPath, originalBackup, preserved);

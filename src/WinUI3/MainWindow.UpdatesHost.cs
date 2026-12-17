@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         var results = new Dictionary<string, TrackedModUpdateResult>(StringComparer.OrdinalIgnoreCase);
         foreach (TrackedModUpdateResult result in _services.Tracking.Results) results.TryAdd(result.Path, result);
         return [.. _services.Tracking.Origins.Values.Select(origin =>
-            results.TryGetValue(origin.Path, out TrackedModUpdateResult? result) && result.ItemId == origin.ItemId
+            results.TryGetValue(origin.Path, out TrackedModUpdateResult? result) && ModTrackingService.Covers(result, origin)
                 ? Row(result, UpdatesListPolicy.Status(true, result.CheckFailed, result.HasUpdate))
                 : NotChecked(origin))];
 
@@ -88,7 +88,8 @@ public sealed partial class MainWindow
     }
 
     private bool IsTracked(TrackedModUpdateResult result)
-        => _services.Tracking.Origins.TryGetValue(result.Path, out IntegratedModManager.Core.Configuration.TrackedModOrigin? origin) && origin.ItemId == result.ItemId;
+        => _services.Tracking.Origins.TryGetValue(result.Path, out IntegratedModManager.Core.Configuration.TrackedModOrigin? origin)
+            && ModTrackingService.Covers(result, origin);
 
     private bool _isApplyingConflictDetection;
 

@@ -20,6 +20,10 @@ public sealed class TrackedModUpdateResult
 
     public bool HasUpdate { get; set; }
 
+    // The tracking record this result was made for (external review P2-28): a Mod installed again at the same folder
+    // gets a new record, so an older result never stands for it. Null for a result made before this was kept.
+    internal IntegratedModManager.Core.Configuration.TrackedModOrigin? Origin { get; set; }
+
     // Shown on the row when a check failed; null when there is nothing to say.
     internal UiMessage? Status { get; set; }
 }

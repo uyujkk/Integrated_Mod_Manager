@@ -61,6 +61,8 @@ internal sealed partial class OnlineDownloadService
         // identifies the website entry, not a unique local installation.
         _services.ShortcutBindings.Links[extractFolder] = metadata.Origin.ProfileUrl;
         _services.Tracking.Origins[extractFolder] = metadata.Origin;
+        // A Mod installed again at the same folder: the last check's answer was for the old files (external review P2-28).
+        _services.Tracking.Results.RemoveAll(result => string.Equals(result.Path, extractFolder, StringComparison.OrdinalIgnoreCase));
         if (metadata.Bindings.Count > 0)
             _services.ShortcutBindings.Bindings[extractFolder] = metadata.Bindings;
         if (!_host.SaveConfig())
