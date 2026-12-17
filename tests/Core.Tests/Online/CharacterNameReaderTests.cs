@@ -41,6 +41,43 @@ public sealed class CharacterNameReaderTests
         Assert.Null(CharacterNameReader.Find(text, Names));
     }
 
+    // Review finding 19: a shared alias is ambiguous whichever character is listed first, and a Latin name is not
+    // read inside another word.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASharedNameIsAmbiguousInEitherOrder(bool reversed)
+    {
+        var first = new KeyValuePair<string, IReadOnlyList<string>>("A", ["Alice"]);
+        var second = new KeyValuePair<string, IReadOnlyList<string>>("B", ["Alice"]);
+        var names = new Dictionary<string, IReadOnlyList<string>>(reversed ? [second, first] : [first, second]);
+        Assert.Null(CharacterNameReader.Find("Alice", names));
+        Assert.Null(CharacterNameReader.Find("Alise", names));
+    }
+
+    [Theory]
+    [InlineData("malice", null)]
+    [InlineData("Malice Lv.20", null)]
+    [InlineData("Alise Lv.20", "A")]         // one misread letter, as a word
+    [InlineData("Ali ce", "A")]              // a word split in two
+    [InlineData("Zhuang Fangyl", "Z")]       // a name of two words, one letter misread
+    public void ALatinNameIsReadOnlyAsWholeWords(string text, string? role)
+    {
+        var names = new Dictionary<string, IReadOnlyList<string>> { ["A"] = ["Alice"], ["Z"] = ["Zhuang Fangyi"] };
+        Assert.Equal(role, CharacterNameReader.Find(text, names)?.Role);
+    }
+
+    [Fact]
+    public void ThreeWrongReadingsInARowDoNotPickACharacter()
+    {
+        var names = new Dictionary<string, IReadOnlyList<string>> { ["A"] = ["Alice"] };
+        var confirmation = new CharacterConfirmation();
+        string? picked = null;
+        for (int i = 0; i < CharacterConfirmation.Needed; i++)
+            picked = confirmation.Observe(CharacterNameReader.Find("malice", names)?.Role);
+        Assert.Null(picked);
+    }
+
     [Fact]
     public void ADroppedGlyphIsOneEditButTwoAreNot()
     {

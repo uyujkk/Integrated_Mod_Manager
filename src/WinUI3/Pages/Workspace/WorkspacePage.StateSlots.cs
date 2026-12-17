@@ -272,7 +272,7 @@ public sealed partial class WorkspacePage
                     + (backup is null ? T("PersistentSlots.NoNewBackup") : T("PersistentSlots.BackupAt", backup)) + "\n" + T("PersistentSlots.RestartToVerify");
                 ShowAppNotification(T("PersistentSlots.OfflineRestored", slot.Name, plan.Values.Count));
                 if (hotReload)
-                    resultText += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni);
+                    resultText += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni, expected: plan.Edit.UpdatedBytes);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                 or DecoderFallbackException or ArgumentException or NotSupportedException)

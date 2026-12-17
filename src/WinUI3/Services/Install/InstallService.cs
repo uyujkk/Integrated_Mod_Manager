@@ -218,6 +218,10 @@ internal sealed partial class InstallService(AppServices services)
         List<string> targets = affectedTargets.ToList();
         string transactionPath = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.Create(
             services.Deployment.InstallBackupPath, description, repository.Id, repository.TargetPath, repository.SourcePath, targets, _log)));
+        // Undoing the backup puts these records back with the folders (review finding 06). Without the file the undo
+        // drops them instead, so writing it may fail without stopping the install.
+        try { TransactionCopyRecords.Save(transactionPath, CopyRecordsSnapshot(), targets); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log("Save copy records with the backup", ex); }
         PruneInstallTransactionsByStorageLimit(transactionPath);
         return transactionPath;
     }
@@ -266,6 +270,14 @@ internal sealed partial class InstallService(AppServices services)
         IReadOnlyList<string> kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
             ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
                 keepReplacedFolders: replaced.Count > 0)));
+        // The folders are as they were before the install, and so are their copy records (review finding 06).
+        bool recordsChanged;
+        lock (_copyDeployments)
+        {
+            recordsChanged = TransactionCopyRecords.ApplyAfterUndo(_copyDeployments, transactionPath,
+                transaction.Entries.Select(entry => entry.TargetPath));
+        }
+        if (recordsChanged) _saveShellConfig();
 
         if (clearLastTransaction && string.Equals(LastTransactionPath, transactionPath, StringComparison.OrdinalIgnoreCase))
         {

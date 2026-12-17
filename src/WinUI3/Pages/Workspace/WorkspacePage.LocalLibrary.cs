@@ -872,10 +872,20 @@ public sealed partial class WorkspacePage
         }
         // Issue #154: a link with this Mod's name that points somewhere else is not ours; removing it only removes the
         // link, but say so first.
-        else if (targetExists && !DirectoryLinkDeployment.PointsTo(targetPath, item.Path)
-            && !await ShowDangerConfirmAsync(T("LocalLibrary.RemoveForeignLink", targetPath, DirectoryLinkDeployment.TryGetTarget(targetPath) ?? "?"), T("LocalLibrary.ForeignLink"), T("Dialogs.Remove")))
+        else if (targetExists && !DirectoryLinkDeployment.PointsTo(targetPath, item.Path))
         {
-            return;
+            string? pointsTo = DirectoryLinkDeployment.TryGetStoredTarget(targetPath);
+            // A backup refuses a link out of the repository, so such a link is removed on its own, without one, and
+            // the message says it cannot be undone (review finding 20). The folder it points to is never touched.
+            bool outside = pointsTo is null || !DirectoryLinkDeployment.IsInsideRepository(pointsTo, repository.SourcePath);
+            string question = T("LocalLibrary.RemoveForeignLink", targetPath, pointsTo ?? "?")
+                + (outside ? "\n" + T("LocalLibrary.ForeignLinkRemovedWithoutBackup") : string.Empty);
+            if (!await ShowDangerConfirmAsync(question, T("LocalLibrary.ForeignLink"), T("Dialogs.Remove"))) return;
+            if (outside)
+            {
+                await RemoveForeignLinkAsync(item, targetPath, pointsTo);
+                return;
+            }
         }
         IReadOnlyList<string> siblingLinksToReplace = Array.Empty<string>();
         try
@@ -981,6 +991,36 @@ public sealed partial class WorkspacePage
             await ShowMessageAsync(
                 T("LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
                 T("LocalLibrary.Error"));
+        }
+        finally
+        {
+            SetBusyState(false);
+            await RefreshListsAsync();
+            SelectSecondLevelByPath(item.Path);
+        }
+    }
+
+    // Only the link goes: it is checked again to be a link right before, so a folder that took its place is never
+    // deleted, and what it pointed to is logged.
+    private async Task RemoveForeignLinkAsync(SecondLevelFolderItem item, string linkPath, string? pointsTo)
+    {
+        SetBusyState(true);
+        try
+        {
+            await Task.Run(() =>
+            {
+                if (!DirectoryLinkDeployment.IsDirectoryLink(linkPath))
+                    throw new IOException(T("LocalLibrary.ForeignLinkChanged", linkPath));
+                DirectoryLinkDeployment.RemoveLink(linkPath);
+            });
+            _host.LogApplicationIssue("Remove a link out of the repository",
+                new InvalidOperationException($"Removed {linkPath}, which pointed to {pointsTo ?? "?"}."));
+            _services.Workspace.Status = item.Name + T("LocalLibrary.WasRemovedFromTheTargetFolder");
+            ShowAppNotification(T("LocalLibrary.RemovedFromTarget", item.Name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await ShowMessageAsync(T("LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message, T("LocalLibrary.Error"));
         }
         finally
         {

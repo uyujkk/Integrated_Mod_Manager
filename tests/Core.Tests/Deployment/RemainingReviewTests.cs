@@ -1,0 +1,215 @@
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Updates;
+
+namespace IntegratedModManager.Core.Tests;
+
+// The last findings of the 4.9.0 core review (c11cd84): 06, 09, 10, 11, 15, 16, 17, 20 and 22. Finding 19 is in
+// CharacterNameReaderTests and 17's core part in LoaderHotReloadTests.
+public sealed class RemainingReviewTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "imm-remaining-review-" + Guid.NewGuid().ToString("N"));
+    private readonly List<CopyDeploymentRecord> _records = [];
+
+    public RemainingReviewTests()
+    {
+        Directory.CreateDirectory(Repository);
+        Directory.CreateDirectory(Loader);
+    }
+
+    private string Repository => Path.Combine(_root, "Repository");
+    private string Loader => Path.Combine(_root, "Loader");
+    private CopyDeploymentLedger Ledger => new("repo", Repository, _records);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    private string Mod(string relative, string text = "[TextureOverride]\nhash = 1")
+    {
+        string path = Path.Combine(Repository, relative);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "mod.ini"), text);
+        return path;
+    }
+
+    private static string CopyOf(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        return target;
+    }
+
+    // 09: two repository Mods match an unrecorded copy byte for byte; neither claims it, whichever is asked first.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ledger_ACopyTwoModsMatchIsNeithersInEitherOrder(bool bFirst)
+    {
+        string a = Mod(@"CharacterA\Skin"), b = Mod(@"CharacterB\Skin");
+        string copy = CopyOf(b, Path.Combine(Loader, "Skin"));
+
+        string[] order = bFirst ? [b, a] : [a, b];
+        Assert.All(order, source => Assert.False(Ledger.Owns(source, copy)));
+        Assert.Empty(_records);
+        Assert.Empty(ModCombinationDeploymentPolicy.Capture(Repository, Loader, Ledger.Owns));
+    }
+
+    [Fact]
+    public void Ledger_ACopyOnlyOneModMatchesIsStillClaimed()
+    {
+        string a = Mod(@"CharacterA\Skin"), b = Mod(@"CharacterB\Skin", "[TextureOverride]\nhash = 2");
+        string copy = CopyOf(b, Path.Combine(Loader, "Skin"));
+
+        Assert.False(Ledger.Owns(a, copy));
+        Assert.True(Ledger.Owns(b, copy));
+        Assert.Equal(CopyDeploymentOrigin.ClaimedByContent, Assert.Single(_records).Origin);
+    }
+
+    // 10: in copy mode, another Mod's recorded copy with the same name is replaced, not taken for the wanted Mod.
+    [Fact]
+    public void Plan_CopyModeSwitchesASameNamedModInsteadOfOnlyRemovingIt()
+    {
+        string a = Mod(@"CharacterA\Skin"), b = Mod(@"CharacterB\Skin", "[TextureOverride]\nhash = 2");
+        string copy = CopyOf(a, Path.Combine(Loader, "Skin"));
+        Ledger.Record(a, copy);
+
+        ModCombinationDeploymentPlan plan = ModCombinationDeploymentPolicy.Plan(Repository, Loader, [@"CharacterB\Skin"], useLinks: false, Ledger.Owns);
+
+        Assert.Equal([b], plan.InstallSources);
+        Assert.Equal([copy], plan.RemoveTargets);
+        Assert.Empty(plan.Unowned);
+
+        // The wanted Mod's own copy is left as it is.
+        ModCombinationDeploymentPlan same = ModCombinationDeploymentPolicy.Plan(Repository, Loader, [@"CharacterA\Skin"], useLinks: false, Ledger.Owns);
+        Assert.Empty(same.InstallSources);
+        Assert.Empty(same.RemoveTargets);
+    }
+
+    // 06: undoing an install puts the folder's records back; a folder placed there later is not the manager's.
+    [Fact]
+    public void Undo_PutsTheRecordsBackWithTheFolders()
+    {
+        string a = Mod(@"CharacterA\Skin");
+        string target = Path.Combine(Loader, "Skin");
+        string other = Path.Combine(Loader, "Other");
+        Ledger.Record(Mod(@"CharacterA\Other"), CopyOf(Mod(@"CharacterA\Other"), other));
+        string transaction = Path.Combine(_root, "backup");
+        Directory.CreateDirectory(transaction);
+
+        // Before the install the folder had no record; the install copies it and records it.
+        TransactionCopyRecords.Save(transaction, _records, [target]);
+        Ledger.Record(a, CopyOf(a, target));
+
+        // Undo removes the copy; the user then puts a folder of their own there.
+        Directory.Delete(target, recursive: true);
+        lock (_records) Assert.True(TransactionCopyRecords.ApplyAfterUndo(_records, transaction, [target]));
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, "mod.ini"), "[TextureOverride]\nhash = 7");
+
+        Assert.False(Ledger.Owns(a, target));
+        Assert.True(Ledger.Owns(Path.Combine(Repository, "CharacterA", "Other"), other));
+        Assert.Single(_records);
+    }
+
+    [Fact]
+    public void Undo_RestoresARecordTheInstallReplaced()
+    {
+        string a = Mod(@"CharacterA\Skin");
+        string target = CopyOf(a, Path.Combine(Loader, "Skin"));
+        Ledger.Adopt(a, target);
+        CopyDeploymentRecord adopted = Assert.Single(_records);
+        string transaction = Path.Combine(_root, "backup");
+        Directory.CreateDirectory(transaction);
+        TransactionCopyRecords.Save(transaction, _records, [target]);
+        Ledger.Record(a, target);
+
+        lock (_records) TransactionCopyRecords.ApplyAfterUndo(_records, transaction, [target]);
+
+        Assert.Equal((CopyDeploymentOrigin.Adopted, adopted.RecordedAtUtc), (Assert.Single(_records).Origin, _records[0].RecordedAtUtc));
+    }
+
+    [Fact]
+    public void Undo_OfAnEarlierBackupDropsTheRecords()
+    {
+        string a = Mod(@"CharacterA\Skin", "[TextureOverride]\nhash = 1");
+        string target = CopyOf(a, Path.Combine(Loader, "Skin"));
+        Ledger.Record(a, target);
+        string transaction = Path.Combine(_root, "old-backup");
+        Directory.CreateDirectory(transaction);
+        File.WriteAllText(Path.Combine(target, "mod.ini"), "[TextureOverride]\nhash = 3");
+
+        lock (_records) Assert.True(TransactionCopyRecords.ApplyAfterUndo(_records, transaction, [target]));
+
+        Assert.Empty(_records);
+        Assert.False(Ledger.Owns(a, target));
+    }
+
+    // 15: the repository an update goes to is the one that holds the Mod.
+    [Fact]
+    public void Update_GoesToTheOneRepositoryThatHoldsTheMod()
+    {
+        string first = Path.Combine(_root, "A"), second = Path.Combine(_root, "B");
+        string mod = Path.Combine(second, "Character", "Skin");
+        Assert.Equal(1, ModUpdateReplacement.OwningRepository([first, second], mod));
+        Assert.Equal(-1, ModUpdateReplacement.OwningRepository([first], mod));
+        // Nested repositories both hold it: not guessed.
+        Assert.Equal(-1, ModUpdateReplacement.OwningRepository([_root, second], mod));
+        Assert.Equal(-1, ModUpdateReplacement.OwningRepository([null, "", second + "x"], mod));
+        Assert.Equal(1, ModUpdateReplacement.OwningRepository([null, second], mod));
+    }
+
+    // The window-side parts, checked in the source.
+    [Fact]
+    public void Wiring_TheWindowUsesTheFixes()
+    {
+        string winui = Path.Combine(RepositoryRoot(), "src", "WinUI3");
+        string Read(params string[] parts) => File.ReadAllText(Path.Combine([winui, .. parts]));
+        MethodDeclarationSyntax Method(string source, string name) => CSharpSyntaxTree.ParseText(source).GetRoot()
+            .DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.Text == name);
+
+        string updates = Read("Services", "ModTrackingService.Updates.cs");
+        // 15: no longer the selected repository.
+        string replace = Method(updates, "DownloadAndReplaceTrackedModAsync").ToString();
+        Assert.DoesNotContain("Repositories.Selected;", replace, StringComparison.Ordinal);
+        Assert.Contains("RepositoryHolding(result.Path)", replace, StringComparison.Ordinal);
+        Assert.Contains("RepositoryHolding(row.Path)", Read("Pages", "UpdatesPage.xaml.cs"), StringComparison.Ordinal);
+        // 22: preparing right after the queue.
+        Assert.True(replace.IndexOf("Scheduler.AcquireAsync", StringComparison.Ordinal)
+            < replace.IndexOf("DownloadTaskState.Preparing", StringComparison.Ordinal));
+        // 16: results only for records still tracked as they were; rows from the live table.
+        string check = Method(updates, "CheckTrackedModUpdatesAsync").ToString();
+        Assert.Contains("ReferenceEquals(current, origin)", check, StringComparison.Ordinal);
+        string rows = Method(Read("MainWindow.UpdatesHost.cs"), "BuildTrackedModRows").ToString();
+        Assert.Contains("Tracking.Origins.Values.Select", rows, StringComparison.Ordinal);
+        Assert.DoesNotContain("Tracking.Results.Select", rows, StringComparison.Ordinal);
+
+        // 06: records saved with the backup and put back by the undo.
+        string install = Read("Services", "Install", "InstallService.cs");
+        Assert.Contains("TransactionCopyRecords.Save(", Method(install, "CreateInstallTransactionAsync").ToString(), StringComparison.Ordinal);
+        Assert.Contains("TransactionCopyRecords.ApplyAfterUndo(", Method(install, "RollbackInstallTransactionAsync").ToString(), StringComparison.Ordinal);
+
+        // 11: an added Mod gets a state in a preset with loader values.
+        Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPreset").ToString(), StringComparison.Ordinal);
+
+        // 17: the overlay switch passes what it wrote, and marks the slot active only when the loader read it.
+        string swap = Method(Read("Services", "Slots", "SlotService.cs"), "SwitchSlotFromOverlayAsync").ToString();
+        Assert.Contains("plan.Edit.UpdatedBytes", swap, StringComparison.Ordinal);
+        Assert.Contains("if (applied) slot.ActivatedAtUtc", swap, StringComparison.Ordinal);
+
+        // 20: a link out of the repository is removed on its own, never through a backup that refuses it.
+        string library = Read("Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
+        string remove = Method(library, "RemoveForeignLinkAsync").ToString();
+        Assert.DoesNotContain("CreateInstallTransactionAsync", remove, StringComparison.Ordinal);
+        Assert.Contains("RemoveLink(linkPath)", remove, StringComparison.Ordinal);
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "scripts", "test-all.ps1"))) return directory.FullName;
+        throw new DirectoryNotFoundException("Repository root not found.");
+    }
+}

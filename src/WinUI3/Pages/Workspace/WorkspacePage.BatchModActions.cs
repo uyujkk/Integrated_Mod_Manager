@@ -40,7 +40,7 @@ public sealed partial class WorkspacePage
         }
     }
 
-    // The preset restores this set of Mods next time; loader values for them are not captured here.
+    // The preset restores this set of Mods next time; loader values for the added Mods are not captured here.
     private void AddModsToPreset(WorkspaceRepository repository, IReadOnlyList<SecondLevelFolderItem> mods, string profileId)
     {
         if (_services.Combinations.Profiles.FirstOrDefault(item => item.Id == profileId) is not { } profile) return;
@@ -48,7 +48,13 @@ public sealed partial class WorkspacePage
         foreach (SecondLevelFolderItem mod in mods)
         {
             string relative = Path.GetRelativePath(repository.SourcePath, mod.Path);
-            if (!profile.ModRelativePaths.Contains(relative, StringComparer.OrdinalIgnoreCase)) profile.ModRelativePaths.Add(relative);
+            if (profile.ModRelativePaths.Contains(relative, StringComparer.OrdinalIgnoreCase)) continue;
+            profile.ModRelativePaths.Add(relative);
+            // A preset with loader values keeps one state per Mod, or it no longer restores (review finding 11): an
+            // added Mod gets an empty one, and the values already saved stay.
+            if (profile.IncludesPersistentState
+                && !profile.PersistentStates.Any(state => string.Equals(state.ModRelativePath, relative, StringComparison.OrdinalIgnoreCase)))
+                profile.PersistentStates.Add(new ModConfigurationPersistentState { ModRelativePath = relative });
         }
         int added = profile.ModRelativePaths.Count - before;
         if (added > 0)

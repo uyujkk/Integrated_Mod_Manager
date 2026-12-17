@@ -103,12 +103,15 @@ public sealed class CopyDeploymentLedger
             }
 
             bool same = _sameContent(sourcePath, deployedPath);
+            // An unrecorded copy that two repository Mods match byte for byte is neither's: the first one asked would
+            // otherwise claim it, so the order of the folders would decide (review finding 09). The user takes it over.
+            bool ambiguous = same && seen.Record is null && OtherIdenticalSource(sourcePath, deployedPath);
             lock (_records)
             {
                 if (RecordState.Of(Find(deployedPath)) != seen) continue;
                 if (seen.Record is null)
                 {
-                    if (!same) return false;
+                    if (!same || ambiguous) return false;
                     AddLocked(relative, deployedPath, CopyDeploymentOrigin.ClaimedByContent);
                     return true;
                 }
@@ -118,6 +121,28 @@ public sealed class CopyDeploymentLedger
                 Changed = true;
                 return same;
             }
+        }
+    }
+
+    // Another enabled repository Mod with the deployed folder's name whose content equals it too.
+    private bool OtherIdenticalSource(string sourcePath, string deployedPath)
+    {
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(deployedPath));
+        string self = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath));
+        try
+        {
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
+            return Directory.EnumerateDirectories(_sourceRoot, "*", options)
+                .Where(character => !Path.GetFileName(character).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
+                .Select(character => Path.Combine(character, name))
+                .Where(candidate => Directory.Exists(candidate)
+                    && !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate)), self, StringComparison.OrdinalIgnoreCase))
+                .Any(candidate => _sameContent(candidate, deployedPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Cannot tell: not claimed.
+            return true;
         }
     }
 

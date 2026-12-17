@@ -50,7 +50,7 @@ public sealed partial class MainWindow
             ? _services.Tracking.LastCheckUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
             : T("Updates.NotCheckedYet");
         int trackedCount = _services.Tracking.Origins.Count;
-        int updateCount = _services.Tracking.Results.Count(item => item.HasUpdate);
+        int updateCount = _services.Tracking.Results.Count(item => item.HasUpdate && IsTracked(item));
         UpdatesView.TrackedSummary = T("Updates.TrackedModsLastCheckedUpdatesAvailable", trackedCount, lastCheckedText, updateCount);
 
         PopulateModUpdateIntervalOptions();
@@ -58,15 +58,19 @@ public sealed partial class MainWindow
         UpdatesView.NotifyRefreshed();
     }
 
-    // The check results, or the bare origins before any check.
+    // One row per tracked Mod as tracked now (review finding 16): its check result when the last check covered this
+    // record (same folder and item), otherwise the bare record as not checked. A result whose Mod is no longer tracked
+    // is not shown, and a Mod tracked after the check shows as not checked.
     private List<TrackedModRow> BuildTrackedModRows()
     {
-        if (_services.Tracking.Results.Count > 0)
-        {
-            return [.. _services.Tracking.Results.Select(result => Row(result,
-                UpdatesListPolicy.Status(true, result.CheckFailed, result.HasUpdate)))];
-        }
-        return [.. _services.Tracking.Origins.Values.Select(origin => Row(new TrackedModUpdateResult
+        var results = new Dictionary<string, TrackedModUpdateResult>(StringComparer.OrdinalIgnoreCase);
+        foreach (TrackedModUpdateResult result in _services.Tracking.Results) results.TryAdd(result.Path, result);
+        return [.. _services.Tracking.Origins.Values.Select(origin =>
+            results.TryGetValue(origin.Path, out TrackedModUpdateResult? result) && result.ItemId == origin.ItemId
+                ? Row(result, UpdatesListPolicy.Status(true, result.CheckFailed, result.HasUpdate))
+                : NotChecked(origin))];
+
+        TrackedModRow NotChecked(IntegratedModManager.Core.Configuration.TrackedModOrigin origin) => Row(new TrackedModUpdateResult
         {
             Path = origin.Path,
             Title = origin.Title,
@@ -75,13 +79,16 @@ public sealed partial class MainWindow
             ItemId = origin.ItemId,
             LastKnownUpdatedAt = origin.LastKnownUpdatedAt,
             LatestUpdatedAt = origin.LastKnownUpdatedAt
-        }, TrackedModStatus.NotChecked))];
+        }, TrackedModStatus.NotChecked);
 
         TrackedModRow Row(TrackedModUpdateResult result, TrackedModStatus status) => new(
             result.Title, result.Path, result.ProfileUrl, result.PreviewUrl, result.BackupPath,
             result.LastKnownUpdatedAt, result.LatestUpdatedAt, result.HasUpdate, status,
             result.Status is null ? null : T(result.Status), result);
     }
+
+    private bool IsTracked(TrackedModUpdateResult result)
+        => _services.Tracking.Origins.TryGetValue(result.Path, out IntegratedModManager.Core.Configuration.TrackedModOrigin? origin) && origin.ItemId == result.ItemId;
 
     private bool _isApplyingConflictDetection;
 

@@ -381,11 +381,14 @@ public sealed partial class UpdatesPage : UserControl
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         if (row.HasUpdate)
         {
+            // Replaced in the repository that holds it; a Mod no single repository holds cannot be (review finding 15).
+            bool placed = _services.Tracking.RepositoryHolding(row.Path) is not null;
             var replaceButton = new Button
             {
                 Content = T("Common.DownloadAndReplace"), Style = AppStyle("PrimaryButtonStyle"), MinHeight = 32,
-                IsEnabled = !ViewModel.IsReplacing(row.Path) && Directory.Exists(row.Path)
+                IsEnabled = placed && !ViewModel.IsReplacing(row.Path) && Directory.Exists(row.Path)
             };
+            if (!placed) ToolTipService.SetToolTip(replaceButton, T("ModUpdates.RepositoryNotFound", row.Path));
             replaceButton.Click += (_, _) => ViewModel.Request(UpdatesAction.DownloadAndReplace, row.Source);
             actions.Children.Add(replaceButton);
         }

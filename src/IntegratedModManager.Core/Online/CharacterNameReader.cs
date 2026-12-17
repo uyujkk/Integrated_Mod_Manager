@@ -44,11 +44,13 @@ public static class CharacterNameReader
             if (best is { } chosen) found.Add(chosen);
         }
         if (found.Count == 0) return null;
-        // Exact readings first, then the longest name: "Kaya" read in full is not also "Kay".
+        // Exact readings first, then the longest name: "Kaya" read in full is not also "Kay". Two characters found by
+        // the same name (a shared alias) are ambiguous too, whichever is listed first (review finding 19).
         var ordered = found.OrderByDescending(item => item.Match.Exact).ThenByDescending(item => item.Normalized.Length).ToArray();
         var winner = ordered[0];
         bool ambiguous = ordered.Skip(1).Any(other => other.Match.Exact == winner.Match.Exact
-            && !winner.Normalized.Contains(other.Normalized, StringComparison.Ordinal));
+            && (other.Normalized.Length == winner.Normalized.Length
+                || !winner.Normalized.Contains(other.Normalized, StringComparison.Ordinal)));
         return ambiguous ? null : winner.Match;
     }
 
@@ -64,7 +66,56 @@ public static class CharacterNameReader
             return true;
         if (latin ? key.Length < 5 : key.Length < 3) return null;
         int allowed = Math.Max(1, key.Length / 4);
+        // A Latin name is compared with whole words of the text, letter for letter, so "Alice" is not read in "malice"
+        // (review finding 19); a misread may split or join a word, so runs of one word more or fewer are tried too.
+        if (latin) return LatinWordDistance(Fold(text), name, key) <= allowed ? false : null;
         return NearestDistance(normalizedText, key) <= allowed ? false : null;
+    }
+
+    private static int LatinWordDistance(string text, string name, string key)
+    {
+        string[] words = Words(text);
+        int nameWords = Math.Max(1, Words(name).Length);
+        int best = int.MaxValue;
+        for (int count = Math.Max(1, nameWords - 1); count <= nameWords + 1; count++)
+        {
+            for (int start = 0; start + count <= words.Length; start++)
+            {
+                // Misread letters only: a letter more or fewer makes another word ("malice" is not "Alice").
+                string run = CharacterFolderAvatars.Normalize(string.Concat(words.Skip(start).Take(count)));
+                if (run.Length == key.Length) best = Math.Min(best, Distance(run, key));
+            }
+        }
+        return best;
+    }
+
+    private static string[] Words(string value)
+    {
+        var words = new List<string>();
+        var word = new StringBuilder();
+        foreach (char character in value)
+        {
+            if (char.IsLetterOrDigit(character)) { word.Append(character); continue; }
+            if (word.Length > 0) { words.Add(word.ToString()); word.Clear(); }
+        }
+        if (word.Length > 0) words.Add(word.ToString());
+        return [.. words];
+    }
+
+    // The fewest edits that turn the whole of one into the other.
+    private static int Distance(string first, string second)
+    {
+        var previous = new int[second.Length + 1];
+        var current = new int[second.Length + 1];
+        for (int j = 0; j <= second.Length; j++) previous[j] = j;
+        for (int i = 1; i <= first.Length; i++)
+        {
+            current[0] = i;
+            for (int j = 1; j <= second.Length; j++)
+                current[j] = Math.Min(previous[j - 1] + (first[i - 1] == second[j - 1] ? 0 : 1), Math.Min(previous[j] + 1, current[j - 1] + 1));
+            (previous, current) = (current, previous);
+        }
+        return previous[second.Length];
     }
 
     private static string Fold(string value) => value.Normalize(NormalizationForm.FormKC);
