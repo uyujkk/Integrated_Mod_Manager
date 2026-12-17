@@ -263,7 +263,9 @@ public sealed class CopyReviewJournalTests : IDisposable
         InvocationExpressionSyntax[] applies = Invocations(Method(configuration, "LoadShell"), "ApplyPendingReviewMarks").ToArray();
         Assert.Equal(2, applies.Length);
         IfStatementSyntax missing = Assert.Single(Method(configuration, "LoadShell").DescendantNodes().OfType<IfStatementSyntax>(),
-            check => check.Condition.ToString() == "!File.Exists(_services.ShellConfig.ShellConfigPath)");
+            // External review P2-31: a missing file with backups is read from its backup instead.
+            check => check.Condition.ToString()
+                == "!File.Exists(_services.ShellConfig.ShellConfigPath) && !_services.ShellConfig.HasBackup(_services.ShellConfig.ShellConfigPath)");
         InvocationExpressionSyntax early = Assert.Single(applies, call => missing.Statement.Span.Contains(call.Span));
         Assert.Equal("settingsLoadedFromFile: false", Assert.Single(early.ArgumentList.Arguments).ToString());
         Assert.True(early.SpanStart < Assert.Single(Invocations(missing, "SaveShell")).SpanStart);
