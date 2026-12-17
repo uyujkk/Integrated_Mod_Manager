@@ -224,6 +224,68 @@ public sealed class RemainingReviewTests : IDisposable
             is > 0 and var recheck && recheck < remove.IndexOf("RemoveLink(linkPath)", StringComparison.Ordinal));
     }
 
+    // PR #200 third review, first batch: the window parts of the file protections. Their Core parts are tested by
+    // behaviour in ModInstallTransactionsTests and UserIniSnapshotsTests, Enter in the UI tests (ShellFeatureTests).
+    [Fact]
+    public void Wiring_FileProtections()
+    {
+        string winui = Path.Combine(RepositoryRoot(), "src", "WinUI3");
+        string Read(params string[] parts) => File.ReadAllText(Path.Combine([winui, .. parts]));
+        MethodDeclarationSyntax Method(string source, string name) => CSharpSyntaxTree.ParseText(source).GetRoot()
+            .DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.Text == name);
+
+        // 1: what the change left is noted at commit; an undo the user asks for keeps what changed since, while the
+        // rollback right after a failed change does not ask.
+        string install = Read("Services", "Install", "InstallService.cs");
+        Assert.Contains("ModInstallTransactions.RecordCommitted(", Method(install, "CommitInstallTransaction").ToString(), StringComparison.Ordinal);
+        string undo = Method(install, "RollbackInstallTransactionAsync").ToString();
+        Assert.Contains("afterFailure || replaced.Count > 0", undo, StringComparison.Ordinal);
+        Assert.Contains("FoldersChangedSinceCommit(", undo, StringComparison.Ordinal);
+        Assert.Contains("keepFolders: changed", undo, StringComparison.Ordinal);
+        string library = Read("Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
+        string combinations = Read("Pages", "Workspace", "WorkspacePage.Combinations.cs");
+        Assert.Contains("clearLastTransaction: true, afterFailure: true", library, StringComparison.Ordinal);
+        Assert.Contains("clearLastTransaction: true, afterFailure: true", combinations, StringComparison.Ordinal);
+        Assert.DoesNotContain("afterFailure", Read("MainWindow.UpdatesHost.cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("afterFailure", Read("Services", "Install", "InstallService.Backups.cs"), StringComparison.Ordinal);
+
+        // 2: what the user agreed to is checked again after the backup, and a copy never goes into an existing folder.
+        string toggle = Method(library, "ToggleDirectoryCopyAsync").ToString();
+        int seen = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath));", StringComparison.Ordinal);
+        int asked = toggle.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
+        int backup = toggle.IndexOf("CreateInstallTransactionAsync(", StringComparison.Ordinal);
+        int recheck = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath) == seenTarget", StringComparison.Ordinal);
+        int change = toggle.IndexOf("DeleteDirectoryTreeSafely(targetPath)", StringComparison.Ordinal);
+        Assert.True(seen > 0 && seen < asked && asked < backup && backup < recheck && recheck < change);
+        Assert.Contains("IsStillSelected(repositoryId, repositorySource, targetDir)", toggle, StringComparison.Ordinal);
+        Assert.Contains("IsInRepository(item.Path, repository)", toggle, StringComparison.Ordinal);
+        string copy = Method(library, "CopyDirectoryWithProgressAsync").ToString();
+        Assert.Contains("Directory.Move(targetPath, fullTarget)", copy, StringComparison.Ordinal);
+        Assert.Contains("overwrite: false", copy, StringComparison.Ordinal);
+        Assert.DoesNotContain("File.Copy(file, destinationFile, true)", copy, StringComparison.Ordinal);
+
+        // 3: the snapshot's own bytes go to the hot reload, and a newer write after the restore is reported, not undone.
+        string snapshot = Method(Read("Pages", "Workspace", "WorkspacePage.StateSlots.cs"), "RestoreUserIniSnapshotAsync").ToString();
+        Assert.Contains("HotReloadLoaderAsync(userIni, expected: restored.Written)", snapshot, StringComparison.Ordinal);
+        Assert.Contains("catch (UserIniChangedAfterRestoreException", snapshot, StringComparison.Ordinal);
+
+        // 4: Enter only on the repository page with the Mod list focused and nothing running; a switch drops the
+        // lists and the running scan; delete checks the Mod's repository before and after the confirmation.
+        string keys = Method(Read("MainWindow.Shell.cs"), "OnRootKeyDown").ToString();
+        Assert.Contains("_shell.CurrentSection == PrimarySection.Repository && _workspaceView is { IsWorkspaceBusy: false } view", keys, StringComparison.Ordinal);
+        Assert.Contains("view.ModListHasFocus()", keys, StringComparison.Ordinal);
+        string switching = Method(Read("MainWindow.Repositories.cs"), "SwitchRepository").ToString();
+        Assert.Contains("_workspaceView?.ForgetRepositoryLists()", switching, StringComparison.Ordinal);
+        Assert.Contains("_pendingRepositoryRefresh = true", switching, StringComparison.Ordinal);
+        Assert.Contains("CancelScanForRepositorySwitch()", Method(Read("Pages", "Workspace", "WorkspacePage.RepositoryGuard.cs"), "ForgetRepositoryLists").ToString(), StringComparison.Ordinal);
+        string delete = Method(library, "OnDeleteSecondLevelClicked").ToString();
+        int owner = delete.IndexOf("IsInRepository(item.Path, owner)", StringComparison.Ordinal);
+        int confirm = delete.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
+        int still = delete.IndexOf("IsStillSelected(ownerId, ownerSource, ownerTarget)", StringComparison.Ordinal);
+        int removed = delete.IndexOf("RemoveModAndItsLinks(item", StringComparison.Ordinal);
+        Assert.True(owner > 0 && owner < confirm && confirm < still && still < removed);
+    }
+
     private static string RepositoryRoot()
     {
         for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)

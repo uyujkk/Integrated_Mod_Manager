@@ -346,7 +346,7 @@ public sealed partial class WorkspacePage
                 bool rolledBack = transaction is null;
                 if (transaction is not null)
                 {
-                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true); }
+                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true, afterFailure: true); }
                     catch (Exception rollback) { errors.Add(T("CombinationPresets.DeploymentRollbackFailedInspectBackup") + rollback.Message); }
                 }
                 // The records from before describe the folders only when every one was put back. Otherwise a folder

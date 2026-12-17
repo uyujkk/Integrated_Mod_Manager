@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using IntegratedModManager.Core.Infrastructure;
@@ -208,8 +209,9 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot,
         Action<string, Exception>? log = null,
-        bool keepReplacedFolders = false)
-        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders);
+        bool keepReplacedFolders = false,
+        IReadOnlyCollection<string>? keepFolders = null)
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders, keepFolders);
 
     // deleteRestored removes a restored folder when the restore is undone, and move renames a folder; tests make them fail.
     internal static IReadOnlyList<string> Rollback(
@@ -220,10 +222,11 @@ public static class ModInstallTransactions
         Action<string, Exception>? log,
         Action<string> deleteRestored,
         Action<string, string> move,
-        bool keepReplacedFolders = false)
+        bool keepReplacedFolders = false,
+        IReadOnlyCollection<string>? keepFolders = null)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot);
+        List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot, keepFolders);
         bool earlierBackup = string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot);
         string[] replaced = earlierBackup
             ? restoreItems.Where(item => Directory.Exists(item.TargetPath)).Select(item => item.TargetPath).ToArray()
@@ -307,8 +310,9 @@ public static class ModInstallTransactions
                 }
 
                 // An earlier backup moved the folder straight to its kept name during the swap, so keeping it cannot
-                // fail after the restore has been reported done (PR #193 re-check).
-                if (earlierBackup)
+                // fail after the restore has been reported done (PR #193 re-check). So does a folder that changed since
+                // the install (PR #200 re-check).
+                if (earlierBackup || item.Keep)
                 {
                     kept.Add(item.DisplacedPath);
                     continue;
@@ -410,9 +414,11 @@ public static class ModInstallTransactions
         string transactionPath,
         ModInstallTransaction transaction,
         string targetRoot,
-        string sourceRoot)
+        string sourceRoot,
+        IReadOnlyCollection<string>? keepFolders = null)
     {
         // Checks and plans only; nothing is written, so a refused rollback changes nothing (PR #193 re-check).
+        var keep = new HashSet<string>((keepFolders ?? []).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var restoreItems = new List<RestoreItem>();
         var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string restoreToken = Guid.NewGuid().ToString("N");
@@ -478,7 +484,8 @@ public static class ModInstallTransactions
             string stagingPath = Path.Combine(parentPath, $".{targetName}.restore-{restoreToken}");
             // A backup from an earlier version keeps what it replaces (see Rollback), so that goes to its kept name
             // right away and is put back from there if the restore fails.
-            string displacedPath = earlierBackup
+            bool kept = keep.Contains(targetPath);
+            string displacedPath = earlierBackup || kept
                 ? KeptFolderPath(targetPath)
                 : Path.Combine(parentPath, $".{targetName}.previous-{restoreToken}");
             if (Directory.Exists(stagingPath) || Directory.Exists(displacedPath) || File.Exists(stagingPath) || File.Exists(displacedPath))
@@ -488,7 +495,7 @@ public static class ModInstallTransactions
                     InstallTransactionErrorKind.StagingUnavailable);
             }
 
-            restoreItems.Add(new RestoreItem(targetPath, backupPath, stagingPath, displacedPath, entry.ExistedBefore, linkTarget));
+            restoreItems.Add(new RestoreItem(targetPath, backupPath, stagingPath, displacedPath, entry.ExistedBefore, linkTarget, kept));
         }
 
         // After the checks of single entries, so a bad entry is reported as such; still before anything is moved.
@@ -534,5 +541,96 @@ public static class ModInstallTransactions
         string StagingPath,
         string DisplacedPath,
         bool ExistedBefore,
-        string? LinkTarget);
+        string? LinkTarget,
+        bool Keep = false);
+
+    /// <summary>The file in a backup that holds what each target folder was when the change finished.</summary>
+    public const string CommittedFileName = "committed.json";
+
+    /// <summary>
+    /// Notes what every target folder is now that the change finished, so a later undo can tell whether something
+    /// else was put there since (PR #200 re-check). Without the file, an undo treats every folder there as changed.
+    /// </summary>
+    public static void RecordCommitted(string transactionPath, ModInstallTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        var states = transaction.Entries.ToDictionary(entry => Path.GetFullPath(entry.TargetPath), entry => StateOf(entry.TargetPath),
+            StringComparer.OrdinalIgnoreCase);
+        string path = Path.Combine(transactionPath, CommittedFileName);
+        string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(states), new UTF8Encoding(false));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    /// <summary>
+    /// The target folders there now that are not what the change left (<see cref="RecordCommitted"/>): put there or
+    /// changed since, or unknown because the backup has no such note or it cannot be read. An undo the user asks for
+    /// keeps them under a name the loader skips instead of removing them (PR #200 re-check).
+    /// </summary>
+    public static IReadOnlyList<string> FoldersChangedSinceCommit(string transactionPath, ModInstallTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        Dictionary<string, string>? recorded = null;
+        try
+        {
+            string path = Path.Combine(transactionPath, CommittedFileName);
+            if (File.Exists(path))
+            {
+                recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path, Encoding.UTF8));
+                if (recorded is not null) recorded = new Dictionary<string, string>(recorded, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            recorded = null;
+        }
+
+        var changed = new List<string>();
+        foreach (ModInstallBackupEntry entry in transaction.Entries)
+        {
+            string target = Path.GetFullPath(entry.TargetPath);
+            string now = StateOf(target);
+            if (now == AbsentState) continue;
+            if (recorded is null || !recorded.TryGetValue(target, out string? then) || then != now) changed.Add(target);
+        }
+        return changed;
+    }
+
+    private const string AbsentState = "absent";
+
+    /// <summary>
+    /// What a target folder is, to compare later: absent, a link and where it leads, or a folder by the names, sizes
+    /// and write times of what it holds. One that cannot be read never equals anything.
+    /// </summary>
+    public static string StateOf(string path)
+    {
+        try
+        {
+            string full = Path.GetFullPath(path);
+            if (File.Exists(full)) return "file";
+            if (!Directory.Exists(full)) return AbsentState;
+            if (DirectoryLinkDeployment.IsDirectoryLink(full))
+                return "link:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(DirectoryLinkDeployment.TryGetStoredTarget(full) ?? "?"));
+            (List<string> directories, List<string> files) = SafeDirectoryTree.Inspect(full);
+            IEnumerable<string> lines = directories.Select(directory => "d|" + Path.GetRelativePath(full, directory).ToUpperInvariant())
+                .Concat(files.Select(file =>
+                {
+                    var info = new FileInfo(file);
+                    return $"f|{Path.GetRelativePath(full, file).ToUpperInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+                }))
+                .Order(StringComparer.Ordinal);
+            return "folder:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            return "unreadable:" + Guid.NewGuid().ToString("N");
+        }
+    }
 }

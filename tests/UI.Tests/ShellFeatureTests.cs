@@ -71,6 +71,41 @@ public sealed class ShellFeatureTests
         app.AssertNoErrors();
     }
 
+    // PR #200 re-check: Enter on another page deployed or removed the Mod still selected in the hidden workspace; a
+    // linked Mod was removed without a question.
+    [Fact]
+    public void Enter_OnAnotherPageLeavesTheSelectedModAsItIs()
+    {
+        using AppSession app = AppSession.Configured().Start();
+        app.Resize(1600, 1000);
+        string deployed = Path.Combine(app.TestData, "Loader", "Mods", "TestModB");
+        bool before = Directory.Exists(deployed);
+        AutomationElement search = OpenPalette(app);
+        search.AsTextBox().Text = "TestModB";
+        Thread.Sleep(500);
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByName("TestModB")).Any(found =>
+        {
+            AutomationElement? current = found;
+            while (current is not null && current.ControlType != ControlType.ListItem) current = current.Parent;
+            return current is not null && current.Patterns.SelectionItem.Pattern.IsSelected.Value;
+        }), "TestModB selected in the workspace");
+
+        app.MainWindow.SetForeground();
+        Keyboard.TypeSimultaneously(VirtualKeyShort.ALT, VirtualKeyShort.KEY_1);
+        app.WaitForSaved(saved => (string?)saved["CurrentPrimarySection"] != "repository", "Another page should be open and saved");
+        Thread.Sleep(500);
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        Thread.Sleep(2000);
+
+        // Nothing started: no question about removing the folder or a link either.
+        foreach (string title in new[] { "LocalLibrary.ExternalFolder", "LocalLibrary.ForeignLink" })
+            Assert.Null(app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text(title))));
+        Assert.Equal(before, Directory.Exists(deployed));
+        Assert.True(app.IsRunning);
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Tray_MinimizingWithTheTraySettingHidesTheWindow()
     {

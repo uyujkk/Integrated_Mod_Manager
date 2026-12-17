@@ -4,6 +4,19 @@ namespace IntegratedModManager.Core.Presets;
 
 public sealed record UserIniSnapshot(string Path, string Name, DateTimeOffset SavedAt, long Bytes);
 
+/// <summary>A restored snapshot: where the file from before was kept, and the bytes written.</summary>
+public sealed record UserIniSnapshotRestore(string BackupPath, byte[] Written);
+
+/// <summary>
+/// d3dx_user.ini was written again right after a snapshot replaced it. It was left as it is; the file from before the
+/// restore is at <see cref="BackupPath"/>.
+/// </summary>
+public sealed class UserIniChangedAfterRestoreException(string backupPath)
+    : IOException("d3dx_user.ini changed right after the snapshot was restored; it was left as it is. The file from before is at " + backupPath + ".")
+{
+    public string BackupPath { get; } = backupPath;
+}
+
 // Whole-file copies of d3dx_user.ini kept as manual restore points. Unlike state slots (which
 // write only one Mod's keys), restoring a snapshot replaces every value in the file, so it is a
 // fallback rather than a way to switch presets. Files are named "<yyyyMMdd-HHmmss>-<name>.ini".
@@ -44,8 +57,13 @@ public static class UserIniSnapshots
 
     // Replaces d3dx_user.ini with the snapshot. The current file is kept beside it as
     // d3dx_user.ini.imm-snapshot-<time>.bak. The caller must close the loader first, since a
-    // running loader rewrites the file on exit.
-    public static string Restore(UserIniSnapshot snapshot, string userIniPath, DateTimeOffset now)
+    // running loader rewrites the file on exit. Returns the backup and the bytes written, which a
+    // hot reload compares the file with.
+    public static UserIniSnapshotRestore Restore(UserIniSnapshot snapshot, string userIniPath, DateTimeOffset now)
+        => Restore(snapshot, userIniPath, now, afterReplace: null);
+
+    // afterReplace stands for a loader writing the file right after it was replaced; tests use it.
+    internal static UserIniSnapshotRestore Restore(UserIniSnapshot snapshot, string userIniPath, DateTimeOffset now, Action? afterReplace)
     {
         ValidateUserIni(userIniPath);
         if (!File.Exists(snapshot.Path) || new FileInfo(snapshot.Path).Length > MaxBytes)
@@ -53,6 +71,8 @@ public static class UserIniSnapshots
             throw new InvalidDataException("The snapshot is missing or exceeds the 16 MB safety limit.");
         }
 
+        // Read once: what is written and what is compared afterwards are the same bytes.
+        byte[] written = File.ReadAllBytes(snapshot.Path);
         string stamp = now.ToUniversalTime().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         string backup = userIniPath + ".imm-snapshot-" + stamp + ".bak";
         for (int suffix = 2; File.Exists(backup); suffix++)
@@ -63,7 +83,7 @@ public static class UserIniSnapshots
         string temporary = userIniPath + ".imm-snapshot-" + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.Copy(snapshot.Path, temporary);
+            File.WriteAllBytes(temporary, written);
             File.Replace(temporary, userIniPath, backup);
         }
         finally
@@ -71,13 +91,15 @@ public static class UserIniSnapshots
             if (File.Exists(temporary)) File.Delete(temporary);
         }
 
-        if (!File.ReadAllBytes(userIniPath).SequenceEqual(File.ReadAllBytes(snapshot.Path)))
+        afterReplace?.Invoke();
+        // Something wrote the file right after (a loader still running): what it wrote is newer than both the snapshot
+        // and the backup, so it stays, and so does the backup (PR #200 re-check).
+        if (!File.ReadAllBytes(userIniPath).SequenceEqual(written))
         {
-            File.Copy(backup, userIniPath, overwrite: true);
-            throw new IOException("d3dx_user.ini did not match the snapshot after restoring; the previous file was put back.");
+            throw new UserIniChangedAfterRestoreException(backup);
         }
 
-        return backup;
+        return new UserIniSnapshotRestore(backup, written);
     }
 
     public static void Delete(UserIniSnapshot snapshot)

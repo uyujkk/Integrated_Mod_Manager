@@ -242,6 +242,10 @@ internal sealed partial class InstallService(AppServices services)
 
     public void CommitInstallTransaction(string transactionPath)
     {
+        // What the change left, so an undo later can tell a folder put there since (PR #200 re-check). Without this
+        // note an undo keeps every folder there, so a failure here is only logged.
+        try { ModInstallTransactions.RecordCommitted(transactionPath, ModInstallTransactions.ReadManifest(transactionPath)); }
+        catch (Exception ex) { _log("Note the finished change in its backup", ex); }
         LastTransactionPath = transactionPath;
         _saveShellConfig();
     }
@@ -249,9 +253,11 @@ internal sealed partial class InstallService(AppServices services)
     /// <summary>
     /// Puts back what the backup recorded. A backup from an earlier version that would replace folders there now is
     /// undone only after the user agrees, and those folders are kept under a name the loader skips (PR #193 re-check).
-    /// Returns false when the user declined.
+    /// Returns false when the user declined. An undo the user asks for (not <paramref name="afterFailure"/>) also keeps,
+    /// after the user agrees, a folder that is not what the change left (PR #200 re-check); a rollback right after a
+    /// failed change puts back what that change itself did.
     /// </summary>
-    public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction)
+    public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction, bool afterFailure = false)
     {
         ModInstallTransaction transaction = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.ReadManifest(transactionPath)));
         WorkspaceRepository repository = services.Repositories.Items.FirstOrDefault(item => item.Id == transaction.RepositoryId)
@@ -267,12 +273,23 @@ internal sealed partial class InstallService(AppServices services)
             return false;
         }
 
+        IReadOnlyList<string> changed = afterFailure || replaced.Count > 0
+            ? []
+            : await Task.Run(() => ModInstallTransactions.FoldersChangedSinceCommit(transactionPath, transaction));
+        if (changed.Count > 0 && !await services.Dialogs.ConfirmAsync(
+                T("InstallTransactions.FoldersChangedSinceInstall"),
+                T("InstallTransactions.UndoKeepsChangedFolders", string.Join(Environment.NewLine, changed)),
+                T("InstallTransactions.UndoAndKeepFolders")))
+        {
+            return false;
+        }
+
         IReadOnlyList<string> kept;
         try
         {
             kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
                 ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
-                    keepReplacedFolders: replaced.Count > 0)));
+                    keepReplacedFolders: replaced.Count > 0, keepFolders: changed)));
         }
         catch (Exception ex) when (ModInstallTransactions.UnrestoredTargets(ex) is { Count: > 0 } unrestored)
         {

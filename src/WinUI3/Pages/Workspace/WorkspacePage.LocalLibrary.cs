@@ -458,6 +458,14 @@ public sealed partial class WorkspacePage
             }
 
             if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.DeleteFailed"))) return;
+            // Only a Mod of the repository selected now, and only while it stays selected (PR #200 re-check).
+            WorkspaceRepository? owner = _services.Repositories.Selected;
+            if (owner is null || !IsInRepository(item.Path, owner))
+            {
+                await ShowMessageAsync(T("LocalLibrary.ModNotInSelectedRepository", item.Path), T("LocalLibrary.DeleteFailed"));
+                return;
+            }
+            string ownerId = owner.Id, ownerSource = owner.SourcePath, ownerTarget = owner.TargetPath;
             string loaderRoot = (_services.Repositories.Selected?.TargetPath ?? Paths.Target).Trim();
             // Without the full list of links, deleting the folder could leave links to a missing folder (issue #109):
             // a loader folder that is set but cannot be reached stops the delete like a failed scan.
@@ -484,6 +492,11 @@ public sealed partial class WorkspacePage
                 T("LocalLibrary.ConfirmDelete"), T("Dialogs.Delete"));
             if (!confirmed)
             {
+                return;
+            }
+            if (!IsStillSelected(ownerId, ownerSource, ownerTarget))
+            {
+                await ShowMessageAsync(T("LocalLibrary.TargetChangedAfterConfirmation", item.Path), T("LocalLibrary.DeleteFailed"));
                 return;
             }
 
@@ -856,7 +869,14 @@ public sealed partial class WorkspacePage
             await ShowMessageAsync(T("Common.SelectARepositoryFirst"), T("LocalLibrary.CannotContinue"));
             return;
         }
+        // A Mod of the repository switched away from is never deployed into this one (PR #200 re-check).
+        if (!IsInRepository(item.Path, repository))
+        {
+            await ShowMessageAsync(T("LocalLibrary.ModNotInSelectedRepository", item.Path), T("LocalLibrary.CannotContinue"));
+            return;
+        }
         repository.TargetPath = targetDir;
+        string repositoryId = repository.Id, repositorySource = repository.SourcePath;
 
         // Issue #105: a loader folder inside the repository (or the other way round, or the same folder through a
         // link) would make this Mod's deployed folder its own source; stop before any backup, copy or delete.
@@ -872,6 +892,8 @@ public sealed partial class WorkspacePage
         }
 
         bool targetExists = Directory.Exists(targetPath);
+        // What the user is asked about below; it must still be there when the change starts (PR #200 re-check).
+        string seenTarget = await Task.Run(() => ModInstallTransactions.StateOf(targetPath));
         // Issue #107: a copied folder with this Mod's name that the manager did not make is the user's; say so first.
         if (targetExists && !DirectoryLinkDeployment.IsDirectoryLink(targetPath))
         {
@@ -940,6 +962,11 @@ public sealed partial class WorkspacePage
                     : T("LocalLibrary.InstallMod", item.Name),
                 repository,
                 [targetPath, .. siblingLinksToReplace]);
+            // The dialogs and the backup took time: the repository, the Mod and what is at the target must still be
+            // what the user agreed to, or the backup is undone and nothing else changes (PR #200 re-check).
+            if (!IsStillSelected(repositoryId, repositorySource, targetDir)
+                || !await Task.Run(() => Directory.Exists(item.Path) && ModInstallTransactions.StateOf(targetPath) == seenTarget))
+                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", targetPath));
 
             if (targetExists)
             {
@@ -990,7 +1017,7 @@ public sealed partial class WorkspacePage
             {
                 try
                 {
-                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true);
+                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true, afterFailure: true);
                 }
                 catch (Exception rollbackError)
                 {
@@ -1133,9 +1160,31 @@ public sealed partial class WorkspacePage
         }
     }
 
-    private async Task CopyDirectoryWithProgressAsync(string sourcePath, string targetPath, IProgress<ProgressInfo> progress)
+    // Copied beside the target first and moved in at the end: a folder that appeared at the target meanwhile is never
+    // written into or replaced (PR #200 re-check).
+    private async Task CopyDirectoryWithProgressAsync(string sourcePath, string finalTargetPath, IProgress<ProgressInfo> progress)
     {
         await Task.Run(() =>
+        {
+            if (Directory.Exists(finalTargetPath) || File.Exists(finalTargetPath))
+                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", finalTargetPath));
+            string fullTarget = Path.GetFullPath(finalTargetPath);
+            string targetPath = Path.Combine(Path.GetDirectoryName(fullTarget)!, $".{Path.GetFileName(fullTarget)}.install-{Guid.NewGuid():N}");
+            try
+            {
+                CopyInto(targetPath);
+                Directory.Move(targetPath, fullTarget);
+            }
+            catch
+            {
+                try { if (Directory.Exists(targetPath)) _services.Install.DeleteDirectoryTreeSafely(targetPath); }
+                catch (Exception cleanup) { _host.LogApplicationIssue("Remove the unfinished copy", cleanup); }
+                throw;
+            }
+            progress.Report(new ProgressInfo(100, T("LocalLibrary.CopyComplete")));
+        });
+
+        void CopyInto(string targetPath)
         {
             (List<string> directories, List<string> files) = _services.Install.InspectDirectoryTreeSafely(sourcePath);
             int totalSteps = directories.Count + files.Count + 1;
@@ -1163,13 +1212,11 @@ public sealed partial class WorkspacePage
                     Directory.CreateDirectory(destinationDir);
                 }
 
-                File.Copy(file, destinationFile, true);
+                File.Copy(file, destinationFile, overwrite: false);
                 currentStep++;
                 progress.Report(new ProgressInfo(currentStep * 100 / totalSteps, T("LocalLibrary.CopyingFiles")));
             }
-
-            progress.Report(new ProgressInfo(100, T("LocalLibrary.CopyComplete")));
-        });
+        }
     }
 
     internal async Task DeployModAsync(

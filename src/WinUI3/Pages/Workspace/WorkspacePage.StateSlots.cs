@@ -633,10 +633,16 @@ public sealed partial class WorkspacePage
 
         try
         {
-            string backup = await Task.Run(() => UserIniSnapshots.Restore(chosen, userIni, DateTimeOffset.Now));
-            PersistentSlotStatusTextBlock.Text = T("PersistentVariants.SnapshotRestored", chosen.Name, backup);
+            UserIniSnapshotRestore restored = await Task.Run(() => UserIniSnapshots.Restore(chosen, userIni, DateTimeOffset.Now));
+            PersistentSlotStatusTextBlock.Text = T("PersistentVariants.SnapshotRestored", chosen.Name, restored.BackupPath);
+            // Compared with the bytes written, not with what the file holds when the reload starts (PR #200 re-check).
             if (hotReload)
-                PersistentSlotStatusTextBlock.Text += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni);
+                PersistentSlotStatusTextBlock.Text += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni, expected: restored.Written);
+        }
+        catch (UserIniChangedAfterRestoreException ex)
+        {
+            // What was written after the restore is newer and stays; no reload key is sent.
+            await ShowMessageAsync(T("PersistentVariants.SnapshotChangedAfterRestore", ex.BackupPath), T("PersistentVariants.RestoreUserIniSnapshot"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

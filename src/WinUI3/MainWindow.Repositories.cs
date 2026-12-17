@@ -62,8 +62,16 @@ public sealed partial class MainWindow
             return;
         }
 
+        bool otherRepository = !string.Equals(_services.Repositories.SelectedId, repositoryId, StringComparison.Ordinal);
         SaveSelectedRepositoryFromInputs();
         _services.Repositories.SelectedId = repositoryId;
+        if (otherRepository)
+        {
+            // The lists and the selected Mod were the other repository's: nothing may act on them here, and the
+            // repository page scans the new one when it is shown (PR #200 re-check).
+            _workspaceView?.ForgetRepositoryLists();
+            _pendingRepositoryRefresh = true;
+        }
         ResetOnlineRepositoryContext();
         ApplySelectedRepositoryToInputs();
         _services.Tray.RefreshStatus();

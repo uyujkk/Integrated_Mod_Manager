@@ -573,6 +573,61 @@ public sealed class ModInstallTransactionsTests : IDisposable
         if (scenario == "target taken") Assert.Equal("someone else", File.ReadAllText(Path.Combine(b, "other.ini")));
     }
 
+    // PR #200 re-check: an undo the user asks for later removed whatever was at the target, also a folder put there
+    // after the install. Such a folder is now found and kept beside it under a name the loader skips.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ManualUndo_KeepsAFolderPutThereAfterTheInstallAndRemovesOnlyWhatTheInstallLeft(bool existedBefore)
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = Path.Combine(Target, "B");
+        if (existedBefore) WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed a");
+        WriteMod(Target, "B", ("mod.ini", "installed b"));
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        Directory.Delete(b, recursive: true);
+        WriteMod(Target, "B", ("other.ini", "the user's own"));
+        IReadOnlyList<string> changed = ModInstallTransactions.FoldersChangedSinceCommit(path, transaction);
+        Assert.Equal([Path.GetFullPath(b)], changed);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepFolders: changed);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        if (existedBefore) Assert.Equal("old b", File.ReadAllText(Path.Combine(b, "mod.ini")));
+        else Assert.False(Directory.Exists(b));
+        string keptB = Assert.Single(kept);
+        Assert.StartsWith("DISABLED B (undo ", Path.GetFileName(keptB), StringComparison.Ordinal);
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(keptB, "other.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
+    }
+
+    [Fact]
+    public void FoldersChangedSinceCommit_AnEditAFileAndABackupWithoutTheNoteCountAsChanged()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string gone = Path.Combine(Target, "Gone");
+        string path = Create(a, gone);
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+
+        // A backup from before this version: what is there now cannot be told from what the install left.
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "edited later");
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        File.WriteAllText(Path.Combine(path, ModInstallTransactions.CommittedFileName), "not json");
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        Assert.Equal(ModInstallTransactions.StateOf(gone), ModInstallTransactions.StateOf(Path.Combine(Target, "Other")));
+        Assert.NotEqual(ModInstallTransactions.StateOf(a), ModInstallTransactions.StateOf(Path.Combine(Target, "Other")));
+    }
+
     private void AssertRollbackRejected<TException>(ModInstallTransaction transaction, InstallTransactionErrorKind kind)
         where TException : Exception
     {
