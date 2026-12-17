@@ -300,6 +300,17 @@ public sealed class CopyDeploymentLedger
     {
         if (Find(deployedPath) is { } old) _records.Remove(old);
         string path = Normalize(deployedPath);
+        // A deploy or take-over is the folder's owner from now on: another repository's record of it from before (the
+        // two share the loader folder, or that one is this one's older self) no longer describes it, and would take
+        // the folder back when that repository is selected again (PR #200 re-check). Review marks stay: they protect
+        // the folder for the repositories that have no newer decision.
+        if (origin is CopyDeploymentOrigin.Copied or CopyDeploymentOrigin.Adopted)
+        {
+            foreach (CopyDeploymentRecord stale in _records.Where(record => record.Origin != CopyDeploymentOrigin.NeedsReview
+                && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+                && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase)).ToArray())
+                _records.Remove(stale);
+        }
         DateTimeOffset now = DateTimeOffset.UtcNow;
         // A decision is made after every review mark there is for the folder, even within one clock tick.
         if (origin != CopyDeploymentOrigin.NeedsReview)

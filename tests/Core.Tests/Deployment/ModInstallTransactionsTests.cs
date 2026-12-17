@@ -644,14 +644,17 @@ public sealed class ModInstallTransactionsTests : IDisposable
         // Changed after the check the confirmation showed: same length, same write time.
         string ini = Path.Combine(a, "mod.ini");
         DateTime written = File.GetLastWriteTimeUtc(ini);
-        File.WriteAllText(ini, "the user");
+        long length = new FileInfo(ini).Length;
+        File.WriteAllText(ini, "user edit");
         File.SetLastWriteTimeUtc(ini, written);
+        Assert.Equal(length, new FileInfo(ini).Length);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(ini));
 
         IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepFolders: [], keepUnlessAsCommitted: true);
 
         Assert.Equal("old a", File.ReadAllText(ini));
         string keptA = Assert.Single(kept);
-        Assert.Equal("the user", File.ReadAllText(Path.Combine(keptA, "mod.ini")));
+        Assert.Equal("user edit", File.ReadAllText(Path.Combine(keptA, "mod.ini")));
     }
 
     [Fact]
@@ -665,6 +668,50 @@ public sealed class ModInstallTransactionsTests : IDisposable
 
         Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
         Assert.Equal("installed", File.ReadAllText(Path.Combine(Assert.Single(kept), "mod.ini")));
+    }
+
+    // PR #200 fifth review: a file written into the folder while it was read before the move is found once the folder
+    // is aside, and the folder is kept rather than removed.
+    [Fact]
+    public void ManualUndo_AFileWrittenWhileTheFolderWasReadKeepsIt()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string path = Create(a);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, null, SafeDirectoryTree.Delete,
+            (from, to) =>
+            {
+                Directory.Move(from, to);
+                if (Path.GetFileName(to).Contains(".previous-", StringComparison.Ordinal)) File.WriteAllText(Path.Combine(to, "late.ini"), "late");
+            },
+            keepUnlessAsCommitted: true);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        string keptA = Assert.Single(kept);
+        Assert.StartsWith("DISABLED A (undo ", Path.GetFileName(keptA), StringComparison.Ordinal);
+        Assert.Equal("late", File.ReadAllText(Path.Combine(keptA, "late.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
+    }
+
+    // PR #200 fifth review: a folder the stopped change never touched is not checked either, so one occupied by a file
+    // now does not stop the touched folders being put back.
+    [Fact]
+    public void Rollback_AnUntouchedTargetDoesNotStopTheTouchedOnes()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "half written");
+        Directory.Delete(b, recursive: true);
+        File.WriteAllText(b, "a file the user put there");
+
+        ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, onlyTargets: [a]);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("a file the user put there", File.ReadAllText(b));
     }
 
     // PR #200 fourth review, item 1: a change stopped partway puts back only the folders it touched; another one in the

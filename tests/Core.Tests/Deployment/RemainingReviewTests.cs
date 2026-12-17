@@ -278,6 +278,30 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(ledger.Owns(source, deployed));
     }
 
+    // PR #200 fifth review, item 2: B takes over (or deploys) the folder A recorded before; A's record goes, so A does
+    // not take the folder back when it is selected again. Other repositories' review marks stay.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ledger_ATakeOverEndsAnotherRepositorysOlderRecord(bool deploy)
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        var a = new CopyDeploymentLedger("A", Repository, _records);
+        var b = new CopyDeploymentLedger("B", Repository, _records);
+        a.Record(source, deployed);
+        b.MarkForReview(deployed);
+        new CopyDeploymentLedger("C", Repository, _records).MarkForReview(deployed);
+        Assert.False(a.Owns(source, deployed));
+
+        if (deploy) b.Record(source, deployed); else b.Adopt(source, deployed);
+
+        Assert.True(b.Owns(source, deployed));
+        Assert.DoesNotContain(_records, record => record.RepositoryId == "A");
+        Assert.False(new CopyDeploymentLedger("A", Repository, _records).Owns(source, deployed));
+        Assert.Contains(_records, record => record.RepositoryId == "C" && record.Origin == CopyDeploymentOrigin.NeedsReview);
+    }
+
     // The content is compared outside the lock: a mark made by another repository meanwhile stops the claim.
     [Fact]
     public void Ledger_AReviewMarkMadeWhileTheContentIsComparedStopsTheClaim()
@@ -307,6 +331,9 @@ public sealed class RemainingReviewTests : IDisposable
         {
             Assert.Contains("DiscardInstallTransaction(", source, StringComparison.Ordinal);
             Assert.Contains("afterFailure: true, onlyTargets: touched", source, StringComparison.Ordinal);
+            // Fifth review: the deployed target counts once the copy or link is in place, not before.
+            Assert.Contains("placed: () => touched.Add(", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("touched.AddRange(", source, StringComparison.Ordinal);
             int touch = source.IndexOf("touched.Add(", StringComparison.Ordinal);
             int write = source.IndexOf("DeleteDirectoryTreeSafely(", touch, StringComparison.Ordinal);
             Assert.True(touch > 0 && write > touch);

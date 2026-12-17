@@ -989,19 +989,21 @@ public sealed partial class WorkspacePage
                 if (siblingLinksToReplace.Count > 0)
                 {
                     UpdateProgress(10, T("LocalLibrary.DisconnectingThePreviousLinkForThis"));
-                    touched.AddRange(siblingLinksToReplace);
+                    // Each link counts as changed once it is gone, not the whole set before the first (PR #200 re-check).
                     await Task.Run(() =>
                     {
                         foreach (string oldLinkPath in siblingLinksToReplace)
                         {
                             DirectoryLinkDeployment.RemoveLink(oldLinkPath);
+                            lock (touched) touched.Add(oldLinkPath);
                         }
                     });
                 }
 
                 var progress = new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, info.Message));
-                touched.Add(targetPath);
-                await DeployModAsync(item.Path, targetPath, repository, progress);
+                // The target counts as changed once the copy or link is in place there: a staged copy that could not be
+                // moved in (something took the name meanwhile) changed nothing there (PR #200 re-check).
+                await DeployModAsync(item.Path, targetPath, repository, progress, placed: () => touched.Add(targetPath));
                 string replacedNames = string.Join(T("Common.ListSeparator"), siblingLinksToReplace.Select(Path.GetFileName));
                 _services.Workspace.Status = repository.UseDirectoryLinks
                     ? siblingLinksToReplace.Count > 0
@@ -1243,11 +1245,15 @@ public sealed partial class WorkspacePage
         string sourcePath,
         string targetPath,
         WorkspaceRepository repository,
-        IProgress<ProgressInfo> progress)
+        IProgress<ProgressInfo> progress,
+        Action? placed = null)
     {
+        // placed runs once the copy or link is at the target, before anything is recorded for it: a caller that puts
+        // back what it changed when a later step fails knows then that the target is its own change.
         if (!repository.UseDirectoryLinks)
         {
             await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
+            placed?.Invoke();
             // Issue #107: the manager's own copy, recorded in its settings.
             _services.Install.CopyLedger(repository).Record(sourcePath, targetPath);
             _host.SaveShellConfig();
@@ -1262,6 +1268,7 @@ public sealed partial class WorkspacePage
         }
 
         await Task.Run(() => DirectoryLinkDeployment.CreateJunction(targetPath, fullSourcePath));
+        placed?.Invoke();
         progress.Report(new ProgressInfo(100, T("LocalLibrary.DirectoryJunctionCreated")));
     }
 

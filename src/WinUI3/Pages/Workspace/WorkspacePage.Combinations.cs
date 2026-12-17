@@ -311,9 +311,10 @@ public sealed partial class WorkspacePage
             }
             foreach (string source in deployment.InstallSources)
             {
-                touched.Add(ModDeploymentLayout.DeployedPath(repository.TargetPath, source));
-                await DeployModAsync(source, ModDeploymentLayout.DeployedPath(repository.TargetPath, source), repository,
-                    new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, T("CombinationPresets.RestoringCombination") + Path.GetFileName(source))));
+                string deployed = ModDeploymentLayout.DeployedPath(repository.TargetPath, source);
+                await DeployModAsync(source, deployed, repository,
+                    new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, T("CombinationPresets.RestoringCombination") + Path.GetFileName(source))),
+                    placed: () => touched.Add(deployed));
             }
             _host.SaveShellConfig();
             var actual = await Task.Run(() => ModCombinationDeploymentPolicy.Capture(repository.SourcePath, repository.TargetPath, _services.Install.OwnsCopy(repository)));

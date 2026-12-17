@@ -231,14 +231,10 @@ public static class ModInstallTransactions
         bool keepUnlessAsCommitted = false)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot, keepFolders);
         // A change stopped partway puts back only the folders it touched: the others are as the user has them, and the
-        // backup of a folder that changed after it was taken would replace that change (PR #200 re-check).
-        if (onlyTargets is not null)
-        {
-            var only = new HashSet<string>(onlyTargets.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-            restoreItems = restoreItems.Where(item => only.Contains(item.TargetPath)).ToList();
-        }
+        // backup of a folder that changed after it was taken would replace that change. Only those are checked too, so
+        // an untouched folder cannot stop the touched ones being put back (PR #200 re-checks).
+        List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot, keepFolders, onlyTargets);
         // An undo the user asks for checks each folder again right before it is moved aside: one that cannot be shown
         // to be what the change left, by content, is kept rather than removed (PR #200 re-check).
         IReadOnlyDictionary<string, string>? committed = keepUnlessAsCommitted ? ReadCommitted(transactionPath) : null;
@@ -339,6 +335,26 @@ public static class ModInstallTransactions
                     continue;
                 }
 
+                // Checked once more now that it is aside, where nothing writes to it by name: a file added or written
+                // while it was read before the move is found here, and a folder that cannot be shown to be what the
+                // change left is kept rather than removed (PR #200 re-check).
+                if (keepUnlessAsCommitted
+                    && (committed is null || !committed.TryGetValue(item.TargetPath, out string? leftThen) || leftThen != StateOf(item.DisplacedPath)))
+                {
+                    string keptPath = KeptFolderPath(item.TargetPath);
+                    try
+                    {
+                        move(item.DisplacedPath, keptPath);
+                        kept.Add(keptPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        log?.Invoke("Keep a changed folder after an undo", ex);
+                        kept.Add(item.DisplacedPath);
+                    }
+                    continue;
+                }
+
                 try
                 {
                     SafeDirectoryTree.Delete(item.DisplacedPath);
@@ -436,10 +452,12 @@ public static class ModInstallTransactions
         ModInstallTransaction transaction,
         string targetRoot,
         string sourceRoot,
-        IReadOnlyCollection<string>? keepFolders = null)
+        IReadOnlyCollection<string>? keepFolders = null,
+        IReadOnlyCollection<string>? onlyTargets = null)
     {
         // Checks and plans only; nothing is written, so a refused rollback changes nothing (PR #193 re-check).
         var keep = new HashSet<string>((keepFolders ?? []).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? only = onlyTargets is null ? null : new(onlyTargets.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var restoreItems = new List<RestoreItem>();
         var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string restoreToken = Guid.NewGuid().ToString("N");
@@ -448,6 +466,7 @@ public static class ModInstallTransactions
         foreach (ModInstallBackupEntry entry in transaction.Entries)
         {
             string targetPath = Path.GetFullPath(entry.TargetPath);
+            if (only is not null && !only.Contains(targetPath)) continue;
             // The target root may have moved since the backup: an entry that is now the root itself or a folder
             // deeper inside it is not a deployed Mod of this root, and restoring it would remove unrelated files.
             if (!PathSafety.IsDirectChild(targetPath, targetRoot))
