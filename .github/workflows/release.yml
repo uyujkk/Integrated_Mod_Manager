@@ -83,8 +83,14 @@ jobs:
           $version = $Matches.label
           if ($env:REHEARSAL -ne 'true') {
             if ($env:TAG -ne "v$version") { throw "Tag $env:TAG does not match the app version v$version in ApplicationReleasePolicy.cs." }
-            gh release view $env:TAG *> $null
-            if ($LASTEXITCODE -eq 0) { throw "A release for $env:TAG already exists; delete it first to rebuild." }
+            # A draft left by an earlier run whose checks failed is checked again as it is: its assets are neither
+            # replaced nor deleted (external review P3-01). A published release is never touched.
+            $existing = gh release view $env:TAG --json isDraft 2> $null
+            if ($LASTEXITCODE -eq 0) {
+              if (-not ($existing | ConvertFrom-Json).isDraft) { throw "A published release for $env:TAG already exists." }
+              "existing_draft=true" >> $env:GITHUB_OUTPUT
+              "A draft release for $env:TAG already exists: its assets are checked again, not replaced. Delete the draft by hand to rebuild them." | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
           }
           if (!(Test-Path "docs/releases/v$version.md")) { throw "docs/releases/v$version.md is missing." }
           # The newest published stable release older than this version.
@@ -173,7 +179,7 @@ jobs:
         run: .\scripts\new-release-notes.ps1 -Version ${{ steps.version.outputs.version }} -OutputPath artifacts\release-notes.md
 
       - name: Attest build provenance
-        if: env.REHEARSAL != 'true'
+        if: env.REHEARSAL != 'true' && steps.version.outputs.existing_draft != 'true'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
@@ -182,7 +188,7 @@ jobs:
             ${{ steps.devtools.outputs.zip }}
 
       - name: Create the draft release
-        if: env.REHEARSAL != 'true'
+        if: env.REHEARSAL != 'true' && steps.version.outputs.existing_draft != 'true'
         shell: pwsh
         run: |
           $zip = '${{ steps.package.outputs.zip }}'
@@ -227,6 +233,7 @@ jobs:
           @(
             "## Draft release $env:TAG is ready"
             ''
+            $(if ('${{ steps.version.outputs.existing_draft }}' -eq 'true') { '- The draft existed before this run: its assets were checked again, not replaced; the tests below ran on this run''s build' })
             "- Previous release: ${{ steps.version.outputs.base }} (upgrade and rollback tested)"
             "- Tests passed: ${{ steps.package.outputs.tests }}"
             $checked
