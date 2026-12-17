@@ -22,7 +22,21 @@ public static class InstallBackupPruning
         string backupRoot,
         string? preservePath,
         Func<string, bool> tryDelete)
+        => PruneKeeping(backups, limitBytes, backupRoot, [preservePath], tryDelete);
+
+    /// <summary>
+    /// As above, keeping every backup in <paramref name="preservePaths"/>: the one just committed, the last one the
+    /// user can undo, and any of a change still running, which may yet need it (external review P2-07).
+    /// </summary>
+    public static IReadOnlyList<InstallBackupFolder> PruneKeeping(
+        IReadOnlyList<InstallBackupFolder> backups,
+        long limitBytes,
+        string backupRoot,
+        IEnumerable<string?> preservePaths,
+        Func<string, bool> tryDelete)
     {
+        HashSet<string> preserved = preservePaths.Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path!))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string root = Path.GetFullPath(backupRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         long totalBytes = backups.Sum(item => item.Size);
         var removed = new List<InstallBackupFolder>();
@@ -32,11 +46,11 @@ public static class InstallBackupPruning
             {
                 break;
             }
-            if (!string.IsNullOrWhiteSpace(preservePath) && string.Equals(backup.Path, preservePath, StringComparison.OrdinalIgnoreCase))
+            string resolved = Path.GetFullPath(backup.Path);
+            if (preserved.Contains(Path.TrimEndingDirectorySeparator(resolved)))
             {
                 continue;
             }
-            string resolved = Path.GetFullPath(backup.Path);
             if (!resolved.StartsWith(root, StringComparison.OrdinalIgnoreCase))
             {
                 continue;

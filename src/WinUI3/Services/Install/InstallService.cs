@@ -1,5 +1,6 @@
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Infrastructure;
+using IntegratedModManager.Core.Repository;
 using Microsoft.UI.Xaml.Controls;
 
 namespace ModFolderCopier.WinUI;
@@ -222,8 +223,18 @@ internal sealed partial class InstallService(AppServices services)
         // drops them instead, so writing it may fail without stopping the install.
         try { TransactionCopyRecords.Save(transactionPath, CopyRecordsSnapshot(), targets); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log("Save copy records with the backup", ex); }
-        PruneInstallTransactionsByStorageLimit(transactionPath);
+        // Not pruned here: the change has not started, and when it stops or is cancelled this backup goes while the
+        // older one the user could still undo would already be gone. Pruning waits for the commit (external review P2-07).
+        lock (_openTransactions) _openTransactions.Add(Path.GetFullPath(transactionPath));
         return transactionPath;
+    }
+
+    // Backups of changes still running: pruning keeps them, whichever change commits first (external review P2-07).
+    private readonly HashSet<string> _openTransactions = new(StringComparer.OrdinalIgnoreCase);
+
+    private void CloseTransaction(string transactionPath)
+    {
+        lock (_openTransactions) _openTransactions.Remove(Path.GetFullPath(transactionPath));
     }
 
     public void CopyDirectoryTree(string sourcePath, string targetPath)
@@ -250,6 +261,9 @@ internal sealed partial class InstallService(AppServices services)
         catch (Exception ex) { _log("Note the finished change in its backup", ex); }
         LastTransactionPath = transactionPath;
         _saveShellConfig();
+        CloseTransaction(transactionPath);
+        // Now that this change is the one to undo, older backups may go to keep under the limit (external review P2-07).
+        await Task.Run(() => PruneInstallTransactionsByStorageLimit(transactionPath));
     }
 
     /// <summary>
@@ -265,6 +279,7 @@ internal sealed partial class InstallService(AppServices services)
     /// </summary>
     public void DiscardInstallTransaction(string transactionPath)
     {
+        CloseTransaction(transactionPath);
         try
         {
             if (PathSafety.IsDirectChild(Path.GetFullPath(transactionPath), services.Deployment.InstallBackupPath))
@@ -281,9 +296,24 @@ internal sealed partial class InstallService(AppServices services)
     public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction, bool afterFailure = false,
         IReadOnlyCollection<string>? onlyTargets = null, IReadOnlyDictionary<string, string>? expectedStates = null)
     {
+        // Review marks kept aside before this moment are settled by this undo once its records are saved (P2-03).
+        DateTimeOffset undoStarted = DateTimeOffset.UtcNow;
         ModInstallTransaction transaction = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.ReadManifest(transactionPath)));
         WorkspaceRepository repository = services.Repositories.Items.FirstOrDefault(item => item.Id == transaction.RepositoryId)
             ?? throw new InvalidOperationException(T("InstallTransactions.TheRepositoryForThisBackupNo"));
+        // A rollback right after a failed change ends that change: its backup no longer needs keeping for it (P2-07).
+        if (afterFailure) CloseTransaction(transactionPath);
+
+        // A backup copy from an earlier version did not note what it held, so it cannot be checked for lost files
+        // before it replaces a folder: an undo the user asks for says so first (external review P2-08).
+        IReadOnlyList<string> unverified = afterFailure ? [] : ModInstallTransactions.UnverifiedBackupCopies(transaction);
+        if (unverified.Count > 0 && !await services.Dialogs.ConfirmAsync(
+                T("InstallTransactions.UnverifiedBackupTitle"),
+                T("InstallTransactions.UnverifiedBackupBody", string.Join(Environment.NewLine, unverified)),
+                T("InstallTransactions.UndoAnyway")))
+        {
+            return false;
+        }
 
         IReadOnlyList<string> replaced = await Task.Run(() => WithLocalizedInstallErrors(() =>
             ModInstallTransactions.FoldersAnEarlierBackupWouldReplace(transactionPath, transaction, repository.TargetPath, repository.SourcePath)));
@@ -342,6 +372,9 @@ internal sealed partial class InstallService(AppServices services)
             recordsChanged = TransactionCopyRecords.ApplyAfterUndo(_copyDeployments, transactionPath, restoredFolders);
         }
         ReviewMarksSaved recordsSaved = recordsChanged ? SaveRecordsOrMarkForReview(repository, restoredFolders) : ReviewMarksSaved.InSettings;
+        // The records put back keep their old times: a mark an earlier failed save kept aside for these folders would
+        // win over them at the next start. Once they are saved, this undo settles those marks (external review P2-03).
+        if (recordsChanged && recordsSaved == ReviewMarksSaved.InSettings) SettleReviewMarksAfterUndo(restoredFolders, undoStarted);
 
         if (clearLastTransaction && string.Equals(LastTransactionPath, transactionPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -365,6 +398,39 @@ internal sealed partial class InstallService(AppServices services)
         return true;
     }
 
+    // Only marks for the folders the undo put back, made before it began; a file that cannot be read is kept.
+    private void SettleReviewMarksAfterUndo(IEnumerable<string> folders, DateTimeOffset undoStarted)
+    {
+        try { CopyReviewJournal.SettleAfterUndo(services.ShellConfig.CopyReviewJournalPath, folders, undoStarted); }
+        catch (Exception ex)
+        {
+            _log("Settle pending review marks after an undo", ex);
+            if (ex is InvalidDataException or System.Text.Json.JsonException)
+            {
+                UnreadableReviewJournal = services.ShellConfig.CopyReviewJournalPath;
+                services.Workspace.Status = T("CopyReview.JournalUnreadable", UnreadableReviewJournal);
+            }
+        }
+    }
+
+    /// <summary>
+    /// After a character rename: the backups of the repository name the character's new folder too, so an undo puts
+    /// back links and copy records to it (external review P2-09). Backups that could not be rewritten are logged.
+    /// </summary>
+    public void RenameCharacterInBackups(WorkspaceRepository repository, CharacterRenamePlan plan)
+    {
+        try
+        {
+            IReadOnlyList<string> failed = InstallBackupRename.Apply(services.Deployment.InstallBackupPath, repository.Id, plan);
+            if (failed.Count > 0)
+                _log("Rename a character in install backups", new IOException(string.Join(Environment.NewLine, failed)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log("Rename a character in install backups", ex);
+        }
+    }
+
     public void PruneInstallTransactionsByStorageLimit(string? preservePath)
     {
         try
@@ -377,7 +443,11 @@ internal sealed partial class InstallService(AppServices services)
             List<InstallBackupFolder> backups = new DirectoryInfo(services.Deployment.InstallBackupPath).EnumerateDirectories()
                 .Select(directory => new InstallBackupFolder(directory.FullName, directory.CreationTimeUtc, GetDirectorySize(directory.FullName)))
                 .ToList();
-            InstallBackupPruning.Prune(backups, InstallBackupPruning.LimitBytes(_backupLimitGb()), services.Deployment.InstallBackupPath, preservePath, path =>
+            string[] open;
+            lock (_openTransactions) open = [.. _openTransactions];
+            // The last change the user can undo, and the backups of changes still running, are never pruned (P2-07).
+            InstallBackupPruning.PruneKeeping(backups, InstallBackupPruning.LimitBytes(_backupLimitGb()), services.Deployment.InstallBackupPath,
+                [preservePath, LastTransactionPath, .. open], path =>
             {
                 try
                 {

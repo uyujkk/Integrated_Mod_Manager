@@ -309,6 +309,9 @@ public sealed partial class WorkspacePage
             {
                 // The folder, the links into it and every saved path move together, or none of them do (#108).
                 CharacterRename.Execute(plan, new CharacterRenameReferences(_services, repository));
+                // The install backups name the character too: an undo puts links and copy records back to its new
+                // folder, not to one that is gone or was given the old name since (external review P2-09).
+                await Task.Run(() => _services.Install.RenameCharacterInBackups(repository, plan));
                 await RefreshListsAsync();
                 SelectFirstLevelByPath(plan.NewPath);
                 _services.Workspace.Status = T("LocalLibrary.RenamedFirstLevelFolderTo", trimmed);
