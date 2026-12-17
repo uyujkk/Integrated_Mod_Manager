@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using Xunit;
 
@@ -802,7 +803,7 @@ public sealed class LocalUpdateAgentTests
         using var directory = new TemporaryDirectory();
         (string install, _) = InstallCutOffPartway(directory.Path);
         string updateBackup = File.ReadAllLines(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName))[0];
-        LocalUpdateAgent.MarkUpdateStarting(install, updateBackup);
+        LocalUpdateAgent.MarkUpdateStarting(install, updateBackup, "trial");
         Assert.Contains(LocalUpdateAgent.StartingPhaseLine, File.ReadAllLines(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
 
         Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
@@ -814,6 +815,61 @@ public sealed class LocalUpdateAgentTests
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateHardLinkW(string fileName, string existingFileName, IntPtr securityAttributes);
+
+    // PR #204 re-review: the new version counted as started when any process of the program's path ran, so an old one
+    // started meanwhile could confirm the update. Only a report with this trial's token confirms it, and only from a
+    // process that runs the expected program.
+    [Fact]
+    public void TrialStart_IsConfirmedOnlyByThisTrialsReport()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = directory.Path;
+        using Process self = Process.GetCurrentProcess();
+        string runtime = self.MainModule!.FileName;
+        string report = Path.Combine(install, LocalUpdateAgent.TrialReadyFileName);
+
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+        File.WriteAllLines(report, ["token=another start", "pid=" + self.Id]);
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+
+        File.WriteAllLines(report, ["token=ours", "pid=" + self.Id]);
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", Path.Combine(install, "WinUI3", "ModFolderCopier.WinUI.exe"),
+            TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+        Assert.True(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromSeconds(5), TimeSpan.Zero));
+
+        LocalUpdateAgent.DeleteTrialReport(install);
+        Assert.False(File.Exists(report));
+    }
+
+    // PR #204 re-review: the app could be started again while the update prepared, and the update then wrote under
+    // it. Before it changes anything the update looks for a process of this install's program.
+    [Fact]
+    public void ApplicationStartedAgain_IsFoundBeforeTheUpdateWrites()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = Path.Combine(directory.Path, "install");
+        string program = Path.Combine(install, "WinUI3", "ModFolderCopier.WinUI.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), program);
+        Assert.False(LocalUpdateAgent.IsApplicationRunningFrom(install));
+
+        using Process running = Process.Start(new ProcessStartInfo(program, "-n 30 127.0.0.1")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true
+        })!;
+        try
+        {
+            Assert.True(LocalUpdateAgent.IsApplicationRunningFrom(install));
+            Assert.False(LocalUpdateAgent.IsApplicationRunningFrom(Path.Combine(directory.Path, "other install")));
+        }
+        finally
+        {
+            running.Kill();
+            running.WaitForExit();
+        }
+    }
 
     // An install with the journal written, one file replaced and one added, as an update cut off partway leaves it.
     private static (string Install, string BackupFiles) InstallCutOffPartway(string root)

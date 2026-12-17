@@ -48,6 +48,13 @@ internal static class LocalUpdateAgent
     /// </summary>
     internal const string StartingPhaseLine = "phase=starting";
 
+    /// <summary>
+    /// Written into the install folder by the app the trial start launched (IntegratedModManager.Core's
+    /// UpdateTrialSignal), once its window is up: "token=" and "pid=" lines. Only a report with this update's token,
+    /// from a process that runs this install's program, confirms the new version (PR #204 re-review).
+    /// </summary>
+    internal const string TrialReadyFileName = ".update-ready";
+
     /// <summary>A file being written in place of the one beside it; it never stays past a finished update.</summary>
     internal const string ReplacementSuffix = ".imm-update-new";
 
@@ -256,6 +263,12 @@ internal static class LocalUpdateAgent
                 .Where(path => !IsPreserved(path))
                 .ToList();
             Directory.CreateDirectory(LongPath(backupFilesRoot));
+            // The app was started again while this update prepared (before it held the lock, or not through the
+            // launcher): its files are in use, so nothing is changed (PR #204 re-review).
+            if (IsApplicationRunningFrom(installRoot))
+            {
+                throw new InvalidOperationException("Integrated Mod Manager was started again before the update could change its files. Close it and update again.");
+            }
             BackupFilesThatWillBeReplaced(payloadRoot, installRoot, backupFilesRoot, obsoleteManagedFiles, backedUpFiles);
             // On disk before the install folder changes (pre-release review): what to put back and how, so an update
             // cut off from here on is undone on the next start instead of leaving old and new files mixed.
@@ -270,17 +283,24 @@ internal static class LocalUpdateAgent
             // Every file of the new version is in place, but the marker stays until the new version is seen running
             // (PR #204 re-review): an update cut off while it waits, or while it puts the old files back after a failed
             // start, is still put back on the next start. Meanwhile the launcher it starts may start the app.
-            MarkUpdateStarting(installRoot, updateBackupRoot);
+            // The token lets only the launcher started here start the app while this update holds the lock, and only
+            // the app it starts confirm the update (PR #204 re-review).
+            string trialToken = Guid.NewGuid().ToString("N");
+            MarkUpdateStarting(installRoot, updateBackupRoot, trialToken);
+            DeleteTrialReport(installRoot);
 
             Process launcherProcess = Process.Start(new ProcessStartInfo
             {
                 FileName = launcherPath,
+                Arguments = "--update-trial " + trialToken,
                 WorkingDirectory = installRoot,
                 UseShellExecute = true
             });
-            if (launcherProcess == null || !WaitForUpdatedRuntimeStart(installRoot, TimeSpan.FromSeconds(12)))
+            string expectedRuntime = Path.GetFullPath(Path.Combine(installRoot, "WinUI3", "ModFolderCopier.WinUI.exe"));
+            if (launcherProcess == null
+                || !WaitForTrialReady(installRoot, trialToken, expectedRuntime, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(3)))
             {
-                throw new InvalidOperationException("The updated application did not start within 12 seconds.");
+                throw new InvalidOperationException("The updated application did not report that it started within 30 seconds.");
             }
 
             // The new version is running: from here nothing may roll it back, and nothing is left to recover.
@@ -354,6 +374,7 @@ internal static class LocalUpdateAgent
         }
         finally
         {
+            DeleteTrialReport(installRoot);
             updateLock?.Dispose();
             try
             {
@@ -438,38 +459,6 @@ internal static class LocalUpdateAgent
         File.WriteAllLines(
             LongPath(Path.Combine(updateBackupRoot, "created-files.txt")),
             createdFiles.Select(path => GetRelativePath(installRoot, path)));
-    }
-
-    private static bool WaitForUpdatedRuntimeStart(string installRoot, TimeSpan timeout)
-    {
-        string expectedRuntime = Path.GetFullPath(Path.Combine(installRoot, "WinUI3", "ModFolderCopier.WinUI.exe"));
-        DateTime deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
-        {
-            foreach (Process process in Process.GetProcessesByName("ModFolderCopier.WinUI"))
-            {
-                try
-                {
-                    using (process)
-                    {
-                        string processPath = process.MainModule == null ? string.Empty : process.MainModule.FileName;
-                        if (string.Equals(Path.GetFullPath(processPath), expectedRuntime, StringComparison.OrdinalIgnoreCase))
-                        {
-                            Thread.Sleep(3000);
-                            return !process.HasExited;
-                        }
-                    }
-                }
-                catch
-                {
-                    process.Dispose();
-                }
-            }
-
-            Thread.Sleep(250);
-        }
-
-        return false;
     }
 
     private static void TryRestartExistingApplication(string launcherPath, string installRoot)
@@ -770,10 +759,106 @@ internal static class LocalUpdateAgent
         WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName), new[] { updateBackupRoot });
     }
 
-    /// <summary>Every new file is in place; the marker says so until the new version is seen running.</summary>
-    internal static void MarkUpdateStarting(string installRoot, string updateBackupRoot)
+    /// <summary>
+    /// Every new file is in place; the marker says so, with the trial start's token, until the new version is seen
+    /// running.
+    /// </summary>
+    internal static void MarkUpdateStarting(string installRoot, string updateBackupRoot, string trialToken)
     {
-        WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName), new[] { updateBackupRoot, StartingPhaseLine });
+        WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName),
+            new[] { updateBackupRoot, StartingPhaseLine, "token=" + trialToken });
+    }
+
+    /// <summary>
+    /// True when a process of this install's program runs now, read by each process's own path. A process whose path
+    /// cannot be read is not counted: it is not one of this user's started from here.
+    /// </summary>
+    internal static bool IsApplicationRunningFrom(string installRoot)
+    {
+        string root = Path.GetFullPath(installRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (Process process in Process.GetProcessesByName("ModFolderCopier.WinUI"))
+        {
+            using (process)
+            {
+                try
+                {
+                    string path = process.MainModule == null ? string.Empty : process.MainModule.FileName;
+                    if (!process.HasExited && path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+                {
+                    // Exited meanwhile, or not readable by this user.
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The process id the app reported for this trial, or false while no report with <paramref name="trialToken"/> is
+    /// there (none yet, or one from another start).
+    /// </summary>
+    internal static bool TryReadTrialReport(string installRoot, string trialToken, out int processId)
+    {
+        processId = 0;
+        string report = Path.Combine(installRoot, TrialReadyFileName);
+        try
+        {
+            if (!File.Exists(LongPath(report))) return false;
+            string[] lines = File.ReadAllLines(LongPath(report));
+            if (!lines.Any(line => string.Equals(line.Trim(), "token=" + trialToken, StringComparison.Ordinal))) return false;
+            string pid = lines.Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith("pid=", StringComparison.Ordinal));
+            return pid != null && int.TryParse(pid.Substring("pid=".Length), out processId) && processId > 0;
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Waits at most <paramref name="timeout"/> for the app this trial started to report with its token, then checks
+    /// that the reporting process runs <paramref name="expectedRuntime"/> and is still running after
+    /// <paramref name="settle"/>. An old process of the same path never has the token, so it cannot confirm the update.
+    /// </summary>
+    internal static bool WaitForTrialReady(string installRoot, string trialToken, string expectedRuntime, TimeSpan timeout, TimeSpan settle)
+    {
+        DateTime deadline = DateTime.UtcNow.Add(timeout);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (TryReadTrialReport(installRoot, trialToken, out int processId))
+            {
+                try
+                {
+                    using (Process process = Process.GetProcessById(processId))
+                    {
+                        string path = process.MainModule == null ? string.Empty : process.MainModule.FileName;
+                        if (!string.Equals(Path.GetFullPath(path), Path.GetFullPath(expectedRuntime), StringComparison.OrdinalIgnoreCase)) return false;
+                        Thread.Sleep(settle);
+                        return !process.HasExited;
+                    }
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+                {
+                    return false;
+                }
+            }
+            Thread.Sleep(250);
+        }
+        return false;
+    }
+
+    internal static void DeleteTrialReport(string installRoot)
+    {
+        try
+        {
+            string report = Path.Combine(installRoot, TrialReadyFileName);
+            if (!string.IsNullOrEmpty(installRoot) && File.Exists(LongPath(report))) File.Delete(LongPath(report));
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+        {
+            // A stale report names another token and confirms nothing.
+        }
     }
 
     /// <summary>The new version did not start: the marker goes back to meaning "put back" while the files are.</summary>

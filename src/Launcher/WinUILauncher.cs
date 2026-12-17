@@ -19,8 +19,18 @@ using System.Windows.Forms;
 internal static class WinUILauncher
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        // "--update-trial <token>": started by an update to see its new version run (PR #204 re-review).
+        string trialToken = null;
+        for (int index = 0; index + 1 < args.Length; index++)
+        {
+            if (string.Equals(args[index], "--update-trial", StringComparison.OrdinalIgnoreCase))
+            {
+                trialToken = args[index + 1].Trim();
+            }
+        }
+
         string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
         string runtimeDirectory = Path.Combine(baseDirectory, "WinUI3");
         string targetExe = Path.Combine(runtimeDirectory, "ModFolderCopier.WinUI.exe");
@@ -29,7 +39,7 @@ internal static class WinUILauncher
 
         // An update cut off before it finished (pre-release review): it is put back before the app starts, so a mix
         // of old and new files never runs. When that does not work, the app does not start.
-        if (!RecoverInterruptedUpdate(baseDirectory, chinese, failedTitle))
+        if (!RecoverInterruptedUpdate(baseDirectory, chinese, failedTitle, trialToken))
         {
             return;
         }
@@ -52,6 +62,11 @@ internal static class WinUILauncher
                 WorkingDirectory = runtimeDirectory,
                 UseShellExecute = false
             };
+            // The app reports with this token once its window is up; only that report confirms the update.
+            if (acceptedTrialToken != null)
+            {
+                startInfo.EnvironmentVariables["IMM_UPDATE_TRIAL"] = acceptedTrialToken;
+            }
 
             Process process = Process.Start(startInfo);
             if (process == null)
@@ -142,17 +157,35 @@ internal static class WinUILauncher
         }
     }
 
-    private static bool MarkerSaysStarting(string marker)
+    // Set when this launcher was started by the update that holds the lock, for its trial start.
+    private static string acceptedTrialToken;
+
+    // True when the marker says every new file is in place ("phase=starting") and names this trial's token: the update
+    // that holds the lock started this launcher itself. Any other start while it holds the lock waits.
+    private static bool MarkerStartsTrial(string marker, string trialToken)
     {
+        if (string.IsNullOrEmpty(trialToken))
+        {
+            return false;
+        }
+
         try
         {
+            if (!File.Exists(marker))
+            {
+                return false;
+            }
+
+            bool starting = false;
+            bool ours = false;
             foreach (string line in File.ReadAllLines(marker))
             {
-                if (string.Equals(line.Trim(), "phase=starting", StringComparison.Ordinal))
-                {
-                    return true;
-                }
+                string trimmed = line.Trim();
+                starting |= string.Equals(trimmed, "phase=starting", StringComparison.Ordinal);
+                ours |= string.Equals(trimmed, "token=" + trialToken, StringComparison.Ordinal);
             }
+
+            return starting && ours;
         }
         catch (IOException)
         {
@@ -164,25 +197,22 @@ internal static class WinUILauncher
         return false;
     }
 
-    private static bool RecoverInterruptedUpdate(string installRoot, bool chinese, string failedTitle)
+    private static bool RecoverInterruptedUpdate(string installRoot, bool chinese, string failedTitle, string trialToken)
     {
         string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
-        if (!File.Exists(marker))
-        {
-            return true;
-        }
 
-        // Started while an update is still at work (pre-release review): neither put its files back under it nor start
-        // the app on half of them. Once every new file is in place the update writes "phase=starting" and starts this
-        // launcher to see the new version run: then the app starts. With the lock free, that phase means the update
-        // was cut off before the start was confirmed, and the install is put back like any other.
+        // Started while an update is at work (pre-release review): neither put its files back under it nor start the
+        // app, whether it is still preparing (no marker yet) or changing files. The lock is checked first, marker or
+        // not (PR #204 re-review). Once every new file is in place the update writes "phase=starting" with a token and
+        // starts this launcher with that token to see the new version run: only then does the app start. With the
+        // lock free, a marker in any phase means the update was cut off, and the install is put back.
         if (UpdateStillRunning(installRoot))
         {
-            if (MarkerSaysStarting(marker))
+            if (MarkerStartsTrial(marker, trialToken))
             {
+                acceptedTrialToken = trialToken;
                 return true;
             }
-
 
             MessageBox.Show(
                 chinese
@@ -196,7 +226,7 @@ internal static class WinUILauncher
 
         if (!File.Exists(marker))
         {
-            // The update finished between the two checks.
+            // No update is at work and none was cut off.
             return true;
         }
 
