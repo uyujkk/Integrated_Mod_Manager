@@ -99,6 +99,44 @@ public static class ModFileConflictDetector
         return conflicts;
     }
 
+    /// <summary>
+    /// The same check between the Mods one change installs together, which <see cref="Detect"/> cannot see: neither is in
+    /// the loader folder yet (external review P2-13). Entries read "FirstMod ↔ SecondMod  →  relative\path"; each pair
+    /// is reported once, and at most 100 entries.
+    /// </summary>
+    public static List<string> DetectAmong(IReadOnlyList<string> sourcePaths)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePaths);
+        string[] sources = sourcePaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        HashSet<string>[] files = sources.Select(source => SafeDirectoryTree.Inspect(source).Files
+            .Select(path => Path.GetRelativePath(source, path))
+            .Where(IsConflictRelevantRelativePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase)).ToArray();
+        var overrides = new (bool Complete, IReadOnlyList<ModIniHashOverride> Overrides)?[sources.Length];
+        (bool Complete, IReadOnlyList<ModIniHashOverride> Overrides) Overrides(int index)
+            => overrides[index] ??= (ModIniConflictDetector.TryScanCompleteHashOverrides(sources[index], out IReadOnlyList<ModIniHashOverride> found), found);
+
+        var conflicts = new List<string>();
+        for (int first = 0; first < sources.Length; first++)
+        {
+            for (int second = first + 1; second < sources.Length; second++)
+            {
+                string[] shared = files[first].Where(files[second].Contains).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (shared.Length == 0) continue;
+                var a = Overrides(first);
+                var b = Overrides(second);
+                // As against an installed Mod: two complete INI Mods with disjoint hashes do not override each other.
+                if (a.Complete && b.Complete && !ModIniConflictDetector.HasOverlappingHashOverride(a.Overrides, b.Overrides)) continue;
+                foreach (string relativePath in shared)
+                {
+                    conflicts.Add($"{Path.GetFileName(sources[first])} ↔ {Path.GetFileName(sources[second])}  →  {relativePath}");
+                    if (conflicts.Count >= MaxConflicts) return conflicts;
+                }
+            }
+        }
+        return conflicts;
+    }
+
     public static bool IsConflictRelevantRelativePath(string relativePath)
     {
         if (relativePath.Contains(Path.DirectorySeparatorChar) || relativePath.Contains(Path.AltDirectorySeparatorChar))

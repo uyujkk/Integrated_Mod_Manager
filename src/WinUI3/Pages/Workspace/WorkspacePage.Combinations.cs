@@ -312,12 +312,17 @@ public sealed partial class WorkspacePage
             {
                 string[] deploymentTargets = deployment.RemoveTargets
                     .Concat(deployment.InstallSources.Select(item => ModDeploymentLayout.DeployedPath(repository.TargetPath, item))).ToArray();
+                // Against what stays in the loader folder, and among the Mods this restore installs together, which
+                // neither check against the folder can see (external review P2-13).
                 List<string> conflicts = await Task.Run(() => deployment.InstallSources.SelectMany(source => _services.Install.DetectModFileConflicts(
                     source, repository.TargetPath, deploymentTargets))
+                    .Concat(_services.Install.DetectModFileConflictsAmong(deployment.InstallSources))
                     .Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToList());
                 List<(string? Candidate, ModIniConflictSummary Summary)> iniConflicts = await Task.Run(() => deployment.InstallSources
                     .SelectMany(source => _services.Install.DetectModIniConflictsSafely(source, repository.TargetPath, deploymentTargets)
                         .Select(summary => ((string?)Path.GetFileName(source), summary)))
+                    .Concat(_services.Install.DetectModIniConflictsAmongSafely(deployment.InstallSources)
+                        .Select(item => ((string?)item.Candidate, item.Summary)))
                     .ToList());
                 if ((conflicts.Count > 0 || iniConflicts.Count > 0) && !await _services.Install.ConfirmInstallConflictsAsync(conflicts, iniConflicts)) return false;
             }
@@ -716,19 +721,39 @@ public sealed partial class WorkspacePage
                 ModRelativePath = mod.RelativePath.Replace('/', Path.DirectorySeparatorChar), Values = [.. mod.Values]
             }).ToList() : []
         };
+        string? selectedBefore = _services.Combinations.SelectedId;
         _services.Combinations.Profiles.Add(profile);
         _services.Combinations.SelectedId = profile.Id;
         // A state slot per Mod under the same name, so each look can also be restored on its own. Never replaces one.
+        var addedSlots = new List<ModPersistentSlot>();
         int slots = 0;
         foreach (PresetShareMod mod in preview.Matched.Where(mod => mod.Values.Count > 0))
         {
             string relative = mod.RelativePath.Replace('/', Path.DirectorySeparatorChar);
             if (_services.Slots.Items.Any(slot => slot.RepositoryId == repository.Id && slot.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
                 && slot.ModRelativePath.Equals(relative, StringComparison.OrdinalIgnoreCase))) continue;
-            _services.Slots.Items.Add(new ModPersistentSlot { RepositoryId = repository.Id, ModRelativePath = relative, Name = name, Values = [.. mod.Values] });
+            var slot = new ModPersistentSlot { RepositoryId = repository.Id, ModRelativePath = relative, Name = name, Values = [.. mod.Values] };
+            _services.Slots.Items.Add(slot);
+            addedSlots.Add(slot);
             slots++;
         }
-        _host.SaveShellConfig();
+        // Saved strictly: an import the settings do not hold is taken back, preset and slots, and not reported done
+        // (external review P2-14).
+        try
+        {
+            _services.Configuration.SaveShell(throwOnError: true);
+        }
+        catch (Exception ex)
+        {
+            _services.Combinations.Profiles.Remove(profile);
+            _services.Combinations.SelectedId = selectedBefore;
+            foreach (ModPersistentSlot slot in addedSlots) _services.Slots.Items.Remove(slot);
+            _host.LogApplicationIssue("Import shared preset", ex);
+            RefreshConfigurationProfiles();
+            RefreshPersistentSlotControls();
+            await ShowMessageAsync(T("PresetShare.ImportNotSaved", ex.Message), T("PresetShare.Import"));
+            return;
+        }
         RefreshConfigurationProfiles();
         RefreshPersistentSlotControls();
         _services.Workspace.Status = T("PresetShare.Imported", name, preview.Matched.Count, slots);

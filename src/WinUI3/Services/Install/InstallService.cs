@@ -140,6 +140,24 @@ internal sealed partial class InstallService(AppServices services)
         return WithLocalizedInstallErrors(() => ModFileConflictDetector.Detect(sourcePath, targetRoot, targetPathsToIgnore));
     }
 
+    /// <summary>The file conflicts between Mods one change installs together (external review P2-13).</summary>
+    public List<string> DetectModFileConflictsAmong(IReadOnlyList<string> sourcePaths)
+        => WithLocalizedInstallErrors(() => ModFileConflictDetector.DetectAmong(sourcePaths));
+
+    // INI comparison is advisory: a failure is logged and never blocks deployment.
+    public IReadOnlyList<(string Candidate, ModIniConflictSummary Summary)> DetectModIniConflictsAmongSafely(IReadOnlyList<string> sourcePaths)
+    {
+        try
+        {
+            return ModIniConflictDetector.FindConflictsAmong(sourcePaths);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _log("INI conflict detection", ex);
+            return [];
+        }
+    }
+
     public async Task<bool> ConfirmInstallConflictsAsync(
         IReadOnlyList<string> fileConflicts,
         IReadOnlyList<(string? Candidate, ModIniConflictSummary Summary)> iniConflicts)

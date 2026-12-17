@@ -116,6 +116,11 @@ internal sealed class CombinationService(AppServices services)
             throw new IOException(T("CombinationPresets.DeploymentChangedDuringCaptureTheCombination"));
 
         ModConfigurationProfile profile = existing ?? new ModConfigurationProfile { RepositoryId = repository.Id, Name = name };
+        // What this save changes, so a save the settings do not hold is taken back whole (external review P2-14).
+        (List<string> Paths, bool IncludesState, List<ModConfigurationPersistentState> States, DateTimeOffset Updated) before =
+            (profile.ModRelativePaths, profile.IncludesPersistentState, profile.PersistentStates, profile.UpdatedAtUtc);
+        string? selectedBefore = SelectedId;
+        string? userIniBefore = repository.PersistentUserIniPath;
         profile.ModRelativePaths = paths;
         profile.IncludesPersistentState = includeState;
         profile.PersistentStates = captured.Select(state => new ModConfigurationPersistentState
@@ -127,7 +132,20 @@ internal sealed class CombinationService(AppServices services)
         if (existing is null) Profiles.Add(profile);
         SelectedId = profile.Id;
         if (includeState) repository.PersistentUserIniPath = userIni;
-        _saveShellConfig();
+        // Saved strictly: a preset the settings do not hold is not reported saved. The preset, the selection and the
+        // loader file go back as they were (external review P2-14).
+        try
+        {
+            _services.Configuration.SaveShell(throwOnError: true);
+        }
+        catch (Exception ex)
+        {
+            if (existing is null) Profiles.Remove(profile);
+            else (profile.ModRelativePaths, profile.IncludesPersistentState, profile.PersistentStates, profile.UpdatedAtUtc) = before;
+            SelectedId = selectedBefore;
+            repository.PersistentUserIniPath = userIniBefore;
+            throw new IOException(T("CombinationPresets.PresetNotSavedSettings", ex.Message), ex);
+        }
         return (paths.Count, profile.PersistentStates.Sum(state => state.Values.Count));
     }
 }
