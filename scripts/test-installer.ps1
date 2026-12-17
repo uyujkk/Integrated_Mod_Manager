@@ -7,7 +7,7 @@ param(
 # Installs, upgrades and uninstalls the per-user installer silently in a scratch folder and checks:
 # - a fresh install has the launcher, the file list and an uninstall entry;
 # - a protected folder (Program Files) is refused;
-# - installing again removes program files the new version no longer lists;
+# - installing again removes program files the new version no longer lists, also over a file list written with "/";
 # - uninstalling removes program files, including ones added later by in-app updates, and keeps the user's data.
 # The app is never started. The install leaves no trace once the last step passes.
 
@@ -59,9 +59,21 @@ $code = Invoke-Setup $setup @("/DIR=`"$app`"", '/CURRENTUSER') (Join-Path $work 
 Assert ($code -eq 0) "reinstall exited with $code"
 Assert (!(Test-File 'docs\guides\old-guide.md')) 'a file the new version no longer lists was kept'
 Assert ((Test-File 'cache\user.db') -and (Test-File 'settings.json')) 'user data was removed by reinstalling'
+
+# 5. Upgrade over a file list written with "/" (as some test packages wrote it): every program file the new
+#    version lists stays, and only the file it no longer lists goes.
+Set-Content -LiteralPath (Join-Path $app 'docs\guides\old-guide.md') -Value 'old'
+$slashManaged = @($managed | ForEach-Object { $_.Replace('\', '/') }) + 'docs/guides/old-guide.md'
+[IO.File]::WriteAllLines((Join-Path $app '.managed-files.txt'), [string[]]$slashManaged, [Text.UTF8Encoding]::new($false))
+$code = Invoke-Setup $setup @("/DIR=`"$app`"", '/CURRENTUSER') (Join-Path $work 'upgrade-slash.log')
+Assert ($code -eq 0) "upgrade over a '/' file list exited with $code"
+$missing = @($managed | Where-Object { $_.Trim() -ne '' -and !(Test-File $_.Trim()) })
+Assert ($missing.Count -eq 0) ("upgrading over a '/' file list removed program files it still has: " + (($missing | Select-Object -First 5) -join ', '))
+Assert (!(Test-File 'docs\guides\old-guide.md')) "a file the new version no longer lists was kept after upgrading over a '/' file list"
+Assert ((Test-File 'cache\user.db') -and (Test-File 'settings.json')) "user data was removed by upgrading over a '/' file list"
 [IO.File]::WriteAllLines((Join-Path $app '.managed-files.txt'), [string[]]($managed + 'WinUI3/from-update/added.dll'), [Text.UTF8Encoding]::new($false))
 
-# 5. Uninstall: program files go, including the one an update added; user data stays.
+# 6. Uninstall: program files go, including the one an update added; user data stays.
 $code = Invoke-Setup (Join-Path $app 'unins000.exe') @() (Join-Path $work 'uninstall.log')
 Assert ($code -eq 0) "uninstall exited with $code"
 for ($wait = 0; $wait -lt 30 -and (Test-File 'unins000.exe'); $wait++) { Start-Sleep -Seconds 1 }
@@ -73,4 +85,4 @@ Assert ((Test-File 'cache\user.db') -and (Test-File 'settings.json')) 'user data
 Assert (!(Test-Path -LiteralPath $uninstallKey)) 'the uninstall entry is still there'
 
 Remove-Item -LiteralPath $work -Recurse -Force
-Write-Host 'Installer check passed: install, protected-folder refusal, reinstall cleanup, uninstall with user data kept.'
+Write-Host 'Installer check passed: install, protected-folder refusal, reinstall cleanup (also over a "/" file list), uninstall with user data kept.'
