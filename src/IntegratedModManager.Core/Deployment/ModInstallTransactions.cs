@@ -284,14 +284,19 @@ public static class ModInstallTransactions
             catch (Exception failure)
             {
                 var unrestored = new List<string>();
-                if (halfSwitched is not null) unrestored.AddRange(PutBackDisplaced(halfSwitched, move));
-                unrestored.AddRange(PutBack(switchedItems, deleteRestored, move));
+                var unrestoredTargets = new List<string>();
+                if (halfSwitched is not null)
+                {
+                    IReadOnlyList<string> reports = PutBackDisplaced(halfSwitched, move);
+                    unrestored.AddRange(reports);
+                    if (reports.Count > 0) unrestoredTargets.Add(halfSwitched.TargetPath);
+                }
+                unrestored.AddRange(PutBack(switchedItems, deleteRestored, move, unrestoredTargets));
                 if (unrestored.Count == 0) throw;
-                throw ErrorTags.Tag(
-                    new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
-                        + string.Join(Environment.NewLine, unrestored), failure),
-                    InstallTransactionErrorKind.RollbackIncomplete,
-                    string.Join(Environment.NewLine, unrestored));
+                var incomplete = new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
+                    + string.Join(Environment.NewLine, unrestored), failure);
+                incomplete.Data[UnrestoredTargetsKey] = unrestoredTargets.ToArray();
+                throw ErrorTags.Tag(incomplete, InstallTransactionErrorKind.RollbackIncomplete, string.Join(Environment.NewLine, unrestored));
             }
 
             foreach (RestoreItem item in switchedItems)
@@ -338,6 +343,20 @@ public static class ModInstallTransactions
         return kept;
     }
 
+    private const string UnrestoredTargetsKey = "IntegratedModManager.UnrestoredTargets";
+
+    /// <summary>
+    /// The target folders a failed undo left in neither state (<see cref="InstallTransactionErrorKind.RollbackIncomplete"/>),
+    /// found in <paramref name="error"/> or the errors it wraps; empty for any other error, including an undo that was
+    /// refused before it started or put every folder back.
+    /// </summary>
+    public static IReadOnlyList<string> UnrestoredTargets(Exception? error)
+    {
+        for (Exception? current = error; current is not null; current = current.InnerException)
+            if (current.Data[UnrestoredTargetsKey] is string[] targets) return targets;
+        return [];
+    }
+
     // Undoes the swaps newest first. Each folder is put back on its own, so one that cannot be (a locked file) does not
     // leave the others in their restored state; returns the ones left behind (core review of c11cd84, finding 07).
     // Moves the content set aside back. Whatever is at the target now was not put there by this restore, so it is
@@ -358,7 +377,8 @@ public static class ModInstallTransactions
         }
     }
 
-    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored, Action<string, string> move)
+    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored, Action<string, string> move,
+        List<string> unrestoredTargets)
     {
         var unrestored = new List<string>();
         for (int index = switchedItems.Count - 1; index >= 0; index--)
@@ -377,6 +397,7 @@ public static class ModInstallTransactions
             }
             catch (Exception ex)
             {
+                unrestoredTargets.Add(item.TargetPath);
                 unrestored.Add(Directory.Exists(item.DisplacedPath)
                     ? $"{item.TargetPath} <- {item.DisplacedPath} ({ex.Message})"
                     : $"{item.TargetPath} ({ex.Message})");

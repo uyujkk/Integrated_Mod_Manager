@@ -267,9 +267,30 @@ internal sealed partial class InstallService(AppServices services)
             return false;
         }
 
-        IReadOnlyList<string> kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
-            ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
-                keepReplacedFolders: replaced.Count > 0)));
+        IReadOnlyList<string> kept;
+        try
+        {
+            kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
+                ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
+                    keepReplacedFolders: replaced.Count > 0)));
+        }
+        catch (Exception ex) when (ModInstallTransactions.UnrestoredTargets(ex) is { Count: > 0 } unrestored)
+        {
+            // Left in neither state: no record describes these folders now, so they are marked for review (saved like
+            // any review mark) and the backup stays for another try (PR #200 re-check). A refused undo, or one that put
+            // every folder back, changed nothing and keeps the records as they are.
+            CopyDeploymentLedger ledger = CopyLedger(repository);
+            foreach (string folder in unrestored) ledger.MarkForReview(folder);
+            ReviewMarksSaved saved = SaveRecordsOrMarkForReview(repository, [.. unrestored]);
+            string note = T("InstallTransactions.UndoIncompleteFoldersNeedReview", string.Join(Environment.NewLine, unrestored))
+                + saved switch
+                {
+                    ReviewMarksSaved.InJournal => Environment.NewLine + T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName),
+                    ReviewMarksSaved.NotSaved => Environment.NewLine + T("CombinationPresets.ReviewMarksNotSaved"),
+                    _ => string.Empty
+                };
+            throw new IOException(ex.Message + Environment.NewLine + note, ex);
+        }
         // The folders are as they were before the install, and so are their copy records (review finding 06). The
         // records must reach the disk: otherwise the old ones would name the wrong Mod after a restart, so the folders
         // are then marked for review beside the settings, and the user is told (PR #200 re-check).

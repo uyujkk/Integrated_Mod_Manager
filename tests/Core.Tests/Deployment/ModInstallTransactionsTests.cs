@@ -478,6 +478,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         {
             Exception error = Assert.ThrowsAny<Exception>(() => Rollback(path));
             Assert.Null(ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+            Assert.Empty(ModInstallTransactions.UnrestoredTargets(error));
         }
 
         foreach (string mod in new[] { a, b, c })
@@ -516,6 +517,9 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
         Assert.Equal("current C", File.ReadAllText(Path.Combine(c, "mod.ini")));
         Assert.Empty(Directory.GetDirectories(Target, ".*.restore-*"));
+        // PR #200 re-check: only B is in neither state, and the error names it for the copy records.
+        Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(error));
+        Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(new IOException("localized", error)));
     }
 
     // PR #192 re-check: B's current folder was set aside, then moving its backup in failed. B was not yet counted
@@ -553,6 +557,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         if (scenario == "put back")
         {
             Assert.Same(original, error);
+            Assert.Empty(ModInstallTransactions.UnrestoredTargets(error));
             Assert.Equal("current B", File.ReadAllText(Path.Combine(b, "mod.ini")));
             Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
             return;
@@ -564,6 +569,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
         string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
         Assert.Contains(b + " <- " + displaced, detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(error));
         if (scenario == "target taken") Assert.Equal("someone else", File.ReadAllText(Path.Combine(b, "other.ini")));
     }
 

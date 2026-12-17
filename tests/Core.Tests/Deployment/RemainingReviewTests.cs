@@ -196,6 +196,15 @@ public sealed class RemainingReviewTests : IDisposable
             < undo.IndexOf("SaveRecordsOrMarkForReview(repository, restoredFolders)", StringComparison.Ordinal));
         Assert.Contains("InstallTransactions.UndoRecordsKeptAside", undo, StringComparison.Ordinal);
         Assert.Contains("InstallTransactions.UndoRecordsLost", undo, StringComparison.Ordinal);
+        // PR #200 re-check: an undo left half done marks only the folders in neither state for review, saved strictly;
+        // a refused undo or one that put everything back leaves the records alone.
+        CatchClauseSyntax half = Assert.Single(Method(install, "RollbackInstallTransactionAsync").DescendantNodes().OfType<CatchClauseSyntax>());
+        Assert.Contains("ModInstallTransactions.UnrestoredTargets(ex) is { Count: > 0 }", half.Filter!.ToString(), StringComparison.Ordinal);
+        string halfBody = half.Block.ToString();
+        Assert.True(halfBody.IndexOf("MarkForReview(folder)", StringComparison.Ordinal)
+            < halfBody.IndexOf("SaveRecordsOrMarkForReview(repository", StringComparison.Ordinal));
+        Assert.Contains("throw new IOException", halfBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Delete", halfBody, StringComparison.Ordinal);
 
         // 11: an added Mod gets a state in a preset with loader values.
         Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPreset").ToString(), StringComparison.Ordinal);

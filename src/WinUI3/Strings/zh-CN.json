@@ -599,6 +599,7 @@
   "InstallTransactions.EarlierBackupNotUndone": "此备份由旧版本创建，撤销会替换目标文件夹中现有的文件夹，已停止撤销。",
   "InstallTransactions.EarlierBackupWouldReplaceFolders": "此备份由旧版本创建，当时没有记录目标文件夹实际指向的位置。撤销会替换或移除下列现有文件夹：\n{0}\n\n如果目标文件夹路径上的链接之后被改过，它们可能不是此备份创建的文件夹。这些文件夹都不会被删除，而是在原处改名为“DISABLED 名称 (undo 时间)”，加载器会跳过它们。",
   "InstallTransactions.ReplacedFoldersWereKept": "原有文件夹已保留，并已改名，加载器会跳过它们：\n{0}",
+  "InstallTransactions.UndoIncompleteFoldersNeedReview": "这些文件夹已标为待复核：在你接管之前，它们不属于任何 Mod，也不会被移除或替换。备份已保留。\n{0}",
   "InstallTransactions.UndoRecordsNotSaved": "撤销：归属未保存",
   "InstallTransactions.UndoRecordsKeptAside": "文件已恢复，但哪些副本属于管理器的记录没能保存到设置里。下面这些文件夹已记在设置旁的 {0} 中；下次启动时它们按外部文件夹处理，直到你接管：\n{1}",
   "InstallTransactions.UndoRecordsLost": "文件已恢复，但哪些副本属于管理器的记录没能保存，设置旁的记录文件也写不进去。在设置能保存之前，重启后这些文件夹可能被认成别的 Mod；恢复组合前请先检查：\n{0}",
