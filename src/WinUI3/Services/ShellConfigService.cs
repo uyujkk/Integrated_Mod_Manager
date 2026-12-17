@@ -21,7 +21,11 @@ internal sealed class ShellConfigService(string baseDirectory)
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
     // Neither file exists only on a first install; upgrades keep them, and with them the user's language.
-    public bool IsFirstInstall => !File.Exists(ConfigPath) && !File.Exists(ShellConfigPath);
+    // Settings files that are missing but have backups were lost, not never written (external review P2-31).
+    public bool IsFirstInstall => !File.Exists(ConfigPath) && !File.Exists(ShellConfigPath) && !HasBackup(ConfigPath) && !HasBackup(ShellConfigPath);
+
+    /// <summary>See <see cref="ConfigurationFileStore.HasBackup"/>.</summary>
+    public bool HasBackup(string filePath) => _files.HasBackup(filePath);
 
     /// <summary>The file's text, or its latest valid backup when the file is damaged.</summary>
     public string Read(string filePath, Func<string, bool> validator, out bool restoredFromBackup) =>

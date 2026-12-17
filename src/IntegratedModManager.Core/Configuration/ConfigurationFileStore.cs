@@ -253,6 +253,25 @@ public sealed class ConfigurationFileStore
         }
     }
 
+    /// <summary>
+    /// Whether any backup of <paramref name="filePath"/> is kept (external review P2-31): a missing file with backups was
+    /// lost, not never written, and <see cref="Read"/> then restores the newest valid backup.
+    /// </summary>
+    public bool HasBackup(string filePath)
+    {
+        lock (_sync)
+        {
+            try
+            {
+                return Directory.Exists(_backupDirectory) && BackupsNewestFirst(filePath).Any();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
+
     private IEnumerable<string> BackupsNewestFirst(string filePath) =>
         Directory.EnumerateFiles(_backupDirectory, Path.GetFileName(filePath) + ".*.bak", SearchOption.TopDirectoryOnly)
             .OrderByDescending(File.GetLastWriteTimeUtc);

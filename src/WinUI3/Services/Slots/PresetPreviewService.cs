@@ -288,6 +288,9 @@ internal sealed partial class PresetPreviewService(AppServices services)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LogApplicationIssue("Preset preview delete", ex); }
     }
 
+    // Orphan previews are kept this long (external review P2-32).
+    internal static readonly TimeSpan OrphanPreviewGrace = TimeSpan.FromDays(30);
+
     internal void RemoveOrphanPresetPreviews(BetaShellConfig config)
     {
         string?[] kept = [.. config.ModPersistentSlots.Select(slot => slot.PreviewFile), .. config.ConfigurationProfiles.Select(profile => profile.PreviewFile)];
@@ -295,7 +298,7 @@ internal sealed partial class PresetPreviewService(AppServices services)
         {
             try
             {
-                PreviewCleanupResult result = Store.RemoveOrphans(kept);
+                PreviewCleanupResult result = Store.RemoveOrphans(kept, OrphanPreviewGrace);
                 // What it left in place, and why: a link it will not delete through, or a file it did not write.
                 foreach (PreviewCleanupSkip skip in result.Skipped)
                     LogApplicationIssue("Preset preview cleanup", new IOException($"Left in place ({skip.Reason}): {skip.Path}" + (skip.Link is null ? string.Empty : $" · link {skip.Link}")));

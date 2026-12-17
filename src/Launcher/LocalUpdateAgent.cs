@@ -34,6 +34,8 @@ internal static class LocalUpdateAgent
         "beta-shell.json",
         Path.Combine("WinUI3", "config.ini"),
         Path.Combine("WinUI3", "beta-shell.json"),
+        "copy-review-pending.json",
+        Path.Combine("WinUI3", "copy-review-pending.json"),
         Path.Combine("WinUI3", "cache", "app-index.db"),
         Path.Combine("WinUI3", "cache", "app-index.db-wal"),
         Path.Combine("WinUI3", "cache", "app-index.db-shm")
@@ -748,7 +750,26 @@ internal static class LocalUpdateAgent
     internal static bool IsPreserved(string relativePath)
     {
         return PreservedRelativePaths.Any(path => string.Equals(path, relativePath, StringComparison.OrdinalIgnoreCase))
-            || PreservedDirectoryPrefixes.Any(prefix => relativePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            || PreservedDirectoryPrefixes.Any(prefix => relativePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            || IsRuntimeWorkFile(Path.GetFileName(relativePath));
+    }
+
+    // What the app writes beside its settings (a damaged file kept aside, a write or a restore in progress) and the
+    // download of an update: never the app's own files, so an update neither lists nor deletes them, as
+    // scripts/release-file-policy.ps1 never packages them (external review P2-36).
+    private static readonly string[] RuntimeStateNames = { "config.ini.", "beta-shell.json.", "copy-review-pending.json." };
+    private static readonly string[] RuntimeWorkKinds = { "unreadable-", "tmp-", "restore-" };
+
+    private static bool IsRuntimeWorkFile(string fileName)
+    {
+        if (fileName.EndsWith(".download", StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (string name in RuntimeStateNames)
+        {
+            if (!fileName.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
+            string suffix = fileName.Substring(name.Length);
+            if (RuntimeWorkKinds.Any(kind => suffix.StartsWith(kind, StringComparison.OrdinalIgnoreCase))) return true;
+        }
+        return false;
     }
 
     internal static string GetRelativePath(string root, string path)

@@ -80,7 +80,8 @@ internal sealed class ConfigurationService(AppServices services)
             Provisional = true
         };
 
-        if (!File.Exists(_services.ShellConfig.ShellConfigPath))
+        // A missing file with backups was lost: its newest valid backup is read below (external review P2-31).
+        if (!File.Exists(_services.ShellConfig.ShellConfigPath) && !_services.ShellConfig.HasBackup(_services.ShellConfig.ShellConfigPath))
         {
             fallbackRepository = SlotService.TryCreatePersistentDemoRepository() ?? fallbackRepository;
             _services.Repositories.Items.Add(fallbackRepository);
@@ -98,11 +99,12 @@ internal sealed class ConfigurationService(AppServices services)
         bool loadedFromFile = false, repositoriesFromFile = false;
         try
         {
-            string shellJson = ReadConfigurationTextWithRecovery(_services.ShellConfig.ShellConfigPath, BetaShellConfig.IsValidText);
+            string shellJson = ReadConfigurationTextWithRecovery(_services.ShellConfig.ShellConfigPath, BetaShellConfig.IsValidText, out bool restoredShell);
             BetaShellConfig? config = JsonSerializer.Deserialize<BetaShellConfig>(shellJson);
             _services.ShellConfig.ExtensionData = config?.ExtensionData;
             if (config is not null) RepositoryGameMigration.Apply(config, DefaultGameName, OnlineSourceRules.DefaultCategoryId);
-            if (config is not null) _services.PresetPreviews.RemoveOrphanPresetPreviews(config);
+            // Settings restored from a backup may not refer to newer previews yet: no cleanup now (external review P2-32).
+            if (config is not null && !restoredShell) _services.PresetPreviews.RemoveOrphanPresetPreviews(config);
             if (config?.Repositories is { Count: > 0 })
             {
                 _services.Repositories.Items.AddRange(config.Repositories.Where(repository => !string.IsNullOrWhiteSpace(repository.Id)));
@@ -551,7 +553,7 @@ internal sealed class ConfigurationService(AppServices services)
         _links.Clear();
         _services.Tracking.Origins.Clear();
 
-        if (!File.Exists(_services.ShellConfig.ConfigPath))
+        if (!File.Exists(_services.ShellConfig.ConfigPath) && !_services.ShellConfig.HasBackup(_services.ShellConfig.ConfigPath))
         {
             return;
         }
@@ -639,11 +641,16 @@ internal sealed class ConfigurationService(AppServices services)
     }
 
     private string ReadConfigurationTextWithRecovery(string filePath, Func<string, bool> validator)
+        => ReadConfigurationTextWithRecovery(filePath, validator, out _);
+
+    private string ReadConfigurationTextWithRecovery(string filePath, Func<string, bool> validator, out bool restoredFromBackup)
     {
-        string text = _services.ShellConfig.Read(filePath, validator, out bool restoredFromBackup, out string? damagedCopy);
+        bool missing = !File.Exists(filePath);
+        string text = _services.ShellConfig.Read(filePath, validator, out restoredFromBackup, out string? damagedCopy);
         if (restoredFromBackup)
         {
-            _services.Workspace.Status = damagedCopy is null
+            _services.Workspace.Status = missing ? T("Configuration.MissingAndBackupRestored", Path.GetFileName(filePath))
+                : damagedCopy is null
                 ? T("Configuration.WasDamagedAndTheLatestBackup", Path.GetFileName(filePath))
                 : T("Configuration.DamagedFileKeptAndBackupRestored", Path.GetFileName(filePath), Path.GetFileName(damagedCopy));
         }

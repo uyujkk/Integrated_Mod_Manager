@@ -71,8 +71,13 @@ public sealed class PresetPreviewStore(string root)
     /// itself, one of its parents or a repository folder), and keeps everything else; the result says what it left
     /// and why, for the log.
     /// </summary>
-    public PreviewCleanupResult RemoveOrphans(IEnumerable<string?> kept)
+    /// <param name="keepNewerThan">
+    /// Orphans written within this time are kept (external review P2-32): settings restored from an older backup do not
+    /// yet refer to the previews of presets made after it, and those must survive until the settings are repaired.
+    /// </param>
+    public PreviewCleanupResult RemoveOrphans(IEnumerable<string?> kept, TimeSpan? keepNewerThan = null, DateTime? nowUtc = null)
     {
+        DateTime cutoff = (nowUtc ?? DateTime.UtcNow) - (keepNewerThan ?? TimeSpan.Zero);
         var skipped = new List<PreviewCleanupSkip>();
         if (!Directory.Exists(_root)) return new PreviewCleanupResult(0, skipped);
         if (LinkInPath(_root) is string link)
@@ -102,6 +107,7 @@ public sealed class PresetPreviewStore(string root)
                     continue;
                 }
                 if (keep.Contains(entry)) continue;
+                if (keepNewerThan is not null && File.GetLastWriteTimeUtc(entry) > cutoff) continue;
                 if (!IsOwnedFile(Path.GetFileName(entry)) || IsLink(entry))
                 {
                     skipped.Add(new PreviewCleanupSkip(entry, PreviewCleanupSkipReason.NotAPreview, null));

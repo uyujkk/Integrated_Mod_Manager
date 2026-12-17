@@ -16,6 +16,22 @@ namespace IntegratedModManager.EndfieldLaunch;
 /// Launch calls back into the manager. Only seven launch fields change; a field-level
 /// restore point is kept and every write is refused if another program changed the file.
 /// </summary>
+/// <summary>
+/// What a setup wrote, filled in just before each write (external review P2-35): the caller can tell what a failed
+/// setup changed and undo exactly that, without reading the files back.
+/// </summary>
+public sealed class XxmiSetupWrites
+{
+    /// <summary>The full-file backup of XXMI's configuration before the setup.</summary>
+    public string? Backup { get; internal set; }
+
+    /// <summary>The restore point's text, once its write began.</summary>
+    public string? State { get; internal set; }
+
+    /// <summary>XXMI's configuration text, once its write began.</summary>
+    public string? Config { get; internal set; }
+}
+
 public sealed class XxmiIntegration
 {
     public const string GameOnlyArguments = "--endfield-game-only --from-xxmi";
@@ -210,7 +226,7 @@ public sealed class XxmiIntegration
 
     /// <summary>Backs up XXMI's config, records the first restore point, then points EFMI at the manager.</summary>
     /// <returns>The full-file backup path.</returns>
-    public string Apply(LaunchProfile profile, string? restoreStatePath = null, bool allowConfigured = false)
+    public string Apply(LaunchProfile profile, string? restoreStatePath = null, bool allowConfigured = false, XxmiSetupWrites? writes = null)
     {
         string path = ConfigPath(profile.Xxmi);
         string stateFile = restoreStatePath ?? _store.RestoreStatePath;
@@ -251,6 +267,7 @@ public sealed class XxmiIntegration
 
         string backup = path + ".imm-endfield-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".bak";
         File.WriteAllText(backup, original, new UTF8Encoding(false));
+        if (writes is not null) writes.Backup = backup;
 
         // Re-adapting over our own (or the old bridge's) command keeps the first restore point,
         // which still holds the user's fields from before any bridge was involved.
@@ -297,8 +314,11 @@ public sealed class XxmiIntegration
             applied[key] = new JsonObject { ["exists"] = efmi.ContainsKey(key), ["value"] = efmi[key]?.DeepClone() };
         state["applied"] = applied;
         state["schema"] = 3;
-        LaunchStore.WriteAtomic(stateFile, state.ToJsonString(JsonOptions));
-        LaunchStore.WriteAtomic(path, document.ToJsonString(JsonOptions));
+        string stateText = state.ToJsonString(JsonOptions), configText = document.ToJsonString(JsonOptions);
+        if (writes is not null) writes.State = stateText;
+        LaunchStore.WriteAtomic(stateFile, stateText);
+        if (writes is not null) writes.Config = configText;
+        LaunchStore.WriteAtomic(path, configText);
         PruneSetupBackups(path, state["backup"]?.ToString());
         return backup;
     }
