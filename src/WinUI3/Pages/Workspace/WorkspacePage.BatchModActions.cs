@@ -99,11 +99,23 @@ public sealed partial class WorkspacePage
         }
         string loaderRoot = (repository.TargetPath ?? string.Empty).Trim();
         var links = new Dictionary<SecondLevelFolderItem, IReadOnlyList<string>>();
+        // Each folder as it is when the user is asked: only these are deleted (main review P1-04).
+        var confirmedFolders = new Dictionary<SecondLevelFolderItem, ModFolderIdentity>();
         // A Mod whose links could not be listed is kept: deleting it could leave links to a missing folder. That
         // includes a loader folder that is set but cannot be reached right now (issue #109).
         var unverified = new List<string>();
         foreach (SecondLevelFolderItem mod in mods)
         {
+            try
+            {
+                confirmedFolders[mod] = await Task.Run(() => ModFolderRemoval.Capture(mod.Path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _host.LogApplicationIssue("Read Mod folder before delete", ex);
+                unverified.Add(mod.Name + ": " + ex.Message);
+                continue;
+            }
             LinkScanResult scan = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(mod.Path, loaderRoot));
             if (scan.IsComplete)
             {
@@ -140,8 +152,13 @@ public sealed partial class WorkspacePage
             {
                 if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
                     throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
-                ModFolderRemovalResult removed = RemoveModAndItsLinks(mod, links[mod]);
+                ModFolderRemovalResult removed = RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod]);
                 if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
+            }
+            catch (ModFolderChangedException ex)
+            {
+                _host.LogApplicationIssue("Batch delete Mod", ex);
+                failed.Add(mod.Name + ": " + T("BatchMods.ChangedAfterDeleteConfirmed", ex.Location));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
             {

@@ -41,7 +41,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         Directory.CreateDirectory(other);
         string otherLink = Link("Other", other);
 
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(_mod, [link, otherLink]);
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [link, otherLink]);
 
         Assert.Null(result.Leftover);
         Assert.False(Directory.Exists(_mod));
@@ -56,7 +56,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string link = Link("Skin", _mod);
         using (new FileStream(Path.Combine(_mod, "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(_mod, [link]));
+            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [link]));
         }
 
         Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(_mod, "mod.ini")));
@@ -71,7 +71,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string held = Link("B-Skin", _mod);
         using (SafeFileHandle handle = OpenLinkItself(held))
         {
-            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(_mod, [first, held]));
+            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [first, held]));
         }
 
         Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(_mod, "mod.ini")));
@@ -89,7 +89,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         Assert.True(CreateHardLinkW(Path.Combine(_root, "elsewhere.ini"), locked, IntPtr.Zero), new Win32Exception().Message);
         File.SetAttributes(locked, FileAttributes.ReadOnly);
 
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(_mod, [link]);
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [link]);
 
         Assert.False(Directory.Exists(_mod));
         Assert.False(Directory.Exists(link));
@@ -114,7 +114,82 @@ public sealed class ModFolderRemovalTests : IDisposable
         Assert.DoesNotContain("DeleteDirectoryTreeSafely", body, StringComparison.Ordinal);
         Assert.DoesNotContain("RemoveLink(", body, StringComparison.Ordinal);
         string batch = File.ReadAllText(Path.Combine(pages, "WorkspacePage.BatchModActions.cs"));
-        Assert.Contains("RemoveModAndItsLinks(mod, links[mod])", batch, StringComparison.Ordinal);
+        Assert.Contains("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", batch, StringComparison.Ordinal);
+    }
+
+    // Main review P1-04: a folder swapped in at the confirmed path after the confirmation is neither deleted nor
+    // stripped of its links; it is back at its path and the caller learns where it is.
+    [Fact]
+    public void Remove_RefusesAFolderSwappedInAfterTheConfirmation()
+    {
+        string link = Link("Skin", _mod);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        string original = Path.Combine(_root, "Original");
+        Directory.Move(_mod, original);
+        Directory.CreateDirectory(_mod);
+        File.WriteAllText(Path.Combine(_mod, "mod.ini"), "hash = 2, another Mod");
+
+        ModFolderChangedException error = Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, [link]));
+
+        Assert.Equal(_mod, error.Location);
+        Assert.Equal("hash = 2, another Mod", File.ReadAllText(Path.Combine(_mod, "mod.ini")));
+        Assert.True(DirectoryLinkDeployment.PointsTo(link, _mod));
+        Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(original, "mod.ini")));
+        Assert.Equal(["Skin"], Directory.GetDirectories(Path.GetDirectoryName(_mod)!).Select(Path.GetFileName));
+    }
+
+    // The same when a Mod was put in place with the same file names (an update or a re-import meanwhile).
+    [Fact]
+    public void Remove_RefusesAFolderWhoseFilesChangedAfterTheConfirmation()
+    {
+        string link = Link("Skin", _mod);
+        Directory.CreateDirectory(Path.Combine(_mod, "Textures"));
+        File.WriteAllText(Path.Combine(_mod, "Textures", "body.dds"), "old texture");
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        File.WriteAllText(Path.Combine(_mod, "Textures", "body.dds"), "a new texture of another length");
+
+        Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, [link]));
+
+        Assert.Equal("a new texture of another length", File.ReadAllText(Path.Combine(_mod, "Textures", "body.dds")));
+        Assert.True(DirectoryLinkDeployment.PointsTo(link, _mod));
+        Assert.Equal(["Skin"], Directory.GetDirectories(Path.GetDirectoryName(_mod)!).Select(Path.GetFileName));
+    }
+
+    // A folder added inside counts as a change too; an unchanged folder is still deleted after a second capture.
+    [Fact]
+    public void Remove_RefusesAnAddedFolderAndDeletesTheUnchangedOne()
+    {
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        Directory.CreateDirectory(Path.Combine(_mod, "Added"));
+        Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, []));
+        Assert.True(Directory.Exists(Path.Combine(_mod, "Added")));
+
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), []);
+
+        Assert.Null(result.Leftover);
+        Assert.False(Directory.Exists(_mod));
+    }
+
+    // Both delete paths take the folder before the confirmation and hand it to the removal after it.
+    [Fact]
+    public void Wiring_BothDeletesRemoveOnlyTheFolderTakenBeforeTheConfirmation()
+    {
+        string pages = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
+        var root = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(pages, "WorkspacePage.LocalLibrary.cs"))).GetRoot();
+        string single = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "OnDeleteSecondLevelClicked").ToString();
+        int capture = single.IndexOf("ModFolderRemoval.Capture(item.Path)", StringComparison.Ordinal);
+        int confirm = single.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
+        int remove = single.IndexOf("RemoveModAndItsLinks(item, deployedLinks, confirmedFolder)", StringComparison.Ordinal);
+        Assert.True(capture > 0 && capture < confirm && confirm < remove);
+        Assert.True(single.IndexOf("catch (ModFolderChangedException", remove, StringComparison.Ordinal) > remove);
+
+        var batchRoot = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(pages, "WorkspacePage.BatchModActions.cs"))).GetRoot();
+        string batch = batchRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DeleteModsAsync").ToString();
+        capture = batch.IndexOf("ModFolderRemoval.Capture(mod.Path)", StringComparison.Ordinal);
+        confirm = batch.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
+        remove = batch.IndexOf("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", StringComparison.Ordinal);
+        Assert.True(capture > 0 && capture < confirm && confirm < remove);
+        Assert.True(batch.IndexOf("catch (ModFolderChangedException", remove, StringComparison.Ordinal) > remove);
     }
 
     private string Link(string name, string target)
