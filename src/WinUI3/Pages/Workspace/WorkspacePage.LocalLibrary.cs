@@ -478,7 +478,7 @@ public sealed partial class WorkspacePage
             SetBusyState(true);
             try
             {
-                confirmedFolder = await Task.Run(() => ModFolderRemoval.Capture(item.Path));
+                confirmedFolder = await Task.Run(() => ModFolderRemoval.Capture(item.Path, ownerSource));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

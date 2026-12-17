@@ -122,7 +122,7 @@ public sealed partial class WorkspacePage
             {
                 try
                 {
-                    confirmedFolders[mod] = await Task.Run(() => ModFolderRemoval.Capture(mod.Path));
+                    confirmedFolders[mod] = await Task.Run(() => ModFolderRemoval.Capture(mod.Path, repository.SourcePath));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

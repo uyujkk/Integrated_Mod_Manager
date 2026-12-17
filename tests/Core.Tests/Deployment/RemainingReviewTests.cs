@@ -472,6 +472,119 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("_modList.VisibleMods.Where(mod => IsInRepository(mod.Path, repository))", batch, StringComparison.Ordinal);
     }
 
+    // Pre-release review (P1-2): the updater puts the journal and the marker on disk before it changes the install, and
+    // removes the marker only once every new file is in place; the launcher puts a cut-off update back before the app
+    // starts; a fresh Setup install removes a stale marker. The marker has one name in all three.
+    [Fact]
+    public void Wiring_AnUpdateCutOffIsPutBackBeforeTheAppStarts()
+    {
+        string root = RepositoryRoot();
+        string agent = File.ReadAllText(Path.Combine(root, "src", "Launcher", "LocalUpdateAgent.cs"));
+        string launcher = File.ReadAllText(Path.Combine(root, "src", "Launcher", "WinUILauncher.cs"));
+        string setup = File.ReadAllText(Path.Combine(root, "installer", "IntegratedModManager.iss"));
+        string main = agent[agent.IndexOf("private static int Main(", StringComparison.Ordinal)..];
+        int begin = main.IndexOf("BeginUpdateJournal(", StringComparison.Ordinal);
+        int copy = main.IndexOf("CopyPayload(payloadRoot", StringComparison.Ordinal);
+        int manifest = main.IndexOf("WriteUpdateBackupManifest(updateBackupRoot", StringComparison.Ordinal);
+        int starting = main.IndexOf("MarkUpdateStarting(installRoot, updateBackupRoot, trialToken);", manifest, StringComparison.Ordinal);
+        int start = main.IndexOf("Process launcherProcess = Process.Start(", StringComparison.Ordinal);
+        int seen = main.IndexOf("WaitForTrialReady(installRoot, trialToken", StringComparison.Ordinal);
+        int end = main.IndexOf("EndUpdateJournal(installRoot);", seen, StringComparison.Ordinal);
+        int success = main.IndexOf("RecordUpdateSuccess(", StringComparison.Ordinal);
+        // The marker stays until the new version is seen running (PR #204 re-review).
+        Assert.True(begin > 0 && begin < copy && copy < manifest && manifest < starting && starting < start
+            && start < seen && seen < end && end < success);
+        // Nothing is put back, and no copy touched, by an update that never wrote its journal.
+        string failure = main[main.IndexOf("catch (Exception ex)", success, StringComparison.Ordinal)..];
+        int guarded = failure.IndexOf("if (journalBegun)", StringComparison.Ordinal);
+        Assert.True(guarded > 0 && guarded < failure.IndexOf("MarkUpdateRollingBack(", StringComparison.Ordinal)
+            && failure.IndexOf("MarkUpdateRollingBack(", StringComparison.Ordinal) < failure.IndexOf("RollBackFiles(", StringComparison.Ordinal));
+        Assert.Contains("if (restored && !lockRefused)", failure, StringComparison.Ordinal);
+        Assert.Contains("recover-install-root", main, StringComparison.Ordinal);
+
+        string launch = launcher[launcher.IndexOf("private static void Main(string[] args)", StringComparison.Ordinal)..];
+        Assert.True(launch.IndexOf("RecoverInterruptedUpdate(baseDirectory", StringComparison.Ordinal)
+            is > 0 and var recover && recover < launch.IndexOf("Process.Start(startInfo)", StringComparison.Ordinal));
+        Assert.Contains("--recover-install-root", launcher, StringComparison.Ordinal);
+        foreach (string source in new[] { agent, launcher })
+            Assert.Contains("PendingUpdateMarkerName = \".update-in-progress\"", source, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\.update-in-progress\"", setup, StringComparison.Ordinal);
+    }
+
+    // The app's report for an update's trial start: this trial's token and the reporting process, nothing for an
+    // ordinary start; LocalUpdateAgent.TryReadTrialReport reads these lines.
+    [Fact]
+    public void UpdateTrialSignal_ReportsTheTokenAndProcessOnlyForATrial()
+    {
+        string install = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "imm-trial-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            string report = Path.Combine(install, IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReadyFilePrefix + "abc");
+            IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(install, null, 42);
+            Assert.Empty(Directory.GetFiles(install));
+            IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(install, "abc", 42);
+            Assert.Equal(["token=abc", "pid=42"], File.ReadAllLines(report));
+            // A token from the environment that is not the updater's names no trial and leads nowhere else.
+            Assert.Throws<ArgumentException>(() => IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(install, "..\\x", 42));
+            Assert.Empty(Directory.GetFiles(install, "*.tmp"));
+            Assert.Equal(install, IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.InstallRootOf(Path.Combine(install, "WinUI3") + Path.DirectorySeparatorChar));
+        }
+        finally { Directory.Delete(install, recursive: true); }
+    }
+
+    // PR #204 re-review: the update and the recovery share one lock, so a start during an update neither recovers nor
+    // starts the app. The launcher (C# 5, its own compiler) and the agent build the lock name with the same code.
+    [Fact]
+    public void Wiring_UpdateAndRecoveryShareOneLock()
+    {
+        string root = RepositoryRoot();
+        string agent = File.ReadAllText(Path.Combine(root, "src", "Launcher", "LocalUpdateAgent.cs"));
+        string launcher = File.ReadAllText(Path.Combine(root, "src", "Launcher", "WinUILauncher.cs"));
+        static string LockNameMethod(string source)
+        {
+            int start = source.IndexOf("internal static string UpdateLockName(", StringComparison.Ordinal);
+            Assert.True(start > 0);
+            int end = source.IndexOf("\n    }", start, StringComparison.Ordinal);
+            return string.Concat(source[start..end].Where(c => !char.IsWhiteSpace(c)));
+        }
+        Assert.Equal(LockNameMethod(agent), LockNameMethod(launcher));
+
+        string main = agent[agent.IndexOf("private static int Main(", StringComparison.Ordinal)..];
+        int locked = main.IndexOf("updateLock = TryAcquireUpdateLock(installRoot", StringComparison.Ordinal);
+        int unfinished = main.IndexOf("EnsureNoUnfinishedUpdate(installRoot);", StringComparison.Ordinal);
+        int begin = main.IndexOf("BeginUpdateJournal(", StringComparison.Ordinal);
+        Assert.True(locked > 0 && locked < unfinished && unfinished < begin);
+        Assert.Contains("RecoverUnderLock(Path.GetFullPath(recoverRoot)", main, StringComparison.Ordinal);
+
+        string recover = launcher[launcher.IndexOf("private static bool RecoverInterruptedUpdate(", StringComparison.Ordinal)..];
+        int check = recover.IndexOf("UpdateStillRunning(installRoot)", StringComparison.Ordinal);
+        Assert.True(check > 0 && check < recover.IndexOf("Process.Start(startInfo)", StringComparison.Ordinal));
+        // The launcher the update starts while it waits starts the app: the marker then says "starting".
+        Assert.True(recover.IndexOf("MarkerSaysStarting(marker)", check, StringComparison.Ordinal)
+            < recover.IndexOf("MessageBox.Show(", check, StringComparison.Ordinal));
+        Assert.Contains("\"phase=starting\"", launcher, StringComparison.Ordinal);
+        // PR #204 third review: the lock is checked before the marker, so a start while the update still prepares
+        // (no marker yet) waits too; only the launcher the update started, with its token, starts the app, and the
+        // app it starts confirms the update with the same token.
+        Assert.True(check < recover.IndexOf("if (!File.Exists(marker))", StringComparison.Ordinal));
+        Assert.Contains("\"token=\" + trialToken", launcher, StringComparison.Ordinal);
+        Assert.Contains("Arguments = \"--update-trial \" + trialToken", main, StringComparison.Ordinal);
+        Assert.Contains("startInfo.EnvironmentVariables[\"IMM_UPDATE_TRIAL\"] = acceptedTrialToken", launcher, StringComparison.Ordinal);
+        Assert.Equal("IMM_UPDATE_TRIAL", IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.EnvironmentVariable);
+        Assert.Contains("TrialReadyFilePrefix = \"" + IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReadyFilePrefix + "\"", agent, StringComparison.Ordinal);
+        // PR #204 fourth review: the report is removed only by the update whose trial it is.
+        string cleanUp = main[main.IndexOf("finally", main.IndexOf("catch (Exception ex)", StringComparison.Ordinal), StringComparison.Ordinal)..];
+        Assert.Contains("if (trialToken != null)", cleanUp, StringComparison.Ordinal);
+        Assert.Contains("DeleteTrialReport(installRoot, trialToken);", cleanUp, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(main, @"DeleteTrialReport\(installRoot"));
+        string app = File.ReadAllText(Path.Combine(root, "src", "WinUI3", "App.xaml.cs"));
+        Assert.True(app.IndexOf("_window.Activate();", StringComparison.Ordinal) < app.IndexOf("ReportUpdateTrial();", StringComparison.Ordinal));
+        // The app started again while the update prepared is found before anything is written.
+        Assert.True(main.IndexOf("IsApplicationRunningFrom(installRoot)", StringComparison.Ordinal) is > 0 and var running
+            && running < main.IndexOf("BeginUpdateJournal(", StringComparison.Ordinal));
+        Assert.Contains("StartingPhaseLine = \"phase=starting\"", agent, StringComparison.Ordinal);
+    }
+
     // PR #200 seventh review: a take-over is for the folders the preview showed, unchanged; the records are saved
     // strictly when they changed, whatever the mode; after a failed rollback only the folders it touched and did not put
     // back are marked for review.

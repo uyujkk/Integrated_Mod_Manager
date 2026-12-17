@@ -486,6 +486,48 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
     }
 
+    // Pre-release review (P1-3): when a rollback fails, what it already restored is taken away again. Another program
+    // replaces the restored B right before that: the folder now at B is not deleted (it was checked where it stood,
+    // then deleted by path before); it stays at B, and the error names B.
+    [Fact]
+    public void Rollback_TakingBackARestoredFolderNeverDeletesOneSwappedInMeanwhile()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string c = WriteMod(Target, "C", ("mod.ini", "old c"));
+        string path = Create(a, b, c);
+        foreach (string mod in new[] { a, b, c }) File.WriteAllText(Path.Combine(mod, "mod.ini"), "current " + Path.GetFileName(mod));
+        void SwapB()
+        {
+            SafeDirectoryTree.Delete(b);
+            WriteMod(Target, "B", ("swapped.ini", "another program's folder"));
+        }
+
+        IOException error;
+        using (new FileStream(Path.Combine(c, "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            error = Assert.ThrowsAny<IOException>(() => ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, null,
+                folder =>
+                {
+                    // Where the old code deleted B by its path, right after checking it there.
+                    if (string.Equals(folder, b, StringComparison.OrdinalIgnoreCase)) SwapB();
+                    SafeDirectoryTree.Delete(folder);
+                },
+                (from, to) =>
+                {
+                    // Where the new code moves B aside to check it.
+                    if (string.Equals(from, b, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(to).StartsWith("DISABLED .B.reverted-", StringComparison.Ordinal))
+                        SwapB();
+                    Directory.Move(from, to);
+                }));
+        }
+
+        Assert.Equal("another program's folder", File.ReadAllText(Path.Combine(b, "swapped.ini")));
+        Assert.Contains(Path.GetFullPath(b), ModInstallTransactions.UnrestoredTargets(error), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("current C", File.ReadAllText(Path.Combine(c, "mod.ini")));
+    }
+
     [Fact]
     public void Rollback_WhenAFolderCannotBePutBackTheOthersStillAreAndTheErrorSaysWhereItsContentIs()
     {
@@ -498,12 +540,16 @@ public sealed class ModInstallTransactionsTests : IDisposable
         IOException error;
         using (new FileStream(Path.Combine(c, "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
+            // B is in use: the restored B cannot be moved aside to be taken away (pre-release review: the restored folder
+            // is moved aside and checked before it is deleted, and a folder in use refuses the move).
             error = Assert.Throws<IOException>(() => ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, null,
-                folder =>
+                SafeDirectoryTree.Delete,
+                (from, to) =>
                 {
-                    if (string.Equals(folder, b, StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException("B is in use");
-                    SafeDirectoryTree.Delete(folder);
-                }, Directory.Move));
+                    if (string.Equals(from, b, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(to).StartsWith("DISABLED .B.reverted-", StringComparison.Ordinal))
+                        throw new UnauthorizedAccessException("B is in use");
+                    Directory.Move(from, to);
+                }));
         }
 
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));

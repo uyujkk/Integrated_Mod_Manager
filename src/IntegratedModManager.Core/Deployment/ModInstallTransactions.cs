@@ -467,18 +467,50 @@ public static class ModInstallTransactions
             {
                 // Only what this restore put at the target is removed: a folder that should be empty, or that is not the
                 // backup it restored, came from elsewhere meanwhile and stays, with the set-aside content where it is
-                // and the message saying where (PR #200 re-check).
+                // and the message saying where (PR #200 re-check). What is checked is what was moved: the target goes
+                // aside under a name the loader skips first, so a folder put there after a check is never the one
+                // deleted (pre-release review); one that differs goes back, or stays aside when it cannot.
                 if (Directory.Exists(item.TargetPath) || File.Exists(item.TargetPath))
                 {
-                    if (!item.ExistedBefore || File.Exists(item.TargetPath) || StateOf(item.TargetPath) != RestoredState(item))
+                    if (!item.ExistedBefore || File.Exists(item.TargetPath))
                     {
                         unrestoredTargets.Add(item.TargetPath);
-                        unrestored.Add(Directory.Exists(item.DisplacedPath)
-                            ? $"{item.TargetPath} <- {item.DisplacedPath} (another folder is at the target now)"
-                            : $"{item.TargetPath} (another folder is at the target now)");
+                        unrestored.Add(OtherFolderAtTarget(item, item.TargetPath));
                         continue;
                     }
-                    deleteRestored(item.TargetPath);
+                    string aside = Path.Combine(Path.GetDirectoryName(item.TargetPath)!,
+                        $"DISABLED .{Path.GetFileName(item.TargetPath)}.reverted-{Guid.NewGuid().ToString("N")[..8]}");
+                    move(item.TargetPath, aside);
+                    bool restoredIsLink = item.LinkTarget is not null;
+                    if (StateOf(aside) != RestoredState(item) || restoredIsLink != DirectoryLinkDeployment.IsDirectoryLink(aside))
+                    {
+                        string location = aside;
+                        if (!Directory.Exists(item.TargetPath) && !File.Exists(item.TargetPath))
+                        {
+                            try
+                            {
+                                move(aside, item.TargetPath);
+                                location = item.TargetPath;
+                            }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                            }
+                        }
+                        unrestoredTargets.Add(item.TargetPath);
+                        unrestored.Add(OtherFolderAtTarget(item, location));
+                        continue;
+                    }
+                    // What this restore put there, now aside under a skipped name: the target is free for the content set
+                    // aside before. A copy that cannot be deleted stays under its skipped name, and the message says so.
+                    try
+                    {
+                        if (restoredIsLink) DirectoryLinkDeployment.RemoveLink(aside);
+                        else deleteRestored(aside);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        unrestored.Add($"{aside} (a copy of the backup the restore put at {item.TargetPath}; not deleted: {ex.Message})");
+                    }
                 }
                 if (Directory.Exists(item.DisplacedPath))
                 {
@@ -494,6 +526,18 @@ public static class ModInstallTransactions
             }
         }
         return unrestored;
+    }
+
+    // The message for a target where another folder was found: where that folder is now (normally the target again) and
+    // where the content set aside by the restore is.
+    private static string OtherFolderAtTarget(RestoreItem item, string location)
+    {
+        string found = string.Equals(location, item.TargetPath, StringComparison.OrdinalIgnoreCase)
+            ? "another folder is at the target now"
+            : $"another folder was found at the target and is now at {location}";
+        return Directory.Exists(item.DisplacedPath)
+            ? $"{item.TargetPath} <- {item.DisplacedPath} ({found})"
+            : $"{item.TargetPath} ({found})";
     }
 
     // What the restore put at the target for an item: the link to its folder, or a copy of the backup.

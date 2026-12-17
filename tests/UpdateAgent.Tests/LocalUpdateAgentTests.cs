@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using Xunit;
 
@@ -618,6 +619,318 @@ public sealed class LocalUpdateAgentTests
         ZipArchiveEntry entry = archive.CreateEntry(name);
         using var writer = new StreamWriter(entry.Open());
         writer.Write(content);
+    }
+
+    // Pre-release review (P1-2): an update cut off partway (power loss, a killed process) left old and new files mixed,
+    // because what to put back was written only after the copy. The journal and the marker are on disk before the
+    // install changes; the next start puts the install back exactly as it was and removes the marker.
+    [Fact]
+    public void UpdateCutOffPartway_IsPutBackOnTheNextStart()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string updateBackup = Path.Combine(install, "backups", "updates", "u1");
+        string backupFiles = Path.Combine(updateBackup, "files");
+        Directory.CreateDirectory(Path.Combine(payload, "WinUI3"));
+        Directory.CreateDirectory(Path.Combine(install, "WinUI3"));
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "lib.dll"), "new lib");
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "added.dll"), "added");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "old app");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "lib.dll"), "old lib");
+        File.WriteAllText(Path.Combine(install, ".managed-files.txt"), "WinUI3\\app.dll\nWinUI3\\lib.dll");
+        string agent = Path.Combine(directory.Path, "agent.exe");
+        File.WriteAllText(agent, "agent");
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backupFiles, [], backedUp);
+
+        LocalUpdateAgent.BeginUpdateJournal(install, updateBackup, backupFiles, backedUp,
+            LocalUpdateAgent.FilesTheUpdateWillCreate(payload, install), agent);
+        Assert.True(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+        Assert.Equal("agent", File.ReadAllText(Path.Combine(updateBackup, LocalUpdateAgent.RecoveryAgentName)));
+        // Cut off after part of the copy: one file replaced, one added, one still old.
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "added.dll"), "added");
+
+        List<string> left = LocalUpdateAgent.RecoverInterruptedUpdate(install, out string backupFolder);
+
+        Assert.Empty(left);
+        Assert.Equal(backupFiles, backupFolder);
+        Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+        Assert.Equal("old lib", File.ReadAllText(Path.Combine(install, "WinUI3", "lib.dll")));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "added.dll")));
+        Assert.False(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+    }
+
+    // Without its journal nothing is changed, the marker stays, and the result says why: the launcher then does not
+    // start a possibly mixed install.
+    [Fact]
+    public void UpdateCutOffPartway_WithoutItsJournalNothingChangesAndTheMarkerStays()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = Directory.CreateDirectory(Path.Combine(directory.Path, "install")).FullName;
+        File.WriteAllText(Path.Combine(install, "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName), Path.Combine(directory.Path, "gone"));
+
+        List<string> left = LocalUpdateAgent.RecoverInterruptedUpdate(install, out _);
+
+        Assert.NotEmpty(left);
+        Assert.Equal("new app", File.ReadAllText(Path.Combine(install, "app.dll")));
+        Assert.True(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+    }
+
+    // An update that finished, or a start with no update cut off, has nothing to recover.
+    [Fact]
+    public void FinishedUpdate_LeavesNothingToRecover()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = Directory.CreateDirectory(Path.Combine(directory.Path, "install")).FullName;
+        string updateBackup = Path.Combine(directory.Path, "u1");
+        LocalUpdateAgent.BeginUpdateJournal(install, updateBackup, Path.Combine(updateBackup, "files"), [], [], null);
+        LocalUpdateAgent.EndUpdateJournal(install);
+
+        Assert.False(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+        Assert.Empty(LocalUpdateAgent.RecoverInterruptedUpdate(install, out _));
+    }
+
+    // Pre-release review of PR #204: a start while an update is still at work found the marker and put files back
+    // under the running update. The recovery takes the update's lock first; while the update holds it nothing changes.
+    [Fact]
+    public void Recovery_WhileAnUpdateHoldsTheLock_ChangesNothing()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        using var holder = new LockHolder(install);
+
+        List<string> left = LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.Zero, out _);
+
+        Assert.Single(left);
+        Assert.Equal("new app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+        Assert.True(File.Exists(Path.Combine(install, "WinUI3", "added.dll")));
+        Assert.True(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+
+        holder.Release();
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+    }
+
+    // An update cut off by a killed process leaves its lock behind: that one changes nothing any more, so the
+    // recovery takes it over.
+    [Fact]
+    public void Recovery_TakesOverALockLeftByAnUpdateThatWasKilled()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        var thread = new Thread(() => LocalUpdateAgent.TryAcquireUpdateLock(install, TimeSpan.Zero));
+        thread.Start();
+        thread.Join();
+
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+    }
+
+    // A new update does not start over an earlier one that was cut off: it would replace the only record of what to
+    // put back.
+    [Fact]
+    public void NewUpdate_RefusesWhileAnEarlierOneIsNotPutBack()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+
+        Assert.Throws<InvalidOperationException>(() => LocalUpdateAgent.EnsureNoUnfinishedUpdate(install));
+        LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _);
+        LocalUpdateAgent.EnsureNoUnfinishedUpdate(install);
+    }
+
+    // The launcher that runs the recovery was overwritten in place, so a cut-off write could leave it unable to
+    // start. A file is now never written into: a second name (hard link) for the old file still shows the old
+    // content whole, which a write into it would have changed, and the new file takes the name in one step.
+    [Fact]
+    public void ReplaceFileWhole_NeverWritesIntoTheFileThere()
+    {
+        using var directory = new TemporaryDirectory();
+        string source = Path.Combine(directory.Path, "new.exe");
+        string destination = Path.Combine(directory.Path, "IntegratedModManager.exe");
+        string oldFileByAnotherName = Path.Combine(directory.Path, "old-file.lnk");
+        File.WriteAllText(source, "new launcher");
+        File.WriteAllText(destination, "old launcher");
+        Assert.True(CreateHardLinkW(oldFileByAnotherName, destination, IntPtr.Zero));
+
+        LocalUpdateAgent.ReplaceFileWhole(source, destination);
+
+        Assert.Equal("old launcher", File.ReadAllText(oldFileByAnotherName));
+        Assert.Equal("new launcher", File.ReadAllText(destination));
+        Assert.Empty(Directory.GetFiles(directory.Path, "*" + LocalUpdateAgent.ReplacementSuffix));
+    }
+
+    // Cut off while a copy was being written beside the launcher: the launcher is still the old one, whole, and the
+    // recovery removes the half-written copy.
+    [Fact]
+    public void Recovery_RemovesACopyThatWasBeingWrittenWhenCutOff()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        File.WriteAllText(Path.Combine(install, "IntegratedModManager.exe" + LocalUpdateAgent.ReplacementSuffix), "new laun");
+
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("old launcher", File.ReadAllText(Path.Combine(install, "IntegratedModManager.exe")));
+        Assert.Empty(Directory.GetFiles(install, "*" + LocalUpdateAgent.ReplacementSuffix, SearchOption.AllDirectories));
+    }
+
+    // PR #204 re-review: the clean-up swept every copy in the install folder, so a rollback could delete one another
+    // update was writing. Only copies beside this update's own files go.
+    [Fact]
+    public void Rollback_LeavesCopiesBesideFilesThatAreNotThisUpdates()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        string notOurs = Path.Combine(install, "WinUI3", "other.dll" + LocalUpdateAgent.ReplacementSuffix);
+        File.WriteAllText(notOurs, "another update's copy");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll" + LocalUpdateAgent.ReplacementSuffix), "ours");
+
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("another update's copy", File.ReadAllText(notOurs));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "app.dll" + LocalUpdateAgent.ReplacementSuffix)));
+    }
+
+    // PR #204 re-review: the marker went once every file was in place, before the new version was seen running, so an
+    // update cut off while it waited, or while it put the old files back after a failed start, left nothing for the
+    // next start. The marker now stays, saying "starting", and an update cut off then is still put back.
+    [Fact]
+    public void UpdateCutOffBeforeTheNewVersionWasSeenRunning_IsStillPutBack()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        string updateBackup = File.ReadAllLines(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName))[0];
+        LocalUpdateAgent.MarkUpdateStarting(install, updateBackup, "trial");
+        Assert.Contains(LocalUpdateAgent.StartingPhaseLine, File.ReadAllLines(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+        Assert.Equal("old launcher", File.ReadAllText(Path.Combine(install, "IntegratedModManager.exe")));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "added.dll")));
+        Assert.False(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateHardLinkW(string fileName, string existingFileName, IntPtr securityAttributes);
+
+    // PR #204 re-review: the new version counted as started when any process of the program's path ran, so an old one
+    // started meanwhile could confirm the update. Only a report with this trial's token confirms it, and only from a
+    // process that runs the expected program.
+    [Fact]
+    public void TrialStart_IsConfirmedOnlyByThisTrialsReport()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = directory.Path;
+        using Process self = Process.GetCurrentProcess();
+        string runtime = self.MainModule!.FileName;
+        string report = LocalUpdateAgent.TrialReportPath(install, "ours");
+
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+        File.WriteAllLines(LocalUpdateAgent.TrialReportPath(install, "another"), ["token=another", "pid=" + self.Id]);
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+        File.WriteAllLines(report, ["token=another", "pid=" + self.Id]);
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+
+        File.WriteAllLines(report, ["token=ours", "pid=" + self.Id]);
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", Path.Combine(install, "WinUI3", "ModFolderCopier.WinUI.exe"),
+            TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+        Assert.True(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromSeconds(5), TimeSpan.Zero));
+
+        // Each updater removes only its own trial's report (PR #204 fourth review): one that never started this
+        // trial cannot take the report away from the update that waits for it.
+        LocalUpdateAgent.DeleteTrialReport(install, "another");
+        Assert.True(File.Exists(report));
+        Assert.True(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromSeconds(5), TimeSpan.Zero));
+        LocalUpdateAgent.DeleteTrialReport(install, "ours");
+        Assert.False(File.Exists(report));
+        Assert.False(File.Exists(LocalUpdateAgent.TrialReportPath(install, "another")));
+    }
+
+    // PR #204 re-review: the app could be started again while the update prepared, and the update then wrote under
+    // it. Before it changes anything the update looks for a process of this install's program.
+    [Fact]
+    public void ApplicationStartedAgain_IsFoundBeforeTheUpdateWrites()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = Path.Combine(directory.Path, "install");
+        string program = Path.Combine(install, "WinUI3", "ModFolderCopier.WinUI.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), program);
+        Assert.False(LocalUpdateAgent.IsApplicationRunningFrom(install));
+
+        using Process running = Process.Start(new ProcessStartInfo(program, "-n 30 127.0.0.1")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true
+        })!;
+        try
+        {
+            Assert.True(LocalUpdateAgent.IsApplicationRunningFrom(install));
+            Assert.False(LocalUpdateAgent.IsApplicationRunningFrom(Path.Combine(directory.Path, "other install")));
+        }
+        finally
+        {
+            running.Kill();
+            running.WaitForExit();
+        }
+    }
+
+    // An install with the journal written, one file replaced and one added, as an update cut off partway leaves it.
+    private static (string Install, string BackupFiles) InstallCutOffPartway(string root)
+    {
+        string payload = Path.Combine(root, "payload");
+        string install = Path.Combine(root, "install");
+        string updateBackup = Path.Combine(install, "backups", "updates", "u1");
+        string backupFiles = Path.Combine(updateBackup, "files");
+        Directory.CreateDirectory(Path.Combine(payload, "WinUI3"));
+        Directory.CreateDirectory(Path.Combine(install, "WinUI3"));
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "added.dll"), "added");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "old app");
+        File.WriteAllText(Path.Combine(payload, "IntegratedModManager.exe"), "new launcher");
+        File.WriteAllText(Path.Combine(install, "IntegratedModManager.exe"), "old launcher");
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backupFiles, [], backedUp);
+        LocalUpdateAgent.BeginUpdateJournal(install, updateBackup, backupFiles, backedUp,
+            LocalUpdateAgent.FilesTheUpdateWillCreate(payload, install), null);
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "added.dll"), "added");
+        return (install, backupFiles);
+    }
+
+    // Holds the update lock on a thread of its own, as an update in another process would, until released.
+    private sealed class LockHolder : IDisposable
+    {
+        private readonly ManualResetEventSlim _taken = new();
+        private readonly ManualResetEventSlim _release = new();
+        private readonly Thread _thread;
+
+        public LockHolder(string installRoot)
+        {
+            _thread = new Thread(() =>
+            {
+                using LocalUpdateAgent.UpdateLock held = LocalUpdateAgent.TryAcquireUpdateLock(installRoot, TimeSpan.Zero);
+                _taken.Set();
+                _release.Wait();
+            });
+            _thread.Start();
+            _taken.Wait();
+        }
+
+        public void Release()
+        {
+            _release.Set();
+            _thread.Join();
+        }
+
+        public void Dispose()
+        {
+            if (_thread.IsAlive) Release();
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

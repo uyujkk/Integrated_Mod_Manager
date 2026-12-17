@@ -47,9 +47,27 @@ public partial class App : Application
     {
         _window = new MainWindow();
         _window.Activate();
+        ReportUpdateTrial();
 #if IMM_SHORTCUT_BENCHMARK
         _ = ((MainWindow)_window).RunShortcutBenchmarkAsync();
 #endif
+    }
+
+    // Started by an update to see the new version run: the window is up, so the update may keep it (PR #204 re-review).
+    // Without the report the updater puts the old version back.
+    private static void ReportUpdateTrial()
+    {
+        string? token = Environment.GetEnvironmentVariable(IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.EnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(token)) return;
+        try
+        {
+            IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(
+                IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.InstallRootOf(AppContext.BaseDirectory), token, Environment.ProcessId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            MainWindow.LogApplicationIssueWithStack("Report the update's trial start", ex);
+        }
     }
 
     // A second launch from the same install directory was redirected here.
