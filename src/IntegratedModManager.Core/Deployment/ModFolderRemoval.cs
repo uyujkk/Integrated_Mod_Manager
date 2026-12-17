@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using IntegratedModManager.Core.Infrastructure;
+using Microsoft.Win32.SafeHandles;
 
 namespace IntegratedModManager.Core.Deployment;
 
@@ -10,12 +12,13 @@ namespace IntegratedModManager.Core.Deployment;
 public sealed record ModFolderRemovalResult(string? Leftover, Exception? LeftoverError);
 
 /// <summary>
-/// A Mod folder as the user saw it when they were asked to confirm its delete (main review P1-04): its full path and a
-/// fingerprint of the folder's creation time and of every entry in it (name, size, last write time, link target).
-/// Take it with <see cref="ModFolderRemoval.Capture"/> before the confirmation and hand it to
-/// <see cref="ModFolderRemoval.Remove"/> after it.
+/// A Mod folder as the user saw it when they were asked to confirm its delete (main review P1-04): its full path, the
+/// folder's Windows file ID (volume serial number and file index, kept by a rename on the same volume, new for any other
+/// folder put at that path) and a fingerprint of every entry in it (name, size, last write time, link target and the
+/// SHA-256 of each file's content). Take it with <see cref="ModFolderRemoval.Capture"/> before the confirmation and
+/// hand it to <see cref="ModFolderRemoval.Remove"/> after it.
 /// </summary>
-public sealed record ModFolderIdentity(string Path, string Fingerprint);
+public sealed record ModFolderIdentity(string Path, string FolderId, string Fingerprint);
 
 /// <summary>
 /// The folder found at the confirmed path is not the one the user confirmed: nothing was deleted and no link was removed.
@@ -47,7 +50,7 @@ public static class ModFolderRemoval
         ArgumentException.ThrowIfNullOrWhiteSpace(modPath);
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath));
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("The Mod folder does not exist: " + folder);
-        return new ModFolderIdentity(folder, Fingerprint(folder));
+        return new ModFolderIdentity(folder, FolderId(folder), Fingerprint(folder));
     }
 
     /// <summary>
@@ -68,10 +71,14 @@ public static class ModFolderRemoval
         Directory.Move(folder, staged);
 
         // Checked once the folder is aside, where nothing else writes into it: what is deleted is what was confirmed.
-        string? found;
-        try { found = Fingerprint(staged); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { found = null; }
-        if (!string.Equals(found, confirmed.Fingerprint, StringComparison.Ordinal))
+        bool same;
+        try
+        {
+            same = string.Equals(FolderId(staged), confirmed.FolderId, StringComparison.Ordinal)
+                && string.Equals(Fingerprint(staged), confirmed.Fingerprint, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { same = false; }
+        if (!same)
         {
             string location = MoveBackUnchanged(folder, staged);
             throw new ModFolderChangedException(location,
@@ -134,8 +141,8 @@ public static class ModFolderRemoval
         }
     }
 
-    // The folder's creation time and every entry below it, links not followed: a folder swapped in at the same path
-    // differs in at least one of them. Moving the folder aside changes none of them.
+    // Every entry below the folder, links not followed, with each file's content: a file changed in place differs here
+    // even when its size and write time were kept. Moving the folder aside changes none of it.
     private static string Fingerprint(string root)
     {
         var entries = new List<string>();
@@ -160,13 +167,61 @@ public static class ModFolderRemoval
                 else
                 {
                     var file = (FileInfo)entry;
-                    entries.Add("F|" + relative + "|" + file.Length + "|" + file.LastWriteTimeUtc.Ticks);
+                    entries.Add("F|" + relative + "|" + file.Length + "|" + file.LastWriteTimeUtc.Ticks + "|" + ContentHash(file.FullName));
                 }
             }
         }
         entries.Sort(StringComparer.Ordinal);
-        var text = new StringBuilder().Append(Directory.GetCreationTimeUtc(root).Ticks).Append('\n');
+        var text = new StringBuilder();
         foreach (string entry in entries) text.Append(entry).Append('\n');
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
+
+    private static string ContentHash(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    // The folder itself, not what is at its path: the same folder keeps this ID when renamed on its volume.
+    private static string FolderId(string folder)
+    {
+        if (!OperatingSystem.IsWindows()) return string.Empty;
+        using SafeFileHandle handle = CreateFileW(folder, FileReadAttributes, FileShareAll, IntPtr.Zero, OpenExisting,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid) throw new IOException("Could not open the folder " + folder + ": " + Marshal.GetLastPInvokeErrorMessage());
+        if (!GetFileInformationByHandle(handle, out ByHandleFileInformation information))
+            throw new IOException("Could not read the folder ID of " + folder + ": " + Marshal.GetLastPInvokeErrorMessage());
+        return $"{information.VolumeSerialNumber:X8}-{information.FileIndexHigh:X8}{information.FileIndexLow:X8}";
+    }
+
+    private const uint FileReadAttributes = 0x80;
+    private const uint FileShareAll = 0x7;
+    private const uint OpenExisting = 3;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
+
+    // BY_HANDLE_FILE_INFORMATION: its FILETIME fields are two DWORDs, so 4-byte packing keeps the layout.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public long CreationTime;
+        public long LastAccessTime;
+        public long LastWriteTime;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+        uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
 }

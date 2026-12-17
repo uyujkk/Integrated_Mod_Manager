@@ -470,6 +470,7 @@ public sealed partial class WorkspacePage
             string loaderRoot = (_services.Repositories.Selected?.TargetPath ?? Paths.Target).Trim();
             // The folder as it is when the user is asked: the delete acts on this one only (main review P1-04).
             ModFolderIdentity confirmedFolder;
+            SetBusyState(true);
             try
             {
                 confirmedFolder = await Task.Run(() => ModFolderRemoval.Capture(item.Path));
@@ -479,6 +480,10 @@ public sealed partial class WorkspacePage
                 _host.LogApplicationIssue("Read Mod folder before delete", ex);
                 await ShowMessageAsync(T("LocalLibrary.DeleteNothingChanged", item.Name, ex.Message), T("LocalLibrary.DeleteFailed"));
                 return;
+            }
+            finally
+            {
+                SetBusyState(false);
             }
             // Without the full list of links, deleting the folder could leave links to a missing folder (issue #109):
             // a loader folder that is set but cannot be reached stops the delete like a failed scan.
@@ -1192,8 +1197,10 @@ public sealed partial class WorkspacePage
                 throw new InvalidOperationException(T("LocalLibrary.TheDroppedFileIsNotA"));
             }
 
-            // Copied in before anything is removed, and the picture itself is never removed (main review P1-06).
-            ModCoverImportResult imported = await Task.Run(() => ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions));
+            // Copied in under a new name before anything is removed; only the cover recorded as imported here before is
+            // removed, never the picture or a file of the Mod (main review P1-06).
+            string? recordedCover = PreferredLocalPreviewFile(item.Path);
+            ModCoverImportResult imported = await Task.Run(() => ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions, recordedCover));
             string savedFileName = Path.GetFileName(imported.SavedPath);
             if (imported.NotRemoved.Count > 0)
                 _host.LogApplicationIssue("Remove earlier cover", new IOException(string.Join(", ", imported.NotRemoved)));

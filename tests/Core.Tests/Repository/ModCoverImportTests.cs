@@ -54,7 +54,7 @@ public sealed class ModCoverImportTests : IDisposable
         Assert.Equal("chosen", File.ReadAllText(jpg));
     }
 
-    // A copy that fails leaves the cover the Mod had, and no temporary file.
+    // A copy that fails leaves every file of the Mod as it was, and no temporary file.
     [Fact]
     public void Import_ACopyThatFailsKeepsTheOldCover()
     {
@@ -69,23 +69,42 @@ public sealed class ModCoverImportTests : IDisposable
 
         Assert.Equal("earlier cover", File.ReadAllText(preview));
         Assert.Equal("author cover", File.ReadAllText(cover));
-        Assert.Equal(["cover.png", "mod.ini", "preview.png"], Directory.GetFiles(_mod).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["cover.png", "mod.ini", "preview.png"], Names());
     }
 
-    // A picture from elsewhere replaces the earlier imported cover; the picture itself stays where it was.
+    // Review of #202: a picture from outside goes to a new file; the Mod's own preview.png and preview.jpg both stay.
     [Fact]
-    public void Import_ReplacesTheEarlierImportedCover()
+    public void Import_FromOutsideKeepsTheModsOwnPreviewFiles()
     {
-        string preview = Write(_mod, "preview.png", "earlier cover");
-        Write(_mod, "preview.jpg", "older cover");
+        string png = Write(_mod, "preview.png", "author png");
+        string jpg = Write(_mod, "preview.jpg", "author jpg");
         string source = Write(_outside, "new.png", "new cover");
 
-        ModCoverImportResult result = ModCoverImport.Import(_mod, source, Extensions);
+        ModCoverImportResult result = ModCoverImport.Import(_mod, source, Extensions, recordedCover: "preview.png");
 
-        Assert.Equal(preview, result.SavedPath);
-        Assert.Equal("new cover", File.ReadAllText(preview));
+        Assert.True(ModCoverImport.IsImportedCoverName(Path.GetFileName(result.SavedPath)));
+        Assert.Equal(_mod, Path.GetDirectoryName(result.SavedPath));
+        Assert.Equal("new cover", File.ReadAllText(result.SavedPath));
+        Assert.Equal("author png", File.ReadAllText(png));
+        Assert.Equal("author jpg", File.ReadAllText(jpg));
         Assert.Equal("new cover", File.ReadAllText(source));
-        Assert.Equal(["mod.ini", "preview.png"], Directory.GetFiles(_mod).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(4, Names().Length);
+    }
+
+    // The cover the app imported and recorded before is replaced by the new one; nothing else goes.
+    [Fact]
+    public void Import_ReplacesOnlyTheRecordedEarlierImport()
+    {
+        string first = ModCoverImport.Import(_mod, Write(_outside, "first.png", "first"), Extensions).SavedPath;
+        string other = Write(_mod, "preview-imm-0000abcd.png", "not recorded");
+        string source = Write(_outside, "second.jpg", "second");
+
+        ModCoverImportResult result = ModCoverImport.Import(_mod, source, Extensions, recordedCover: Path.GetFileName(first));
+
+        Assert.False(File.Exists(first));
+        Assert.Equal("second", File.ReadAllText(result.SavedPath));
+        Assert.Equal("not recorded", File.ReadAllText(other));
+        Assert.Empty(result.NotRemoved);
     }
 
     // Several covers side by side: the Mod's own cover, thumbnail and image files and the textures its .ini uses stay.
@@ -99,9 +118,8 @@ public sealed class ModCoverImportTests : IDisposable
         string image = Write(_mod, "image.webp", "author image");
         string source = Write(_outside, "new.png", "new cover");
 
-        ModCoverImportResult result = ModCoverImport.Import(_mod, source, Extensions);
+        ModCoverImportResult result = ModCoverImport.Import(_mod, source, Extensions, recordedCover: "cover.png");
 
-        Assert.Equal(Path.Combine(_mod, "preview-2.png"), result.SavedPath);
         Assert.Equal("new cover", File.ReadAllText(result.SavedPath));
         Assert.Equal("texture", File.ReadAllText(texture));
         Assert.Equal("author cover", File.ReadAllText(cover));
@@ -117,9 +135,19 @@ public sealed class ModCoverImportTests : IDisposable
 
         ModCoverImportResult result = ModCoverImport.Import(_mod, texture, Extensions);
 
-        Assert.Equal(Path.Combine(_mod, "preview.png"), result.SavedPath);
+        Assert.True(ModCoverImport.IsImportedCoverName(Path.GetFileName(result.SavedPath)));
         Assert.Equal("texture", File.ReadAllText(result.SavedPath));
         Assert.Equal("texture", File.ReadAllText(texture));
+    }
+
+    // The imported name is a showcase candidate, so the Mod shows it.
+    [Fact]
+    public void ImportedCoverIsAPreviewCandidate()
+    {
+        string saved = ModCoverImport.Import(_mod, Write(_outside, "new.png", "new cover"), Extensions).SavedPath;
+        Assert.Equal(saved, ModPreviewImagePolicy.SelectPreviewImage(Directory.GetFiles(_mod), Extensions, Path.GetFileName(saved)));
+        Assert.False(ModCoverImport.IsImportedCoverName("preview.png"));
+        Assert.False(ModCoverImport.IsImportedCoverName(@"..\preview-imm-0000abcd.png"));
     }
 
     // The page imports through ModCoverImport and deletes nothing of its own.
@@ -129,10 +157,13 @@ public sealed class ModCoverImportTests : IDisposable
         string page = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
         var root = CSharpSyntaxTree.ParseText(File.ReadAllText(page)).GetRoot();
         string import = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "ImportPreviewImageAsync").ToString();
-        Assert.Contains("ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions)", import, StringComparison.Ordinal);
+        Assert.Contains("ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions, recordedCover)", import, StringComparison.Ordinal);
+        Assert.True(import.IndexOf("PreferredLocalPreviewFile(item.Path)", StringComparison.Ordinal) < import.IndexOf("ModCoverImport.Import(", StringComparison.Ordinal));
         Assert.DoesNotContain("File.Delete(", import, StringComparison.Ordinal);
         Assert.DoesNotContain("File.Copy(", import, StringComparison.Ordinal);
     }
+
+    private string[] Names() => Directory.GetFiles(_mod).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
 
     private static string Write(string folder, string name, string content)
     {

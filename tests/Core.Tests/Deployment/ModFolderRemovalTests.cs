@@ -155,6 +155,47 @@ public sealed class ModFolderRemovalTests : IDisposable
         Assert.Equal(["Skin"], Directory.GetDirectories(Path.GetDirectoryName(_mod)!).Select(Path.GetFileName));
     }
 
+    // Review of #202: a file whose content changed while its size and write time stayed the same is a change too.
+    [Fact]
+    public void Remove_RefusesChangedContentWithTheSameSizeAndWriteTime()
+    {
+        string link = Link("Skin", _mod);
+        string ini = Path.Combine(_mod, "mod.ini");
+        DateTime written = File.GetLastWriteTimeUtc(ini);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        File.WriteAllText(ini, "hash = 9");
+        File.SetLastWriteTimeUtc(ini, written);
+        Assert.Equal(8, new FileInfo(ini).Length);
+
+        Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, [link]));
+
+        Assert.Equal("hash = 9", File.ReadAllText(ini));
+        Assert.True(DirectoryLinkDeployment.PointsTo(link, _mod));
+        Assert.Equal(["Skin"], Directory.GetDirectories(Path.GetDirectoryName(_mod)!).Select(Path.GetFileName));
+    }
+
+    // Review of #202: another folder with the very same entries, sizes, times and content is still another folder.
+    [Fact]
+    public void Remove_RefusesAnIdenticalCopySwappedIn()
+    {
+        string link = Link("Skin", _mod);
+        string ini = Path.Combine(_mod, "mod.ini");
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        string original = Path.Combine(_root, "Original");
+        Directory.Move(_mod, original);
+        Directory.CreateDirectory(_mod);
+        File.Copy(Path.Combine(original, "mod.ini"), ini);
+        File.SetLastWriteTimeUtc(ini, File.GetLastWriteTimeUtc(Path.Combine(original, "mod.ini")));
+        Directory.SetCreationTimeUtc(_mod, Directory.GetCreationTimeUtc(original));
+
+        ModFolderChangedException error = Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, [link]));
+
+        Assert.Equal(_mod, error.Location);
+        Assert.Equal("hash = 1", File.ReadAllText(ini));
+        Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(original, "mod.ini")));
+        Assert.True(DirectoryLinkDeployment.PointsTo(link, _mod));
+    }
+
     // A folder added inside counts as a change too; an unchanged folder is still deleted after a second capture.
     [Fact]
     public void Remove_RefusesAnAddedFolderAndDeletesTheUnchangedOne()

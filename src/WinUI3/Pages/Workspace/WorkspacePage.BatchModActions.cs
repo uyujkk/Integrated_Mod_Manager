@@ -104,26 +104,34 @@ public sealed partial class WorkspacePage
         // A Mod whose links could not be listed is kept: deleting it could leave links to a missing folder. That
         // includes a loader folder that is set but cannot be reached right now (issue #109).
         var unverified = new List<string>();
-        foreach (SecondLevelFolderItem mod in mods)
+        SetBusyState(true);
+        try
         {
-            try
+            foreach (SecondLevelFolderItem mod in mods)
             {
-                confirmedFolders[mod] = await Task.Run(() => ModFolderRemoval.Capture(mod.Path));
+                try
+                {
+                    confirmedFolders[mod] = await Task.Run(() => ModFolderRemoval.Capture(mod.Path));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _host.LogApplicationIssue("Read Mod folder before delete", ex);
+                    unverified.Add(mod.Name + ": " + ex.Message);
+                    continue;
+                }
+                LinkScanResult scan = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(mod.Path, loaderRoot));
+                if (scan.IsComplete)
+                {
+                    links[mod] = scan.Links;
+                    continue;
+                }
+                _host.LogApplicationIssue("Find deployed links before delete", new IOException($"{scan.Status}: {scan.Detail}"));
+                unverified.Add(mod.Name + ": " + (scan.Status == LinkScanStatus.Unavailable ? T("BatchMods.LoaderUnavailable", scan.Detail) : scan.Detail));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _host.LogApplicationIssue("Read Mod folder before delete", ex);
-                unverified.Add(mod.Name + ": " + ex.Message);
-                continue;
-            }
-            LinkScanResult scan = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(mod.Path, loaderRoot));
-            if (scan.IsComplete)
-            {
-                links[mod] = scan.Links;
-                continue;
-            }
-            _host.LogApplicationIssue("Find deployed links before delete", new IOException($"{scan.Status}: {scan.Detail}"));
-            unverified.Add(mod.Name + ": " + (scan.Status == LinkScanStatus.Unavailable ? T("BatchMods.LoaderUnavailable", scan.Detail) : scan.Detail));
+        }
+        finally
+        {
+            SetBusyState(false);
         }
         SecondLevelFolderItem[] deletable = mods.Where(links.ContainsKey).ToArray();
         string unverifiedNote = unverified.Count == 0 ? string.Empty : T("BatchMods.LinksUnknown", string.Join("\n", unverified));
