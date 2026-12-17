@@ -89,7 +89,8 @@ public sealed class RepositoryScanService(
         foreach (string category in categories)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (shouldSkipFolder?.Invoke(category) == true)
+            // A folder the manager works in is no character (external review P2-24).
+            if (shouldSkipFolder?.Invoke(category) == true || Deployment.ModFolderRemoval.IsManagerWorkFolder(category))
             {
                 continue;
             }
@@ -102,7 +103,8 @@ public sealed class RepositoryScanService(
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     // What a failed delete left behind is not a Mod (review finding 12).
-                    if (shouldSkipFolder?.Invoke(path) == true || Deployment.ModFolderRemoval.IsLeftover(path))
+                    // Nor is an import or update staged or left there (external review P2-24).
+                    if (shouldSkipFolder?.Invoke(path) == true || Deployment.ModFolderRemoval.IsManagerWorkFolder(path))
                     {
                         continue;
                     }

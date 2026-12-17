@@ -18,7 +18,7 @@ internal sealed partial class WorkspaceService
             try
             {
                 var record = RecoveryJsonFile.Read<ExistingModImportManifest>(path);
-                if (record.Version == 2 && !record.Complete && record.Pending is { Count: > 0 }
+                if (ExistingModImportService.NeedsRecovery(record)
                     && (repositoryPath is null || OnlineDownloadService.IsPathInsideDirectory(record.DestinationRoot, repositoryPath))) records.Add(path);
             }
             catch (Exception ex) { _log("Inspect interrupted import record", ex); }

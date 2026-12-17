@@ -44,6 +44,18 @@ public static class ModFolderRemoval
     public static bool IsLeftover(string path)
         => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).StartsWith(LeftoverPrefix, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>What every folder the manager works in starts with: imports, updates, bundles and deletes.</summary>
+    public const string WorkFolderPrefix = ".imm-";
+
+    /// <summary>
+    /// True for a folder the manager works in inside the repository: an import or update staged there, a bundle being
+    /// unpacked, or what a delete left. Its content is not a Mod while it is there, and one left by a stopped import or
+    /// update must not be listed or deployed as one (external review P2-24). It is kept, not removed: what it holds may
+    /// be all that is left of the user's files.
+    /// </summary>
+    public static bool IsManagerWorkFolder(string path)
+        => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).StartsWith(WorkFolderPrefix, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The Mod folder as it is now, to be confirmed for deletion. Throws when it cannot be read in full.</summary>
     public static ModFolderIdentity Capture(string modPath)
     {

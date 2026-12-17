@@ -572,6 +572,8 @@
   "ExistingModImport.PreviewAndCopyExistingMods": "Предпросмотр и копирование имеющихся модов",
   "ExistingModImport.RegisteredCompleteCopiesPreservedAmbiguousOr": "Зарегистрировано полных копий: {0}; сохранено неоднозначных или изменённых папок: {1}; найдено неопубликованных промежуточных папок: {2}.\n\nЗарегистрированные неизменённые копии можно отменить. Промежуточное и неоднозначное содержимое никогда не удаляется автоматически.",
   "ExistingModImport.RemovedUnchangedCopiesPreservedModifiedOr": "Удалено неизменённых копий: {0}; сохранено изменённых или недоступных копий: {1}.",
+  "ExistingModImport.PartlyRemoved": "Удалены из библиотеки, но не все файлы удалось удалить. Остаток лежит в папке, которую библиотека пропускает; удалите её, когда она не будет использоваться:\n{0}",
+  "ExistingModImport.KeptBecauseDeployed": "Оставлены, потому что на них ссылается папка загрузчика; сначала уберите их из папки загрузчика:\n{0}",
   "ExistingModImport.ReviewInterruptedImport": "Проверить прерванный импорт",
   "ExistingModImport.SelectAnInterruptedImport": "Выберите прерванный импорт",
   "ExistingModImport.SwitchToTheOriginalRepositoryBefore": "Перед отменой переключитесь на исходный репозиторий.",

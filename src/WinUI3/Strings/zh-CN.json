@@ -572,6 +572,8 @@
   "ExistingModImport.PreviewAndCopyExistingMods": "预览并复制导入旧 Mod",
   "ExistingModImport.RegisteredCompleteCopiesPreservedAmbiguousOr": "补登记 {0} 个已完整复制的 Mod；保留 {1} 个无法确认或已修改目录；发现 {2} 个未发布的暂存目录。\n\n补登记的未修改副本可通过撤销处理。暂存目录和无法确认的内容不会自动删除。",
   "ExistingModImport.RemovedUnchangedCopiesPreservedModifiedOr": "已移除 {0} 个未修改副本；保留 {1} 个已改变或无法访问的副本。",
+  "ExistingModImport.PartlyRemoved": "已从库中移除，但有些文件没能删除。剩余内容在库会跳过的文件夹中，确认没有程序使用后可删除：\n{0}",
+  "ExistingModImport.KeptBecauseDeployed": "以下 Mod 被加载器文件夹中的链接引用，因此保留；请先从加载器文件夹中移除它们：\n{0}",
   "ExistingModImport.ReviewInterruptedImport": "检查中断的导入",
   "ExistingModImport.SelectAnInterruptedImport": "选择中断记录",
   "ExistingModImport.SwitchToTheOriginalRepositoryBefore": "请切回导入时的原仓库再撤销。",

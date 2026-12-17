@@ -18,7 +18,11 @@ public sealed class ExistingModImportManifest
     public List<ExistingModImportPending> Pending { get; set; } = [];
     public bool Complete { get; set; }
 }
-public sealed record ExistingModImportUndoResult(string[] Removed, string[] Preserved);
+/// <param name="Deployed">Kept because the loader folder links to them; removing them would leave broken links.</param>
+/// <param name="LeftAside">
+/// Removed from the library but not wholly deleted: "name -> where the rest is", under a name the library skips.
+/// </param>
+public sealed record ExistingModImportUndoResult(string[] Removed, string[] Preserved, string[]? Deployed = null, string[]? LeftAside = null);
 public sealed record ExistingModImportRecoveryResult(string[] Recovered, string[] Preserved, string[] StagingFolders);
 
 /// <summary>Copies complete Mod folders after a preview. Never moves sources or overwrites existing outputs.</summary>
@@ -226,7 +230,16 @@ public static class ExistingModImportService
         return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
-    public static ExistingModImportUndoResult Undo(string manifestPath, string expectedDestinationRoot)
+    /// <param name="isDeployed">
+    /// Whether the loader folder links to a Mod folder (external review P2-25): such a folder is kept, as removing it
+    /// would leave the link broken. A check that fails keeps the folder too.
+    /// </param>
+    public static ExistingModImportUndoResult Undo(string manifestPath, string expectedDestinationRoot, Func<string, bool>? isDeployed = null)
+        => Undo(manifestPath, expectedDestinationRoot, isDeployed, path => Directory.Delete(path, recursive: true));
+
+    // deleteTree removes a folder; tests make it fail partway.
+    internal static ExistingModImportUndoResult Undo(string manifestPath, string expectedDestinationRoot, Func<string, bool>? isDeployed,
+        Action<string> deleteTree)
     {
         string expected = ExistingDirectory(expectedDestinationRoot);
         RejectLinks(manifestPath);
@@ -235,6 +248,8 @@ public static class ExistingModImportService
         ExistingModImportRecoveryResult recovery = RecoverRecord(manifestPath, expected, manifest);
         var removed = new List<string>();
         var preserved = new List<string>(recovery.Preserved.Concat(recovery.StagingFolders));
+        var deployed = new List<string>();
+        var leftAside = new List<string>();
         foreach (ExistingModImportOutput output in manifest.Outputs.ToArray())
         {
             string path = Child(expected, output.DestinationName);
@@ -246,17 +261,87 @@ public static class ExistingModImportService
             try
             {
                 if (!Equivalent(Snapshot(path, CancellationToken.None), output.Snapshot)) { preserved.Add(output.DestinationName); continue; }
-                // Recheck immediately before deletion. This is not an inter-process filesystem lock.
-                DeleteOwnedTree(path, output.Snapshot);
+                bool linked;
+                try { linked = isDeployed?.Invoke(path) ?? false; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { linked = true; }
+                if (linked)
+                {
+                    deployed.Add(output.DestinationName);
+                    preserved.Add(output.DestinationName);
+                    continue;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                preserved.Add(output.DestinationName);
+                continue;
+            }
+
+            // Moved aside whole first, under a name the library skips, and removed there: a removal that fails partway
+            // leaves no half Mod in the library, and the result says where the rest is instead of calling it kept
+            // (external review P2-25). A folder that cannot be moved (a file in use) is kept unchanged.
+            string aside = Child(expected, ModFolderRemoval.WorkFolderPrefix + "import-undo-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.Move(path, aside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                preserved.Add(output.DestinationName);
+                continue;
+            }
+            try
+            {
+                // Recheck where nothing writes to it by name. This is not an inter-process filesystem lock.
+                if (!Equivalent(Snapshot(aside, CancellationToken.None), output.Snapshot)) throw new IOException("Imported content changed before undo.");
+                deleteTree(aside);
                 removed.Add(output.DestinationName);
                 manifest.Outputs.Remove(output);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-            { preserved.Add(output.DestinationName); }
+            {
+                if (!Directory.Exists(aside))
+                {
+                    removed.Add(output.DestinationName);
+                    manifest.Outputs.Remove(output);
+                }
+                else if (PutBackWhole(aside, path, output.Snapshot))
+                {
+                    preserved.Add(output.DestinationName);
+                }
+                else
+                {
+                    leftAside.Add(output.DestinationName + " -> " + aside);
+                    manifest.Outputs.Remove(output);
+                }
+            }
         }
         SaveManifestAsync(manifestPath, manifest, CancellationToken.None).GetAwaiter().GetResult();
-        return new(removed.ToArray(), preserved.ToArray());
+        return new(removed.ToArray(), preserved.ToArray(), deployed.ToArray(), leftAside.ToArray());
     }
+
+    // A folder moved aside for an undo goes back only while nothing of it was removed yet.
+    private static bool PutBackWhole(string aside, string path, ImportDirectorySnapshot snapshot)
+    {
+        try
+        {
+            if (Directory.Exists(path) || File.Exists(path) || !Equivalent(Snapshot(aside, CancellationToken.None), snapshot)) return false;
+            Directory.Move(aside, path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether an import record still needs the recovery check: it did not finish, and it has a copy in progress, or a
+    /// finished copy whose ownership marker may still be there (external review P2-26). Only Pending was looked at, so a
+    /// record stopped after a copy was published and before it was finished was never offered.
+    /// </summary>
+    public static bool NeedsRecovery(ExistingModImportManifest record)
+        => record.Version == 2 && !record.Complete && (record.Pending is { Count: > 0 } || record.Outputs is { Count: > 0 });
 
     private static ImportDirectorySnapshot Snapshot(string root, CancellationToken token, bool ignoreOwnershipFile = false)
     {

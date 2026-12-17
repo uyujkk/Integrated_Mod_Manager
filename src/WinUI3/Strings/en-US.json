@@ -572,6 +572,8 @@
   "ExistingModImport.PreviewAndCopyExistingMods": "Preview and copy existing mods",
   "ExistingModImport.RegisteredCompleteCopiesPreservedAmbiguousOr": "Registered {0} complete copies; preserved {1} ambiguous or changed folders; found {2} unpublished staging folders.\n\nRegistered unchanged copies can be undone. Staging and ambiguous content are never deleted automatically.",
   "ExistingModImport.RemovedUnchangedCopiesPreservedModifiedOr": "Removed {0} unchanged copies; preserved {1} modified or inaccessible copies.",
+  "ExistingModImport.PartlyRemoved": "Removed from the library, but not every file could be deleted. What is left is in a folder the library skips; delete it when nothing uses it:\n{0}",
+  "ExistingModImport.KeptBecauseDeployed": "Kept because the loader folder links to them; remove them from the loader folder first:\n{0}",
   "ExistingModImport.ReviewInterruptedImport": "Review interrupted import",
   "ExistingModImport.SelectAnInterruptedImport": "Select an interrupted import",
   "ExistingModImport.SwitchToTheOriginalRepositoryBefore": "Switch to the original repository before undoing.",

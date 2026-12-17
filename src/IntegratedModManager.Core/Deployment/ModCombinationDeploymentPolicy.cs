@@ -94,10 +94,11 @@ public static class ModCombinationDeploymentPolicy
     {
         if (!Directory.Exists(sourceRoot)) throw new DirectoryNotFoundException("The repository folder does not exist.");
         var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        // Nor a folder the manager works in, such as an import or update staged there (external review P2-24).
         return Directory.EnumerateDirectories(sourceRoot, "*", options)
-            .Where(path => !Path.GetFileName(path).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
+            .Where(path => !Path.GetFileName(path).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase) && !ModFolderRemoval.IsManagerWorkFolder(path))
             .SelectMany(first => Directory.EnumerateDirectories(first, "*", options))
-            .Where(path => !Path.GetFileName(path).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
+            .Where(path => !Path.GetFileName(path).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase) && !ModFolderRemoval.IsManagerWorkFolder(path))
             .Select(Path.GetFullPath).ToList();
     }
 
