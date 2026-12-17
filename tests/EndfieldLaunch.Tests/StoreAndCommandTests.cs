@@ -140,6 +140,49 @@ public sealed class StoreAndCommandTests : IDisposable
         Assert.Equal(signature, XxmiIntegration.Efmi(XxmiIntegration.Read(_fixture.XxmiConfig))["custom_launch_signature"]!.ToString());
     }
 
+    // Review finding 18: when the manager's settings cannot be saved, XXMI is not left starting the manager.
+    [Fact]
+    public void EfmiSetupIsUndoneWhenTheFirstSettingsSaveFails()
+    {
+        LaunchProfile profile = _fixture.CreateXxmi("{\"Importers\":{\"EFMI\":{\"Importer\":{\"xxmi_dll_inject_mode\":\"DIRECT\"}}}}");
+        profile.Parent = Path.Combine(_fixture.Root, "Official", "Games.exe");
+        var service = new EndfieldLaunchService(_fixture.Store.DataDirectory, _fixture.ManagerExecutable, _ => false);
+        string config = File.ReadAllText(_fixture.XxmiConfig);
+        Directory.CreateDirectory(_fixture.Store.ProfilePath);
+
+        var error = Assert.Throws<EndfieldLaunchException>(() => service.ConfigureXxmi(profile));
+
+        Assert.Contains("已撤销", error.Text.Zh);
+        Assert.Equal(config, File.ReadAllText(_fixture.XxmiConfig));
+        Assert.False(File.Exists(_fixture.Store.RestoreStatePath));
+        Assert.False(service.Integration.IsConfigured(profile));
+    }
+
+    [Fact]
+    public void EfmiSetupIsUndoneWhenARepeatedSettingsSaveFails()
+    {
+        LaunchProfile profile = _fixture.CreateXxmi("{\"Importers\":{\"EFMI\":{\"Importer\":{\"xxmi_dll_inject_mode\":\"DIRECT\"}}}}");
+        profile.Parent = Path.Combine(_fixture.Root, "Official", "Games.exe");
+        var service = new EndfieldLaunchService(_fixture.Store.DataDirectory, _fixture.ManagerExecutable, _ => false);
+        Assert.NotNull(service.ConfigureXxmi(profile));
+        _fixture.Authorize(service.Integration.Command);
+        // Another program changed a field the setup writes; the repeated setup puts it back, then cannot save.
+        _fixture.EditEfmi(efmi => efmi["game_process_exe_enabled"] = false);
+        string config = File.ReadAllText(_fixture.XxmiConfig);
+        string state = File.ReadAllText(_fixture.Store.RestoreStatePath);
+        string settings = File.ReadAllText(_fixture.Store.ProfilePath);
+        profile.Parent = Path.Combine(_fixture.Root, "NewOfficial", "Games.exe");
+
+        using (new FileStream(_fixture.Store.ProfilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Contains("已撤销", Assert.Throws<EndfieldLaunchException>(() => service.ConfigureXxmi(profile)).Text.Zh);
+        }
+
+        Assert.Equal(config, File.ReadAllText(_fixture.XxmiConfig));
+        Assert.Equal(state, File.ReadAllText(_fixture.Store.RestoreStatePath));
+        Assert.Equal(settings, File.ReadAllText(_fixture.Store.ProfilePath));
+    }
+
     [Fact]
     public void SavingSettingsRefreshesCallbackAndRefusesInvalidOrActiveSessionChanges()
     {
