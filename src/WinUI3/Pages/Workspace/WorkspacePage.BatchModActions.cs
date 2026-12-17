@@ -153,26 +153,34 @@ public sealed partial class WorkspacePage
         string selectedFirstLevelPath = _services.Workspace.Characters.Selected?.Path ?? string.Empty;
         var failed = new List<string>();
         var leftovers = new List<string>();
-        foreach (SecondLevelFolderItem mod in deletable)
+        SetBusyState(true);
+        try
         {
-            // A Mod that could not be deleted keeps its folder, links and records (review finding 12).
-            try
+            foreach (SecondLevelFolderItem mod in deletable)
             {
-                if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
-                    throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
-                ModFolderRemovalResult removed = RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod]);
-                if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
+                // A Mod that could not be deleted keeps its folder, links and records (review finding 12).
+                try
+                {
+                    if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
+                        throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
+                    ModFolderRemovalResult removed = await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod]);
+                    if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
+                }
+                catch (ModFolderChangedException ex)
+                {
+                    _host.LogApplicationIssue("Batch delete Mod", ex);
+                    failed.Add(mod.Name + ": " + T("BatchMods.ChangedAfterDeleteConfirmed", ex.Location));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    _host.LogApplicationIssue("Batch delete Mod", ex);
+                    failed.Add(mod.Name + ": " + ex.Message);
+                }
             }
-            catch (ModFolderChangedException ex)
-            {
-                _host.LogApplicationIssue("Batch delete Mod", ex);
-                failed.Add(mod.Name + ": " + T("BatchMods.ChangedAfterDeleteConfirmed", ex.Location));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
-            {
-                _host.LogApplicationIssue("Batch delete Mod", ex);
-                failed.Add(mod.Name + ": " + ex.Message);
-            }
+        }
+        finally
+        {
+            SetBusyState(false);
         }
         _host.SaveConfig();
         await RefreshListsAsync();

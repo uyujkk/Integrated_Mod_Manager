@@ -436,9 +436,10 @@ public sealed partial class WorkspacePage
     // later installation. Throws with the folder, its links and its records as they were; the records go only once the
     // Mod is gone (review finding 12). Returns the folder that kept files which could not be deleted, if any. Deletes
     // only the folder the user confirmed: one changed or swapped in since is put back and reported (main review P1-04).
-    private ModFolderRemovalResult RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks, ModFolderIdentity confirmed)
+    // The removal reads every file again, so it runs off the UI thread; the records are dropped back on it.
+    private async Task<ModFolderRemovalResult> RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks, ModFolderIdentity confirmed)
     {
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(confirmed, deployedLinks);
+        ModFolderRemovalResult result = await Task.Run(() => ModFolderRemoval.Remove(confirmed, deployedLinks));
         _services.Tracking.Origins.Remove(item.Path);
         _services.ShortcutBindings.Links.Remove(item.Path);
         if (result.Leftover is not null) _host.LogApplicationIssue("Delete Mod files", result.LeftoverError!);
@@ -522,9 +523,10 @@ public sealed partial class WorkspacePage
             {
                 string selectedFirstLevelPath = (_services.Workspace.Characters.Selected)?.Path ?? string.Empty;
                 ModFolderRemovalResult removed;
+                SetBusyState(true);
                 try
                 {
-                    removed = RemoveModAndItsLinks(item, deployedLinks, confirmedFolder);
+                    removed = await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder);
                 }
                 catch (ModFolderChangedException ex)
                 {
@@ -538,6 +540,10 @@ public sealed partial class WorkspacePage
                     _host.LogApplicationIssue("Delete Mod", ex);
                     await ShowMessageAsync(T("LocalLibrary.DeleteNothingChanged", item.Name, ex.Message), T("LocalLibrary.DeleteFailed"));
                     return;
+                }
+                finally
+                {
+                    SetBusyState(false);
                 }
                 _host.SaveConfig();
                 await RefreshListsAsync();
@@ -1197,13 +1203,9 @@ public sealed partial class WorkspacePage
                 throw new InvalidOperationException(T("LocalLibrary.TheDroppedFileIsNotA"));
             }
 
-            // Copied in under a new name before anything is removed; only the cover recorded as imported here before is
-            // removed, never the picture or a file of the Mod (main review P1-06).
-            string? recordedCover = PreferredLocalPreviewFile(item.Path);
-            ModCoverImportResult imported = await Task.Run(() => ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions, recordedCover));
+            // Copied in under a new name; no file of the Mod is overwritten or removed (main review P1-06, review of #202).
+            ModCoverImportResult imported = await Task.Run(() => ModCoverImport.Import(item.Path, imagePath, MainWindow.ImageExtensions));
             string savedFileName = Path.GetFileName(imported.SavedPath);
-            if (imported.NotRemoved.Count > 0)
-                _host.LogApplicationIssue("Remove earlier cover", new IOException(string.Join(", ", imported.NotRemoved)));
 
             RememberLocalPreviewFile(item.Path, savedFileName);
             _services.Workspace.Status = item.Name + T("LocalLibrary.SPreviewImageWasUpdated");

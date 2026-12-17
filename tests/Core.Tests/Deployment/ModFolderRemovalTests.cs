@@ -231,6 +231,12 @@ public sealed class ModFolderRemovalTests : IDisposable
         remove = batch.IndexOf("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < confirm && confirm < remove);
         Assert.True(batch.IndexOf("catch (ModFolderChangedException", remove, StringComparison.Ordinal) > remove);
+
+        // Second review of #202: the removal hashes every file again, so it runs off the UI thread.
+        string removal = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "RemoveModAndItsLinks").ToString();
+        Assert.Contains("await Task.Run(() => ModFolderRemoval.Remove(confirmed, deployedLinks))", removal, StringComparison.Ordinal);
+        Assert.Contains("await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder)", single, StringComparison.Ordinal);
+        Assert.Contains("await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", batch, StringComparison.Ordinal);
     }
 
     private string Link(string name, string target)
