@@ -74,9 +74,12 @@ public static class ModCombinationDeploymentPolicy
                 throw new InvalidDataException("A required target is a junction outside this repository: " + target);
             // An external copy in the way is neither replaced nor counted as this Mod; the caller blocks the restore.
             if (unowned.Contains(target, StringComparer.OrdinalIgnoreCase)) continue;
+            // A copy is this Mod only when it is the one recorded there; another Mod's copy with the same name is
+            // replaced, not taken for this one (review finding 10). Without the ledger any copy still counts.
             bool matches = Directory.Exists(target) && (useLinks
                 ? DirectoryLinkDeployment.IsDirectoryLink(target) && LinkMatches(source, target)
-                : !DirectoryLinkDeployment.IsDirectoryLink(target));
+                : !DirectoryLinkDeployment.IsDirectoryLink(target)
+                    && (ownsCopy is null || enabled.Contains(source, StringComparer.OrdinalIgnoreCase)));
             if (!matches) install.Add(source);
         }
         var desiredSet = desired.ToHashSet(StringComparer.OrdinalIgnoreCase);

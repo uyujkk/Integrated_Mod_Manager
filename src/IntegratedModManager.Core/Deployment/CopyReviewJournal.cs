@@ -13,10 +13,14 @@ public static class CopyReviewJournal
 {
     public const string FileName = "copy-review-pending.json";
 
-    /// <summary>Adds <paramref name="marks"/> to the file, keeping the marks already in it.</summary>
-    public static void Write(string path, IEnumerable<CopyDeploymentRecord> marks)
+    /// <summary>
+    /// Adds <paramref name="marks"/> to the file, keeping the marks already in it except those in
+    /// <paramref name="replacing"/>.
+    /// </summary>
+    public static void Write(string path, IEnumerable<CopyDeploymentRecord> marks, IEnumerable<CopyDeploymentRecord>? replacing = null)
     {
         List<CopyDeploymentRecord> all = File.Exists(path) ? Read(path) : [];
+        foreach (CopyDeploymentRecord old in replacing ?? []) all.RemoveAll(existing => SameFolder(existing, old));
         foreach (CopyDeploymentRecord mark in marks)
         {
             all.RemoveAll(existing => SameFolder(existing, mark));
@@ -93,6 +97,45 @@ public static class CopyReviewJournal
         }
 
         return merged;
+    }
+
+    /// <summary>
+    /// When the settings were not loaded from their file, the repositories are new and none has the id a mark names, so
+    /// the mark would protect nothing while no record holds the folder (PR #200 re-check). A mark whose repository is
+    /// not among <paramref name="repositories"/> is given to the one repository whose target folder holds its folder;
+    /// with none or more than one it stays as it is. Returns the marks, changed ones as new records.
+    /// </summary>
+    public static List<CopyDeploymentRecord> Rehome(IEnumerable<CopyDeploymentRecord> marks, IEnumerable<(string Id, string? TargetPath)> repositories)
+    {
+        (string Id, string? TargetPath)[] known = repositories.ToArray();
+        var result = new List<CopyDeploymentRecord>();
+        foreach (CopyDeploymentRecord mark in marks)
+        {
+            if (known.Any(repository => string.Equals(repository.Id, mark.RepositoryId, StringComparison.Ordinal)))
+            {
+                result.Add(mark);
+                continue;
+            }
+            string[] holders = known.Where(repository => Holds(repository.TargetPath, mark.DeployedPath))
+                .Select(repository => repository.Id).Distinct(StringComparer.Ordinal).ToArray();
+            result.Add(holders.Length != 1 ? mark : new CopyDeploymentRecord
+            {
+                RepositoryId = holders[0],
+                SourceRelativePath = string.Empty,
+                DeployedPath = mark.DeployedPath,
+                RecordedAtUtc = mark.RecordedAtUtc,
+                Origin = CopyDeploymentOrigin.NeedsReview
+            });
+        }
+        return result;
+    }
+
+    private static bool Holds(string? root, string folder)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root)) return false;
+        string relative = Path.GetRelativePath(Normalize(root), Normalize(folder));
+        return relative != "." && !Path.IsPathRooted(relative)
+            && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     /// <summary>

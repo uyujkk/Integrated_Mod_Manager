@@ -49,6 +49,23 @@ internal sealed partial class InstallService
         lock (_copyDeployments) return [.. _copyDeployments];
     }
 
+    /// <summary>
+    /// The copy records by value, to tell later whether a change altered any (<see cref="CopyRecordsChangedSince"/>):
+    /// a record's origin can change in place, so the records themselves cannot be compared.
+    /// </summary>
+    public HashSet<string> CopyRecordsFingerprint()
+    {
+        lock (_copyDeployments)
+            return _copyDeployments.Select(record => string.Join("|", record.RepositoryId, record.SourceRelativePath, record.DeployedPath,
+                record.Origin, record.RecordedAtUtc.UtcTicks)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the copy records differ from <paramref name="before"/>. A change saves them strictly whenever they do,
+    /// whatever the deployment mode: a link deployment removes copies and their records too (PR #200 re-check).
+    /// </summary>
+    public bool CopyRecordsChangedSince(IReadOnlySet<string> before) => !CopyRecordsFingerprint().SetEquals(before);
+
     /// <summary>The records read from beta-shell.json (not saved again).</summary>
     public void LoadCopyRecords(IEnumerable<CopyDeploymentRecord> records)
     {
@@ -81,7 +98,30 @@ internal sealed partial class InstallService
             !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
         CopyDeploymentLedger ledger = CopyLedger(repository);
         foreach (string folder in folders) ledger.MarkForReview(folder);
+        return SaveRecordsOrMarkForReview(repository, folders);
+    }
 
+    /// <summary>
+    /// What to tell the user when a change's copy records did not reach the settings (PR #200 re-check): the folders
+    /// count as external after a restart, or, when not even the file of marks could be written, must be checked by
+    /// hand. Empty when they were saved.
+    /// </summary>
+    public string RecordsNotSavedNote(ReviewMarksSaved saved, IEnumerable<string> folders) => saved switch
+    {
+        ReviewMarksSaved.InSettings => string.Empty,
+        ReviewMarksSaved.InJournal => T("CopyReview.RecordsNotSaved", string.Join(Environment.NewLine, folders))
+            + Environment.NewLine + T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName),
+        _ => T("CopyReview.RecordsNotSaved", string.Join(Environment.NewLine, folders))
+            + Environment.NewLine + T("CombinationPresets.ReviewMarksNotSaved")
+    };
+
+    /// <summary>
+    /// Saves the copy records strictly. When beta-shell.json cannot be written, the records on disk may name the wrong
+    /// Mod for <paramref name="folders"/>, so those folders are marked for review in the file of marks the next start
+    /// merges in (PR #197); the records in this session stay as they are. The result says which happened.
+    /// </summary>
+    public ReviewMarksSaved SaveRecordsOrMarkForReview(WorkspaceRepository repository, IReadOnlyCollection<string> folders)
+    {
         try
         {
             List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
@@ -97,9 +137,10 @@ internal sealed partial class InstallService
 
         try
         {
-            CopyReviewJournal.Write(services.ShellConfig.CopyReviewJournalPath, CopyRecordsSnapshot()
-                .Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
-                    && unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))));
+            var marks = new List<CopyDeploymentRecord>();
+            var marking = new CopyDeploymentLedger(repository.Id, repository.SourcePath, marks);
+            foreach (string folder in folders) marking.MarkForReview(folder);
+            CopyReviewJournal.Write(services.ShellConfig.CopyReviewJournalPath, marks);
             return ReviewMarksSaved.InJournal;
         }
         catch (Exception ex)
@@ -124,9 +165,15 @@ internal sealed partial class InstallService
     {
         string path = services.ShellConfig.CopyReviewJournalPath;
         if (!File.Exists(path)) return;
+        List<CopyDeploymentRecord> marks, rehomed;
         try
         {
-            CopyReviewJournal.MergeInto(_copyDeployments, CopyReviewJournal.Read(path));
+            marks = CopyReviewJournal.Read(path);
+            // Settings not loaded from their file: the repositories are new, so the marks go to the one holding each
+            // folder, or they would protect nothing (PR #200 re-check).
+            rehomed = settingsLoadedFromFile ? marks : CopyReviewJournal.Rehome(marks,
+                services.Repositories.Items.Select(repository => (repository.Id, (string?)repository.TargetPath)));
+            CopyReviewJournal.MergeInto(_copyDeployments, rehomed);
         }
         catch (Exception ex)
         {
@@ -138,7 +185,22 @@ internal sealed partial class InstallService
             return;
         }
 
-        if (!settingsLoadedFromFile) return;
+        if (!settingsLoadedFromFile)
+        {
+            // The file keeps the marks under the new ids, so a later start that loads the settings can remove it once
+            // they were saved; if this fails the marks still name the old ids and are given again next time.
+            CopyDeploymentRecord[] changed = rehomed.Except(marks).ToArray();
+            if (changed.Length == 0) return;
+            try
+            {
+                CopyReviewJournal.Write(path, changed, replacing: marks.Except(rehomed));
+            }
+            catch (Exception ex)
+            {
+                _log("Keep review marks aside", ex);
+            }
+            return;
+        }
         try
         {
             List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
@@ -206,27 +268,54 @@ internal sealed partial class InstallService
     }
 
     /// <summary>The user took over external folders: from now on they are the named Mods' deployments.</summary>
-    // Returns how many folders were taken over: one whose name no single repository Mod has is left alone.
-    public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
+    // Adopted: how many folders were taken over; one whose name no single repository Mod has is left alone. Refused:
+    // the folders that are no longer plain folders as the preview showed them (previewed: StateOf when it was made);
+    // when there is any, nothing is taken over (PR #200 re-checks), and the caller makes the preview again. Saved
+    // strictly, right away: a take-over the settings do not hold is taken back, so the session never trusts folders a
+    // restart would not, and an IOException says so; nothing waits for a later save.
+    public CopyTakeOverResult AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths,
+        IReadOnlyDictionary<string, string>? previewed = null)
     {
         if (UnreadableReviewJournal is not null)
         {
             ReportUnreadableReviewJournal();
-            return 0;
+            return new CopyTakeOverResult(0, []);
         }
 
+        string[] folders = deployedPaths.ToArray();
+        IReadOnlyList<string> refused = CopyTakeOverCheck.Refused(folders, previewed);
+        if (refused.Count > 0) return new CopyTakeOverResult(0, refused);
+
+        // Every folder's Mod is found before any record changes (PR #200 ninth review): finding one reads the library,
+        // which can fail, and a failure then leaves the records as they were.
+        (string Source, string Deployed)[] found = folders
+            .Select(deployed => (Source: CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed), Deployed: deployed))
+            .Where(pair => pair.Source is not null)
+            .Select(pair => (pair.Source!, pair.Deployed))
+            .ToArray();
+        if (found.Length == 0) return new CopyTakeOverResult(0, []);
+
+        List<CopyDeploymentRecord> before = CopyRecordsSnapshot();
         CopyDeploymentLedger ledger = CopyLedger(repository);
-        int adopted = 0;
-        foreach (string deployed in deployedPaths)
+        try
         {
-            if (CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed) is not string source) continue;
-            ledger.Adopt(source, deployed);
-            adopted++;
+            // Writing the records and saving them is one step: whatever fails in it puts every record back.
+            foreach ((string source, string deployed) in found) ledger.Adopt(source, deployed);
+            services.Configuration.SaveShell(throwOnError: true);
+            TryDeleteReviewJournal(CopyRecordsSnapshot());
         }
-        if (adopted > 0) _saveShellConfig();
-        return adopted;
+        catch (Exception ex)
+        {
+            LoadCopyRecords(before);
+            _log("Save a take-over", ex);
+            throw new IOException(T("CopyReview.TakeOverNotSaved", ex.Message), ex);
+        }
+        return new CopyTakeOverResult(found.Length, []);
     }
 }
+
+/// <summary>What <see cref="InstallService.AdoptCopies"/> did: folders taken over, or the ones that stopped it.</summary>
+public sealed record CopyTakeOverResult(int Adopted, IReadOnlyList<string> Refused);
 
 /// <summary>Where the review marks of a failed rollback were saved.</summary>
 internal enum ReviewMarksSaved

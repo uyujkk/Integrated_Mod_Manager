@@ -218,6 +218,10 @@ internal sealed partial class InstallService(AppServices services)
         List<string> targets = affectedTargets.ToList();
         string transactionPath = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.Create(
             services.Deployment.InstallBackupPath, description, repository.Id, repository.TargetPath, repository.SourcePath, targets, _log)));
+        // Undoing the backup puts these records back with the folders (review finding 06). Without the file the undo
+        // drops them instead, so writing it may fail without stopping the install.
+        try { TransactionCopyRecords.Save(transactionPath, CopyRecordsSnapshot(), targets); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log("Save copy records with the backup", ex); }
         PruneInstallTransactionsByStorageLimit(transactionPath);
         return transactionPath;
     }
@@ -236,8 +240,14 @@ internal sealed partial class InstallService(AppServices services)
     public void DeleteDirectoryTreeSafely(string path)
         => SafeDirectoryTree.Delete(path);
 
-    public void CommitInstallTransaction(string transactionPath)
+    /// <param name="left">What the change made of each folder it touched (see ModInstallTransactions.RecordCommitted).</param>
+    public async Task CommitInstallTransactionAsync(string transactionPath, IReadOnlyDictionary<string, string>? left = null)
     {
+        // What the change left, so an undo later can tell a folder put there since (PR #200 re-check). Without this
+        // note an undo keeps every folder there, so a failure here is only logged. It reads the folders' contents,
+        // so off the window's thread.
+        try { await Task.Run(() => ModInstallTransactions.RecordCommitted(transactionPath, ModInstallTransactions.ReadManifest(transactionPath), left)); }
+        catch (Exception ex) { _log("Note the finished change in its backup", ex); }
         LastTransactionPath = transactionPath;
         _saveShellConfig();
     }
@@ -245,9 +255,31 @@ internal sealed partial class InstallService(AppServices services)
     /// <summary>
     /// Puts back what the backup recorded. A backup from an earlier version that would replace folders there now is
     /// undone only after the user agrees, and those folders are kept under a name the loader skips (PR #193 re-check).
-    /// Returns false when the user declined.
+    /// Returns false when the user declined. An undo the user asks for (not <paramref name="afterFailure"/>) also keeps,
+    /// after the user agrees, a folder that is not what the change left (PR #200 re-check); a rollback right after a
+    /// failed change puts back what that change itself did.
     /// </summary>
-    public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction)
+    /// <summary>
+    /// Removes the backup of a change that stopped before it wrote anything: there is nothing to put back, and putting
+    /// back what the backup holds would replace what the user has there now (PR #200 re-check).
+    /// </summary>
+    public void DiscardInstallTransaction(string transactionPath)
+    {
+        try
+        {
+            if (PathSafety.IsDirectChild(Path.GetFullPath(transactionPath), services.Deployment.InstallBackupPath))
+                SafeDirectoryTree.Delete(transactionPath);
+        }
+        catch (Exception ex) { _log("Discard an unused install backup", ex); }
+    }
+
+    /// <param name="expectedStates">
+    /// For a rollback right after a failed change: what that change made of each folder in
+    /// <paramref name="onlyTargets"/> (<see cref="ModInstallTransactions.AbsentState"/> where it removed the old one, the
+    /// state of the new copy or link where it placed one). Anything else there is kept, not removed.
+    /// </param>
+    public async Task<bool> RollbackInstallTransactionAsync(string transactionPath, bool clearLastTransaction, bool afterFailure = false,
+        IReadOnlyCollection<string>? onlyTargets = null, IReadOnlyDictionary<string, string>? expectedStates = null)
     {
         ModInstallTransaction transaction = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.ReadManifest(transactionPath)));
         WorkspaceRepository repository = services.Repositories.Items.FirstOrDefault(item => item.Id == transaction.RepositoryId)
@@ -263,9 +295,53 @@ internal sealed partial class InstallService(AppServices services)
             return false;
         }
 
-        IReadOnlyList<string> kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
-            ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
-                keepReplacedFolders: replaced.Count > 0)));
+        IReadOnlyList<string> changed = afterFailure || replaced.Count > 0
+            ? []
+            : await Task.Run(() => ModInstallTransactions.FoldersChangedSinceCommit(transactionPath, transaction));
+        if (changed.Count > 0 && !await services.Dialogs.ConfirmAsync(
+                T("InstallTransactions.FoldersChangedSinceInstall"),
+                T("InstallTransactions.UndoKeepsChangedFolders", string.Join(Environment.NewLine, changed)),
+                T("InstallTransactions.UndoAndKeepFolders")))
+        {
+            return false;
+        }
+
+        IReadOnlyList<string> kept;
+        try
+        {
+            kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
+                ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
+                    keepReplacedFolders: replaced.Count > 0, keepFolders: changed, onlyTargets: onlyTargets,
+                    keepUnlessAsCommitted: !afterFailure && replaced.Count == 0, expectedStates: afterFailure ? expectedStates : null)));
+        }
+        catch (Exception ex) when (ModInstallTransactions.UnrestoredTargets(ex) is { Count: > 0 } unrestored)
+        {
+            // Left in neither state: no record describes these folders now, so they are marked for review (saved like
+            // any review mark) and the backup stays for another try (PR #200 re-check). A refused undo, or one that put
+            // every folder back, changed nothing and keeps the records as they are.
+            CopyDeploymentLedger ledger = CopyLedger(repository);
+            foreach (string folder in unrestored) ledger.MarkForReview(folder);
+            ReviewMarksSaved saved = SaveRecordsOrMarkForReview(repository, [.. unrestored]);
+            string note = T("InstallTransactions.UndoIncompleteFoldersNeedReview", string.Join(Environment.NewLine, unrestored))
+                + saved switch
+                {
+                    ReviewMarksSaved.InJournal => Environment.NewLine + T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName),
+                    ReviewMarksSaved.NotSaved => Environment.NewLine + T("CombinationPresets.ReviewMarksNotSaved"),
+                    _ => string.Empty
+                };
+            throw new IOException(ex.Message + Environment.NewLine + note, ex);
+        }
+        // The folders are as they were before the install, and so are their copy records (review finding 06). The
+        // records must reach the disk: otherwise the old ones would name the wrong Mod after a restart, so the folders
+        // are then marked for review beside the settings, and the user is told (PR #200 re-check).
+        string[] restoredFolders = transaction.Entries.Select(entry => entry.TargetPath)
+            .Where(target => onlyTargets is null || onlyTargets.Contains(target, StringComparer.OrdinalIgnoreCase)).ToArray();
+        bool recordsChanged;
+        lock (_copyDeployments)
+        {
+            recordsChanged = TransactionCopyRecords.ApplyAfterUndo(_copyDeployments, transactionPath, restoredFolders);
+        }
+        ReviewMarksSaved recordsSaved = recordsChanged ? SaveRecordsOrMarkForReview(repository, restoredFolders) : ReviewMarksSaved.InSettings;
 
         if (clearLastTransaction && string.Equals(LastTransactionPath, transactionPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -275,8 +351,16 @@ internal sealed partial class InstallService(AppServices services)
 
         if (kept.Count > 0)
         {
-            await services.Dialogs.MessageAsync(T("InstallTransactions.UndoAnEarlierBackup"),
+            await services.Dialogs.MessageAsync(T(replaced.Count > 0 ? "InstallTransactions.UndoAnEarlierBackup" : "InstallTransactions.FoldersChangedSinceInstall"),
                 T("InstallTransactions.ReplacedFoldersWereKept", string.Join(Environment.NewLine, kept)));
+        }
+        if (recordsSaved != ReviewMarksSaved.InSettings)
+        {
+            string folders = string.Join(Environment.NewLine, restoredFolders);
+            await services.Dialogs.MessageAsync(T("InstallTransactions.UndoRecordsNotSaved"),
+                recordsSaved == ReviewMarksSaved.InJournal
+                    ? T("InstallTransactions.UndoRecordsKeptAside", CopyReviewJournal.FileName, folders)
+                    : T("InstallTransactions.UndoRecordsLost", folders));
         }
         return true;
     }

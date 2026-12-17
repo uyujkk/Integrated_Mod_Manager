@@ -220,11 +220,36 @@ internal sealed partial class SlotService(AppServices services)
     internal bool CanHotReloadLoader => _shortcuts.InputEnabled && _shortcuts.SelectedTarget is ShortcutTarget;
 
     // Sends F10 with d3dx_user.ini kept read-only and describes the outcome.
-    internal async Task<string> HotReloadLoaderAsync(string userIni, Action? keySent = null)
+    internal async Task<string> HotReloadLoaderAsync(string userIni, Action? keySent = null, byte[]? expected = null)
+        => (await HotReloadLoaderWithResultAsync(userIni, keySent, expected)).Text;
+
+    /// <summary>
+    /// One Mod's values for a slot saved or updated in the workspace, read as strictly as the overlay reads them
+    /// (PR #200 re-check): the folder at the Mod's name must be this Mod, every declared value must be in
+    /// d3dx_user.ini, two declarations may not share a runtime key, and the file may not change while it is read.
+    /// </summary>
+    internal async Task<IReadOnlyList<ModPersistentValue>> CaptureOneModStrictlyAsync(WorkspaceRepository repository, string modPath, string userIni)
+    {
+        await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
+        IReadOnlyList<ModPersistentSourceState> states = await Task.Run(() => ModPersistentPresetEngine.CaptureCombination(
+            [(modPath, ModDeploymentLayout.DeployedName(modPath))], userIni));
+        return states.Single().Values;
+    }
+
+    /// <summary>What a failed strict capture tells the user.</summary>
+    internal string CaptureErrorText(Exception error) => error switch
+    {
+        _ when error.Data["MissingLoaderValue"] is string variable => T("ShortcutCapture.MissingValue", variable),
+        _ when error.Data["DuplicateRuntimeKey"] is string key => T("PersistentSlots.DuplicateRuntimeKey", key),
+        _ => error.Message
+    };
+
+    // Applied only when the key went out and the file kept the expected bytes throughout (review finding 17).
+    internal async Task<(string Text, bool Applied)> HotReloadLoaderWithResultAsync(string userIni, Action? keySent, byte[]? expected)
     {
         if (!CanHotReloadLoader || _shortcuts.SelectedTarget is not ShortcutTarget target)
         {
-            return T("HotReload.NotArmed");
+            return (T("HotReload.NotArmed"), false);
         }
 
         var plan = new ShortcutKeyPlan([LoaderReloadKey], []);
@@ -234,12 +259,13 @@ internal sealed partial class SlotService(AppServices services)
                 await _shortcutInput.SendAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
                 keySent?.Invoke();
             },
-            LoaderHotReload.DefaultHold);
+            LoaderHotReload.DefaultHold, expected: expected);
         return result switch
         {
-            { ReloadSent: false } => T("HotReload.KeyNotSent", result.SendError ?? string.Empty),
-            { FileKept: false } => T("HotReload.FileOverwritten"),
-            _ => T("HotReload.ReloadSent")
+            { Overwritten: true } => (T("HotReload.OverwrittenBeforeReload"), false),
+            { ReloadSent: false } => (T("HotReload.KeyNotSent", result.SendError ?? string.Empty), false),
+            { FileKept: false } => (T("HotReload.FileOverwritten"), false),
+            _ => (T("HotReload.ReloadSent"), true)
         };
     }
 
@@ -291,17 +317,19 @@ internal sealed partial class SlotService(AppServices services)
             ModPersistentRuntimeRestorePlan plan = await Task.Run(() => ModPersistentPresetEngine.PlanRuntimeRestore(modPath, deployedName, userIni, values));
             slot.Values = [.. values];
             await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan));
-            slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
-            SaveShellConfig();
             long written = clock.ElapsedMilliseconds;
             // The file stays read-only for a few seconds after the key, so report the switch as soon as the key is out.
-            _shortcuts.StatusText = $"{slot.Name} · " + await HotReloadLoaderAsync(userIni, () =>
+            (string text, bool applied) = await HotReloadLoaderWithResultAsync(userIni, () =>
             {
                 TraceStartupStage($"Slot switch: values written {written} ms, reload key sent {clock.ElapsedMilliseconds} ms");
                 _shortcuts.StatusText = $"{slot.Name} · " + T("HotReload.Applying");
                 _overlay.InvalidateSlots();
                 RefreshShortcutOverlay(bindingsChanged: true);
-            });
+            }, plan.Edit.UpdatedBytes);
+            _shortcuts.StatusText = $"{slot.Name} · " + text;
+            // Shown as the active slot only once the loader read its values (review finding 17).
+            if (applied) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
+            SaveShellConfig();
         }
         catch (Exception ex)
         {

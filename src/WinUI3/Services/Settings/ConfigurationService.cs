@@ -87,6 +87,9 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Repositories.SelectedId = fallbackRepository.Id;
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, savedPending: false);
             Settings.WhatsNewSeenVersion = WhatsNewPolicy.SeenAfterLoad(null, _whatsNewFeatureSet, FirstInstall);
+            // Without the settings file there are no copy records, so the review marks a failed save kept beside it are
+            // all that protects those folders: they go in before the settings are written (PR #200 re-check).
+            _services.Install.ApplyPendingReviewMarks(settingsLoadedFromFile: false);
             SaveShell();
             _applySelectedRepositoryToInputs();
             return;

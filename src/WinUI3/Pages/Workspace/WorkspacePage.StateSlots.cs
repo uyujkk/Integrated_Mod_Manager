@@ -159,32 +159,16 @@ public sealed partial class WorkspacePage
                 return;
             }
 
-            string deployedName = Path.GetFileName(Path.TrimEndingDirectorySeparator(modPath));
-            bool deployed;
-            try
-            {
-                deployed = !string.IsNullOrWhiteSpace(repository.TargetPath)
-                    && Directory.Exists(Path.Combine(repository.TargetPath, deployedName));
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                deployed = false;
-            }
-            if (!deployed)
-            {
-                await ShowMessageAsync(T("PersistentSlots.ThisModIsNotDeployedUnder"),
-                    T("PersistentSlots.CannotCapture"));
-                return;
-            }
-
+            // A folder with the Mod's name is not enough: a same-named Mod deployed there would be saved as this one,
+            // and a value two declarations share would go to either. Read as strictly as the overlay (PR #200 re-check).
             IReadOnlyList<ModPersistentValue> values;
             try
             {
-                values = await Task.Run(() => ModPersistentPresetEngine.Capture(modPath, deployedName, userIni));
+                values = await _services.Slots.CaptureOneModStrictlyAsync(repository, modPath, userIni);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or DecoderFallbackException or ArgumentException)
             {
-                await ShowMessageAsync(ex.Message, T("PersistentSlots.CaptureFailed"));
+                await ShowMessageAsync(_services.Slots.CaptureErrorText(ex), T("PersistentSlots.CaptureFailed"));
                 return;
             }
 
@@ -203,6 +187,8 @@ public sealed partial class WorkspacePage
                 T("PersistentSlots.State1"), T("Common.Save"));
             name = name?.Trim();
             if (string.IsNullOrWhiteSpace(name)) return;
+            // The dialogs are no lock: the folder must still be this Mod when the slot is written.
+            if (!await StillDeployedAsThisModAsync(repository, modPath, T("PersistentSlots.CannotCapture"))) return;
 
             await _services.Slots.EnsureDefaultSlotAsync(repository, modPath, relative);
             var slot = new ModPersistentSlot
@@ -214,9 +200,18 @@ public sealed partial class WorkspacePage
                 ActivatedAtUtc = DateTimeOffset.UtcNow
             };
             _services.Slots.Items.Add(slot);
-            _services.Slots.SelectedId = slot.Id;
             repository.PersistentUserIniPath = userIni;
-            _host.SaveShellConfig();
+            // Saved strictly: a slot the settings do not hold is taken back out rather than shown as saved.
+            try { _services.Configuration.SaveShell(throwOnError: true); }
+            catch (Exception ex)
+            {
+                _services.Slots.Items.Remove(slot);
+                _host.LogApplicationIssue("Save state slot", ex);
+                RefreshPersistentSlotControls();
+                await ShowMessageAsync(T("PersistentSlots.SlotNotSaved", ex.Message), T("PersistentSlots.CaptureFailed"));
+                return;
+            }
+            _services.Slots.SelectedId = slot.Id;
             RefreshPersistentSlotControls();
             ShowAppNotification(T("PersistentSlots.OfflineSaved", values.Count, name));
         }
@@ -265,14 +260,21 @@ public sealed partial class WorkspacePage
                 // The dialog is no lock: the folder is checked again before anything is written.
                 await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
                 string? backup = await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan));
-                slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
                 repository.PersistentUserIniPath = userIni;
-                _host.SaveShellConfig();
                 resultText = T("PersistentSlots.RestoreVerified", slot.Name, plan.ChangedCount, plan.AddedCount, plan.UnchangedCount) + "\n"
                     + (backup is null ? T("PersistentSlots.NoNewBackup") : T("PersistentSlots.BackupAt", backup)) + "\n" + T("PersistentSlots.RestartToVerify");
                 ShowAppNotification(T("PersistentSlots.OfflineRestored", slot.Name, plan.Values.Count));
+                // Written to the file is not active in the game: with a hot reload asked for, the slot is the game's
+                // current one only when the key went out and the loader read what was written (PR #200 re-check).
+                bool active = true;
                 if (hotReload)
-                    resultText += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni);
+                {
+                    (string reloadText, bool applied) = await _services.Slots.HotReloadLoaderWithResultAsync(userIni, null, plan.Edit.UpdatedBytes);
+                    resultText += "\n" + reloadText;
+                    active = applied;
+                }
+                if (active) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
+                _host.SaveShellConfig();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                 or DecoderFallbackException or ArgumentException or NotSupportedException)
@@ -398,15 +400,15 @@ public sealed partial class WorkspacePage
     {
         if (SelectedSlotContext() is not { } context) return;
         string userIni = PersistentUserIniTextBox.Text.Trim();
-        string deployedName = ModDeploymentLayout.DeployedName(context.ModPath);
         IReadOnlyList<ModPersistentValue> values;
         try
         {
-            values = await Task.Run(() => ModPersistentPresetEngine.Capture(context.ModPath, deployedName, userIni));
+            // As strict as a new slot: another Mod's values never replace this slot's (PR #200 re-check).
+            values = await _services.Slots.CaptureOneModStrictlyAsync(context.Repository, context.ModPath, userIni);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or DecoderFallbackException or ArgumentException)
         {
-            await ShowMessageAsync(ex.Message, T("PersistentSlots.CaptureFailed"));
+            await ShowMessageAsync(_services.Slots.CaptureErrorText(ex), T("PersistentSlots.CaptureFailed"));
             return;
         }
 
@@ -422,16 +424,44 @@ public sealed partial class WorkspacePage
         {
             return;
         }
+        if (!await StillDeployedAsThisModAsync(context.Repository, context.ModPath, T("PersistentSlots.CaptureFailed"))) return;
 
-        context.Slot.Values = [.. values];
+        ModPersistentSlot slot = context.Slot;
+        (List<ModPersistentValue> oldValues, bool oldDefault, DateTimeOffset oldSaved, DateTimeOffset? oldActivated, string? oldIni)
+            = (slot.Values, slot.IsModDefault, slot.SavedAtUtc, slot.ActivatedAtUtc, context.Repository.PersistentUserIniPath);
+        slot.Values = [.. values];
         // It now holds captured values, so it no longer follows the Mod's declarations when restored.
-        context.Slot.IsModDefault = false;
-        context.Slot.SavedAtUtc = DateTimeOffset.UtcNow;
-        context.Slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
+        slot.IsModDefault = false;
+        slot.SavedAtUtc = DateTimeOffset.UtcNow;
+        slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
         context.Repository.PersistentUserIniPath = userIni;
-        _host.SaveShellConfig();
+        // Saved strictly: when the settings cannot be written the slot keeps what it held.
+        try { _services.Configuration.SaveShell(throwOnError: true); }
+        catch (Exception ex)
+        {
+            (slot.Values, slot.IsModDefault, slot.SavedAtUtc, slot.ActivatedAtUtc, context.Repository.PersistentUserIniPath)
+                = (oldValues, oldDefault, oldSaved, oldActivated, oldIni);
+            _host.LogApplicationIssue("Update state slot", ex);
+            await ShowMessageAsync(T("PersistentSlots.SlotNotSaved", ex.Message), T("PersistentSlots.CaptureFailed"));
+            return;
+        }
         RefreshPersistentSlotControls();
         PersistentSlotStatusTextBlock.Text = T("PersistentVariants.SlotUpdated", context.Slot.Name, values.Count);
+    }
+
+    // The deployed folder is still this Mod after the dialogs; otherwise the user is told and nothing is written.
+    private async Task<bool> StillDeployedAsThisModAsync(WorkspaceRepository repository, string modPath, string title)
+    {
+        try
+        {
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            await ShowMessageAsync(ex.Message, title);
+            return false;
+        }
     }
 
     private async Task RenameSelectedPersistentSlotAsync()
@@ -633,10 +663,16 @@ public sealed partial class WorkspacePage
 
         try
         {
-            string backup = await Task.Run(() => UserIniSnapshots.Restore(chosen, userIni, DateTimeOffset.Now));
-            PersistentSlotStatusTextBlock.Text = T("PersistentVariants.SnapshotRestored", chosen.Name, backup);
+            UserIniSnapshotRestore restored = await Task.Run(() => UserIniSnapshots.Restore(chosen, userIni, DateTimeOffset.Now));
+            PersistentSlotStatusTextBlock.Text = T("PersistentVariants.SnapshotRestored", chosen.Name, restored.BackupPath);
+            // Compared with the bytes written, not with what the file holds when the reload starts (PR #200 re-check).
             if (hotReload)
-                PersistentSlotStatusTextBlock.Text += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni);
+                PersistentSlotStatusTextBlock.Text += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni, expected: restored.Written);
+        }
+        catch (UserIniChangedAfterRestoreException ex)
+        {
+            // What was written after the restore is newer and stays; no reload key is sent.
+            await ShowMessageAsync(T("PersistentVariants.SnapshotChangedAfterRestore", ex.BackupPath), T("PersistentVariants.RestoreUserIniSnapshot"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

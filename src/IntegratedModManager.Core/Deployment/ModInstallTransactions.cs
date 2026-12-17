@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using IntegratedModManager.Core.Infrastructure;
@@ -208,8 +209,13 @@ public static class ModInstallTransactions
         string targetRoot,
         string sourceRoot,
         Action<string, Exception>? log = null,
-        bool keepReplacedFolders = false)
-        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders);
+        bool keepReplacedFolders = false,
+        IReadOnlyCollection<string>? keepFolders = null,
+        IReadOnlyCollection<string>? onlyTargets = null,
+        bool keepUnlessAsCommitted = false,
+        IReadOnlyDictionary<string, string>? expectedStates = null)
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders, keepFolders,
+            onlyTargets, keepUnlessAsCommitted, expectedStates);
 
     // deleteRestored removes a restored folder when the restore is undone, and move renames a folder; tests make them fail.
     internal static IReadOnlyList<string> Rollback(
@@ -220,10 +226,30 @@ public static class ModInstallTransactions
         Action<string, Exception>? log,
         Action<string> deleteRestored,
         Action<string, string> move,
-        bool keepReplacedFolders = false)
+        bool keepReplacedFolders = false,
+        IReadOnlyCollection<string>? keepFolders = null,
+        IReadOnlyCollection<string>? onlyTargets = null,
+        bool keepUnlessAsCommitted = false,
+        IReadOnlyDictionary<string, string>? expectedStates = null)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot);
+        // A change stopped partway puts back only the folders it touched: the others are as the user has them, and the
+        // backup of a folder that changed after it was taken would replace that change. Only those are checked too, so
+        // an untouched folder cannot stop the touched ones being put back (PR #200 re-checks).
+        List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot, keepFolders, onlyTargets);
+        // An undo the user asks for checks each folder again right before it is moved aside: one that cannot be shown
+        // to be what the change left, by content, is kept rather than removed (PR #200 re-check).
+        //
+        // What each folder should be now, so that only what the change itself put there is removed: for an undo the
+        // user asks for, what the change left (RecordCommitted); for a rollback right after a failed change, what that
+        // change made of each folder it touched (<paramref name="expectedStates"/>: absent where it removed the old
+        // one, the new copy or link where it placed one). A folder there that is not that, or a folder with no such
+        // state, is kept under a name the loader skips, never deleted (PR #200 re-checks).
+        bool checkStates = keepUnlessAsCommitted || expectedStates is not null;
+        IReadOnlyDictionary<string, string>? expected = expectedStates is not null
+            ? new Dictionary<string, string>(expectedStates.ToDictionary(pair => Path.GetFullPath(pair.Key), pair => pair.Value, StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase)
+            : keepUnlessAsCommitted ? ReadCommitted(transactionPath) : null;
         bool earlierBackup = string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot);
         string[] replaced = earlierBackup
             ? restoreItems.Where(item => Directory.Exists(item.TargetPath)).Select(item => item.TargetPath).ToArray()
@@ -265,8 +291,14 @@ public static class ModInstallTransactions
             RestoreItem? halfSwitched = null;
             try
             {
-                foreach (RestoreItem item in restoreItems)
+                for (int index = 0; index < restoreItems.Count; index++)
                 {
+                    RestoreItem item = restoreItems[index];
+                    if (checkStates && !earlierBackup && !item.Keep && Directory.Exists(item.TargetPath)
+                        && (expected is null || !expected.TryGetValue(item.TargetPath, out string? left) || left != StateOf(item.TargetPath)))
+                    {
+                        item = restoreItems[index] = item with { Keep = true, DisplacedPath = KeptFolderPath(item.TargetPath) };
+                    }
                     if (Directory.Exists(item.TargetPath))
                     {
                         move(item.TargetPath, item.DisplacedPath);
@@ -284,14 +316,19 @@ public static class ModInstallTransactions
             catch (Exception failure)
             {
                 var unrestored = new List<string>();
-                if (halfSwitched is not null) unrestored.AddRange(PutBackDisplaced(halfSwitched, move));
-                unrestored.AddRange(PutBack(switchedItems, deleteRestored, move));
+                var unrestoredTargets = new List<string>();
+                if (halfSwitched is not null)
+                {
+                    IReadOnlyList<string> reports = PutBackDisplaced(halfSwitched, move);
+                    unrestored.AddRange(reports);
+                    if (reports.Count > 0) unrestoredTargets.Add(halfSwitched.TargetPath);
+                }
+                unrestored.AddRange(PutBack(switchedItems, deleteRestored, move, unrestoredTargets));
                 if (unrestored.Count == 0) throw;
-                throw ErrorTags.Tag(
-                    new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
-                        + string.Join(Environment.NewLine, unrestored), failure),
-                    InstallTransactionErrorKind.RollbackIncomplete,
-                    string.Join(Environment.NewLine, unrestored));
+                var incomplete = new IOException("The restore failed, and these folders could not be put back:" + Environment.NewLine
+                    + string.Join(Environment.NewLine, unrestored), failure);
+                incomplete.Data[UnrestoredTargetsKey] = unrestoredTargets.ToArray();
+                throw ErrorTags.Tag(incomplete, InstallTransactionErrorKind.RollbackIncomplete, string.Join(Environment.NewLine, unrestored));
             }
 
             foreach (RestoreItem item in switchedItems)
@@ -302,10 +339,31 @@ public static class ModInstallTransactions
                 }
 
                 // An earlier backup moved the folder straight to its kept name during the swap, so keeping it cannot
-                // fail after the restore has been reported done (PR #193 re-check).
-                if (earlierBackup)
+                // fail after the restore has been reported done (PR #193 re-check). So does a folder that changed since
+                // the install (PR #200 re-check).
+                if (earlierBackup || item.Keep)
                 {
                     kept.Add(item.DisplacedPath);
+                    continue;
+                }
+
+                // Checked once more now that it is aside, where nothing writes to it by name: a file added or written
+                // while it was read before the move is found here, and a folder that cannot be shown to be what the
+                // change left is kept rather than removed (PR #200 re-check).
+                if (checkStates
+                    && (expected is null || !expected.TryGetValue(item.TargetPath, out string? leftThen) || leftThen != StateOf(item.DisplacedPath)))
+                {
+                    string keptPath = KeptFolderPath(item.TargetPath);
+                    try
+                    {
+                        move(item.DisplacedPath, keptPath);
+                        kept.Add(keptPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        log?.Invoke("Keep a changed folder after an undo", ex);
+                        kept.Add(item.DisplacedPath);
+                    }
                     continue;
                 }
 
@@ -338,6 +396,20 @@ public static class ModInstallTransactions
         return kept;
     }
 
+    private const string UnrestoredTargetsKey = "IntegratedModManager.UnrestoredTargets";
+
+    /// <summary>
+    /// The target folders a failed undo left in neither state (<see cref="InstallTransactionErrorKind.RollbackIncomplete"/>),
+    /// found in <paramref name="error"/> or the errors it wraps; empty for any other error, including an undo that was
+    /// refused before it started or put every folder back.
+    /// </summary>
+    public static IReadOnlyList<string> UnrestoredTargets(Exception? error)
+    {
+        for (Exception? current = error; current is not null; current = current.InnerException)
+            if (current.Data[UnrestoredTargetsKey] is string[] targets) return targets;
+        return [];
+    }
+
     // Undoes the swaps newest first. Each folder is put back on its own, so one that cannot be (a locked file) does not
     // leave the others in their restored state; returns the ones left behind (core review of c11cd84, finding 07).
     // Moves the content set aside back. Whatever is at the target now was not put there by this restore, so it is
@@ -358,7 +430,8 @@ public static class ModInstallTransactions
         }
     }
 
-    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored, Action<string, string> move)
+    private static IReadOnlyList<string> PutBack(List<RestoreItem> switchedItems, Action<string> deleteRestored, Action<string, string> move,
+        List<string> unrestoredTargets)
     {
         var unrestored = new List<string>();
         for (int index = switchedItems.Count - 1; index >= 0; index--)
@@ -366,8 +439,19 @@ public static class ModInstallTransactions
             RestoreItem item = switchedItems[index];
             try
             {
-                if (Directory.Exists(item.TargetPath))
+                // Only what this restore put at the target is removed: a folder that should be empty, or that is not the
+                // backup it restored, came from elsewhere meanwhile and stays, with the set-aside content where it is
+                // and the message saying where (PR #200 re-check).
+                if (Directory.Exists(item.TargetPath) || File.Exists(item.TargetPath))
                 {
+                    if (!item.ExistedBefore || File.Exists(item.TargetPath) || StateOf(item.TargetPath) != RestoredState(item))
+                    {
+                        unrestoredTargets.Add(item.TargetPath);
+                        unrestored.Add(Directory.Exists(item.DisplacedPath)
+                            ? $"{item.TargetPath} <- {item.DisplacedPath} (another folder is at the target now)"
+                            : $"{item.TargetPath} (another folder is at the target now)");
+                        continue;
+                    }
                     deleteRestored(item.TargetPath);
                 }
                 if (Directory.Exists(item.DisplacedPath))
@@ -377,6 +461,7 @@ public static class ModInstallTransactions
             }
             catch (Exception ex)
             {
+                unrestoredTargets.Add(item.TargetPath);
                 unrestored.Add(Directory.Exists(item.DisplacedPath)
                     ? $"{item.TargetPath} <- {item.DisplacedPath} ({ex.Message})"
                     : $"{item.TargetPath} ({ex.Message})");
@@ -385,13 +470,20 @@ public static class ModInstallTransactions
         return unrestored;
     }
 
+    // What the restore put at the target for an item: the link to its folder, or a copy of the backup.
+    private static string RestoredState(RestoreItem item) => item.LinkTarget is { } link ? LinkState(link) : StateOf(item.BackupPath!);
+
     private static List<RestoreItem> PlanRestore(
         string transactionPath,
         ModInstallTransaction transaction,
         string targetRoot,
-        string sourceRoot)
+        string sourceRoot,
+        IReadOnlyCollection<string>? keepFolders = null,
+        IReadOnlyCollection<string>? onlyTargets = null)
     {
         // Checks and plans only; nothing is written, so a refused rollback changes nothing (PR #193 re-check).
+        var keep = new HashSet<string>((keepFolders ?? []).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? only = onlyTargets is null ? null : new(onlyTargets.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var restoreItems = new List<RestoreItem>();
         var uniqueTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string restoreToken = Guid.NewGuid().ToString("N");
@@ -400,6 +492,7 @@ public static class ModInstallTransactions
         foreach (ModInstallBackupEntry entry in transaction.Entries)
         {
             string targetPath = Path.GetFullPath(entry.TargetPath);
+            if (only is not null && !only.Contains(targetPath)) continue;
             // The target root may have moved since the backup: an entry that is now the root itself or a folder
             // deeper inside it is not a deployed Mod of this root, and restoring it would remove unrelated files.
             if (!PathSafety.IsDirectChild(targetPath, targetRoot))
@@ -457,9 +550,12 @@ public static class ModInstallTransactions
             string stagingPath = Path.Combine(parentPath, $".{targetName}.restore-{restoreToken}");
             // A backup from an earlier version keeps what it replaces (see Rollback), so that goes to its kept name
             // right away and is put back from there if the restore fails.
-            string displacedPath = earlierBackup
+            bool kept = keep.Contains(targetPath);
+            // What is set aside goes under a name 3DMigoto skips from the start: when it cannot be removed or renamed
+            // afterwards, what is left is still not loaded, as the messages say (PR #200 re-check).
+            string displacedPath = earlierBackup || kept
                 ? KeptFolderPath(targetPath)
-                : Path.Combine(parentPath, $".{targetName}.previous-{restoreToken}");
+                : Path.Combine(parentPath, $"DISABLED .{targetName}.previous-{restoreToken}");
             if (Directory.Exists(stagingPath) || Directory.Exists(displacedPath) || File.Exists(stagingPath) || File.Exists(displacedPath))
             {
                 throw ErrorTags.Tag(
@@ -467,7 +563,7 @@ public static class ModInstallTransactions
                     InstallTransactionErrorKind.StagingUnavailable);
             }
 
-            restoreItems.Add(new RestoreItem(targetPath, backupPath, stagingPath, displacedPath, entry.ExistedBefore, linkTarget));
+            restoreItems.Add(new RestoreItem(targetPath, backupPath, stagingPath, displacedPath, entry.ExistedBefore, linkTarget, kept));
         }
 
         // After the checks of single entries, so a bad entry is reported as such; still before anything is moved.
@@ -513,5 +609,214 @@ public static class ModInstallTransactions
         string StagingPath,
         string DisplacedPath,
         bool ExistedBefore,
-        string? LinkTarget);
+        string? LinkTarget,
+        bool Keep = false);
+
+    /// <summary>The file in a backup that holds what each target folder was when the change finished.</summary>
+    public const string CommittedFileName = "committed.json";
+
+    /// <summary>
+    /// Notes what the change left in every target folder, so a later undo can tell whether something else was put
+    /// there since (PR #200 re-check). Without the file, an undo treats every folder there as changed.
+    /// </summary>
+    /// <param name="left">
+    /// What the change itself made of the folders it touched, from what it did, not read back from the folder: absent
+    /// where it removed one, <see cref="LinkState"/> for a link it made, the state of the staged copy it moved in. A
+    /// folder another program put where the change removed one is then not taken for the change's own (PR #200
+    /// re-check). A target the change did not touch is noted as its backup holds it. Without <paramref name="left"/>
+    /// (a change that does not track this) the folders are read as they are now.
+    /// </param>
+    public static void RecordCommitted(string transactionPath, ModInstallTransaction transaction, IReadOnlyDictionary<string, string>? left = null)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        var done = left is null ? null : new Dictionary<string, string>(
+            left.ToDictionary(pair => Path.GetFullPath(pair.Key), pair => pair.Value, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        var states = transaction.Entries.ToDictionary(entry => Path.GetFullPath(entry.TargetPath), entry =>
+            {
+                string target = Path.GetFullPath(entry.TargetPath);
+                if (done is null) return StateOf(target);
+                return done.TryGetValue(target, out string? state) ? state : BackupState(transactionPath, entry);
+            },
+            StringComparer.OrdinalIgnoreCase);
+        string path = Path.Combine(transactionPath, CommittedFileName);
+        string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(states), new UTF8Encoding(false));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    /// <summary>
+    /// The target folders there now that are not what the change left (<see cref="RecordCommitted"/>): put there or
+    /// changed since, or unknown because the backup has no such note or it cannot be read. An undo the user asks for
+    /// keeps them under a name the loader skips instead of removing them (PR #200 re-check).
+    /// </summary>
+    public static IReadOnlyList<string> FoldersChangedSinceCommit(string transactionPath, ModInstallTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        IReadOnlyDictionary<string, string>? recorded = ReadCommitted(transactionPath);
+        var changed = new List<string>();
+        foreach (ModInstallBackupEntry entry in transaction.Entries)
+        {
+            string target = Path.GetFullPath(entry.TargetPath);
+            string now = StateOf(target);
+            if (now == AbsentState) continue;
+            if (recorded is null || !recorded.TryGetValue(target, out string? then) || then != now) changed.Add(target);
+        }
+        return changed;
+    }
+
+    // The note RecordCommitted wrote, or null when there is none or it cannot be read.
+    private static IReadOnlyDictionary<string, string>? ReadCommitted(string transactionPath)
+    {
+        try
+        {
+            string path = Path.Combine(transactionPath, CommittedFileName);
+            if (!File.Exists(path)) return null;
+            Dictionary<string, string>? recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path, Encoding.UTF8));
+            return recorded is null ? null : new Dictionary<string, string>(recorded, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What <see cref="StateOf"/> gives for a path with nothing there.</summary>
+    public const string AbsentState = "absent";
+
+    /// <summary>
+    /// Removes a target of the change, but only what its backup holds (PR #200 ninth review). The folder may have been
+    /// changed between the backup and now, and what is new would be in no backup: it is moved aside under a name the
+    /// loader skips first, and what was moved is compared with the backup. Only then is it removed, the way the backup's
+    /// kind allows: a link as a link only, never followed; a folder that is still a folder (PR #200 tenth and eleventh
+    /// reviews). Whatever differs from the backup is not removed and is reported so (<see cref="TargetRemoval.NotAsBackedUp"/>),
+    /// whether it could be moved back to the target or not: no record from before describes it.
+    /// </summary>
+    public static TargetRemoval RemoveAsBackedUp(string transactionPath, string targetPath,
+        Action<string>? deleteDirectory = null, Action<string, string>? moveDirectory = null)
+    {
+        deleteDirectory ??= SafeDirectoryTree.Delete;
+        moveDirectory ??= Directory.Move;
+        string target = Path.GetFullPath(targetPath);
+        ModInstallBackupEntry entry = ReadManifest(transactionPath).Entries
+            .FirstOrDefault(item => string.Equals(Path.GetFullPath(item.TargetPath), target, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Refused to remove a folder the change did not back up: " + target);
+        if (File.Exists(target)) return TargetRemoval.Differs(null);
+        if (!Directory.Exists(target)) return TargetRemoval.Done(null);
+
+        // A link moves as the link itself; a folder with its content. Either way what is checked is what was moved,
+        // so nothing put at the target after the check is removed (PR #200 tenth review: a link is no exception).
+        string aside = Path.Combine(Path.GetDirectoryName(target)!,
+            $"DISABLED .{Path.GetFileName(target)}.removed-{Guid.NewGuid().ToString("N")[..8]}");
+        moveDirectory(target, aside);
+        if (StateOf(aside) == BackupState(transactionPath, entry))
+        {
+            // What was moved is what the backup holds: removing it loses nothing. How it is removed follows the
+            // backup: a link only through the link removal, which refuses anything but a link; a folder only while it
+            // is not a link. Anything that changed kind meanwhile stays where it is, under its skipped name.
+            bool backupIsLink = !string.IsNullOrWhiteSpace(entry.LinkTarget);
+            if (backupIsLink != DirectoryLinkDeployment.IsDirectoryLink(aside)) return TargetRemoval.Differs(aside);
+            try
+            {
+                if (backupIsLink) DirectoryLinkDeployment.RemoveLink(aside);
+                else deleteDirectory(aside);
+            }
+            catch (InvalidOperationException)
+            {
+                return TargetRemoval.Differs(aside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return TargetRemoval.Done(aside);
+            }
+            return TargetRemoval.Done(null);
+        }
+
+        if (!Directory.Exists(target) && !File.Exists(target))
+        {
+            try
+            {
+                moveDirectory(aside, target);
+                return TargetRemoval.Differs(null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return TargetRemoval.Differs(aside);
+    }
+
+    /// <summary>What <see cref="StateOf"/> gives for a directory link to <paramref name="linkTarget"/>.</summary>
+    public static string LinkState(string linkTarget) => "link:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(linkTarget));
+
+    // What a target is when the change left it as the backup holds it: absent, the link, or the backed-up folder.
+    private static string BackupState(string transactionPath, ModInstallBackupEntry entry)
+    {
+        if (!entry.ExistedBefore) return AbsentState;
+        if (!string.IsNullOrWhiteSpace(entry.LinkTarget)) return LinkState(entry.LinkTarget);
+        try { return StateOf(PathSafety.ResolveInsideDirectory(transactionPath, entry.BackupRelativePath)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            return "unreadable:" + Guid.NewGuid().ToString("N");
+        }
+    }
+
+    /// <summary>
+    /// What a target folder is, to compare later: absent, a link and where it leads, or a folder by the names and
+    /// contents of what it holds (names, sizes and times alone can be kept by a copy, PR #200 re-check). One that
+    /// cannot be read never equals anything.
+    /// </summary>
+    public static string StateOf(string path)
+    {
+        try
+        {
+            string full = Path.GetFullPath(path);
+            if (File.Exists(full)) return "file";
+            if (!Directory.Exists(full)) return AbsentState;
+            if (DirectoryLinkDeployment.IsDirectoryLink(full))
+                return LinkState(DirectoryLinkDeployment.TryGetStoredTarget(full) ?? "?");
+            (List<string> directories, List<string> files) = SafeDirectoryTree.Inspect(full);
+            IEnumerable<string> lines = directories.Select(directory => "d|" + Path.GetRelativePath(full, directory).ToUpperInvariant())
+                .Concat(files.Select(file =>
+                {
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+                    return $"f|{Path.GetRelativePath(full, file).ToUpperInvariant()}|{stream.Length}|{Convert.ToHexString(SHA256.HashData(stream))}";
+                }))
+                .Order(StringComparer.Ordinal);
+            return "folder:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines))));
+        }
+        // InvalidDataException: a link inside the folder, which is not followed (PR #200 re-check). Such a folder
+        // cannot be shown to be anything, so it is kept, and the other folders go on.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            or InvalidOperationException or InvalidDataException)
+        {
+            return "unreadable:" + Guid.NewGuid().ToString("N");
+        }
+    }
+}
+
+/// <summary>
+/// What <see cref="ModInstallTransactions.RemoveAsBackedUp"/> did. Removed: the target is gone, and what was there was
+/// what the backup holds; <see cref="LeftAt"/> is then a copy of it that could not be deleted, under a skipped name.
+/// Not removed: what was there is not what the backup holds (<see cref="NotAsBackedUp"/>); it is at the target again,
+/// or, when it could not be moved back, at <see cref="LeftAt"/>.
+/// </summary>
+public sealed record TargetRemoval(bool Removed, string? LeftAt, bool NotAsBackedUp = false)
+{
+    internal static TargetRemoval Done(string? leftAt) => new(true, leftAt);
+
+    internal static TargetRemoval Differs(string? leftAt) => new(false, leftAt, NotAsBackedUp: true);
+
+    /// <summary>
+    /// Not as backed up and not at the target either: the target is empty, what was there is at <see cref="LeftAt"/>.
+    /// Either way a caller keeps the backup and marks the target for review; this only says where the folder is and
+    /// that nothing is at the target (PR #200 tenth and eleventh reviews).
+    /// </summary>
+    public bool LeftAside => NotAsBackedUp && LeftAt is not null;
 }

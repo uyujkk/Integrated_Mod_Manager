@@ -92,7 +92,11 @@ public static partial class ModPersistentPresetEngine
                 foreach (DeclarationInfo declaration in ParseDeclarations(Decode(File.ReadAllBytes(ini), out _), defaultNamespace))
                 {
                     if (!keys.Add(declaration.RuntimeKey))
-                        throw new InvalidDataException("Two declarations share a runtime key; this combination cannot be captured safely.");
+                    {
+                        var duplicate = new InvalidDataException("Two declarations share a runtime key; this combination cannot be captured safely.");
+                        duplicate.Data["DuplicateRuntimeKey"] = declaration.RuntimeKey;
+                        throw duplicate;
+                    }
                     if (!runtime.TryGetValue(declaration.RuntimeKey, out string? value))
                     {
                         var error = new InvalidDataException($"Missing saved loader value: {Path.GetFileName(mod.ModDirectory)} · {declaration.Variable}. Save in game first; defaults are not used.");

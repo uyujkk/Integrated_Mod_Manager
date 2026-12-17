@@ -20,6 +20,31 @@ public static class ModUpdateReplacement
         return new(repository, modPath, Fingerprint(modPath));
     }
 
+    /// <summary>
+    /// The one repository whose source folder holds <paramref name="modPath"/>, by its index in
+    /// <paramref name="repositorySources"/>; -1 when none or more than one does (review finding 15). An update is
+    /// replaced in the repository the Mod lives in, never in whichever one is selected.
+    /// </summary>
+    public static int OwningRepository(IReadOnlyList<string?> repositorySources, string modPath)
+    {
+        string mod;
+        try { mod = FullPath(modPath); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return -1; }
+        int found = -1;
+        for (int i = 0; i < repositorySources.Count; i++)
+        {
+            string? source = repositorySources[i];
+            if (string.IsNullOrWhiteSpace(source)) continue;
+            string root;
+            try { root = FullPath(source); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+            if (!Inside(mod, root)) continue;
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
+    }
+
     public static ModUpdateReplacementResult Replace(
         ModUpdateSnapshot snapshot, string payload, string backupRoot,
         string trackingRecord, CancellationToken cancellationToken = default)

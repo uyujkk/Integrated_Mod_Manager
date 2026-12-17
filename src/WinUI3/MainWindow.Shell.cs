@@ -551,11 +551,14 @@ public sealed partial class MainWindow
                 return;
             }
 
+            // Only on the repository page, with the Mod list focused and nothing running: from another page, or while
+            // the list is being refilled, Enter would deploy or remove a Mod the user cannot see (PR #200 re-check).
             if (e.Key == VirtualKey.Enter)
             {
-                if (_workspaceView?.GetSelectedSecondLevelItem() is { } item)
+                if (_shell.CurrentSection == PrimarySection.Repository && _workspaceView is { IsWorkspaceBusy: false } view
+                    && view.ModListHasFocus() && view.GetSelectedSecondLevelItem() is { } item)
                 {
-                    await _workspaceView.ToggleDirectoryCopyAsync(item);
+                    await view.ToggleDirectoryCopyAsync(item);
                     e.Handled = true;
                     return;
                 }

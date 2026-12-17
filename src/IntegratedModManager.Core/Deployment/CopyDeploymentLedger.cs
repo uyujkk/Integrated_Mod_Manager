@@ -94,6 +94,7 @@ public sealed class CopyDeploymentLedger
             lock (_records)
             {
                 seen = RecordState.Of(Find(deployedPath));
+                if (RecordedElsewhereSince(deployedPath, seen.Record)) return false;
                 if (seen.Record is { } record)
                 {
                     if (record.Origin == CopyDeploymentOrigin.NeedsReview) return false;
@@ -103,12 +104,17 @@ public sealed class CopyDeploymentLedger
             }
 
             bool same = _sameContent(sourcePath, deployedPath);
+            // An unrecorded copy that two repository Mods match byte for byte is neither's: the first one asked would
+            // otherwise claim it, so the order of the folders would decide (review finding 09). The user takes it over.
+            bool ambiguous = same && seen.Record is null && OtherIdenticalSource(sourcePath, deployedPath);
             lock (_records)
             {
                 if (RecordState.Of(Find(deployedPath)) != seen) continue;
+                // Another repository's record or review mark made meanwhile is not part of the state above (PR #200 re-check).
+                if (RecordedElsewhereSince(deployedPath, seen.Record)) return false;
                 if (seen.Record is null)
                 {
-                    if (!same) return false;
+                    if (!same || ambiguous) return false;
                     AddLocked(relative, deployedPath, CopyDeploymentOrigin.ClaimedByContent);
                     return true;
                 }
@@ -118,6 +124,28 @@ public sealed class CopyDeploymentLedger
                 Changed = true;
                 return same;
             }
+        }
+    }
+
+    // Another enabled repository Mod with the deployed folder's name whose content equals it too.
+    private bool OtherIdenticalSource(string sourcePath, string deployedPath)
+    {
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(deployedPath));
+        string self = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath));
+        try
+        {
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
+            return Directory.EnumerateDirectories(_sourceRoot, "*", options)
+                .Where(character => !Path.GetFileName(character).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
+                .Select(character => Path.Combine(character, name))
+                .Where(candidate => Directory.Exists(candidate)
+                    && !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate)), self, StringComparison.OrdinalIgnoreCase))
+                .Any(candidate => _sameContent(candidate, deployedPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Cannot tell: not claimed.
+            return true;
         }
     }
 
@@ -142,18 +170,57 @@ public sealed class CopyDeploymentLedger
         lock (_records) AddLocked(string.Empty, deployedPath, CopyDeploymentOrigin.NeedsReview);
     }
 
-    /// <summary>Whether the folder is marked for review.</summary>
+    /// <summary>
+    /// Whether the folder is marked for review: by this repository, or under another repository id after this one's
+    /// own record (see <see cref="ReviewedElsewhereSince"/>).
+    /// </summary>
     public bool NeedsReview(string deployedPath)
     {
-        lock (_records) return Find(deployedPath)?.Origin == CopyDeploymentOrigin.NeedsReview;
+        lock (_records)
+        {
+            CopyDeploymentRecord? own = Find(deployedPath);
+            return own?.Origin == CopyDeploymentOrigin.NeedsReview || ReviewedElsewhereSince(deployedPath, own);
+        }
     }
 
-    /// <summary>The copy was removed (or replaced by a link).</summary>
+    // The caller holds the lock. A review mark is about the folder, wherever it came from: the repository that made it
+    // may be gone, or back under a new id (settings lost, an older backup restored), or be another repository with the
+    // same loader folder. So a mark for the same folder under any other id outweighs this repository's record from
+    // before it, or no record at all; only a decision made after the mark (the user's take-over, a deploy) records the
+    // folder anew and decides from then on (PR #200 re-checks). A record without a time is the oldest there is.
+    private bool ReviewedElsewhereSince(string deployedPath, CopyDeploymentRecord? own)
+    {
+        string path = Normalize(deployedPath);
+        return _records.Any(record => record.Origin == CopyDeploymentOrigin.NeedsReview
+            && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+            && (own is null || record.RecordedAtUtc >= own.RecordedAtUtc)
+            && SameFolder(record.DeployedPath, path));
+    }
+
+    // The caller holds the lock. One folder is one repository's at a time (PR #200 re-check): another repository's
+    // record of it (a copy, a claim, a take-over or a review mark) made after this one's own record, or while this one
+    // has none, means this one does not claim it by content; the user can still take it over, which records it for
+    // this repository and ends the other's (AddLocked).
+    private bool RecordedElsewhereSince(string deployedPath, CopyDeploymentRecord? own)
+    {
+        string path = Normalize(deployedPath);
+        return _records.Any(record => !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+            && (own is null || record.RecordedAtUtc >= own.RecordedAtUtc)
+            && SameFolder(record.DeployedPath, path));
+    }
+
+    /// <summary>
+    /// The copy was removed (or replaced by a link): call it only once the folder is gone. This repository's record goes,
+    /// and so does any other repository's record that it is a copy of theirs, or one would take the next folder put there
+    /// for its own (PR #200 re-check). Other repositories' review marks stay; an undo puts every record back by path.
+    /// </summary>
     public void Forget(string deployedPath)
     {
         lock (_records)
         {
-            if (Find(deployedPath) is { } record)
+            string path = Normalize(deployedPath);
+            foreach (CopyDeploymentRecord record in _records.Where(record => SameFolder(record.DeployedPath, path)
+                && (string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal) || record.Origin != CopyDeploymentOrigin.NeedsReview)).ToArray())
             {
                 _records.Remove(record);
                 Changed = true;
@@ -250,12 +317,30 @@ public sealed class CopyDeploymentLedger
     private void AddLocked(string sourceRelativePath, string deployedPath, string origin)
     {
         if (Find(deployedPath) is { } old) _records.Remove(old);
+        string path = Normalize(deployedPath);
+        // A deploy or take-over is the folder's owner from now on: another repository's record of it from before (the
+        // two share the loader folder, or that one is this one's older self) no longer describes it, and would take
+        // the folder back when that repository is selected again (PR #200 re-check). Review marks stay: they protect
+        // the folder for the repositories that have no newer decision.
+        if (origin is CopyDeploymentOrigin.Copied or CopyDeploymentOrigin.Adopted)
+        {
+            foreach (CopyDeploymentRecord stale in _records.Where(record => record.Origin != CopyDeploymentOrigin.NeedsReview
+                && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+                && SameFolder(record.DeployedPath, path)).ToArray())
+                _records.Remove(stale);
+        }
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        // A decision is made after every review mark there is for the folder, even within one clock tick.
+        if (origin != CopyDeploymentOrigin.NeedsReview)
+            foreach (CopyDeploymentRecord mark in _records.Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
+                && SameFolder(record.DeployedPath, path)))
+                if (mark.RecordedAtUtc >= now) now = mark.RecordedAtUtc.AddTicks(1);
         _records.Add(new CopyDeploymentRecord
         {
             RepositoryId = _repositoryId,
             SourceRelativePath = sourceRelativePath,
-            DeployedPath = Normalize(deployedPath),
-            RecordedAtUtc = DateTimeOffset.UtcNow,
+            DeployedPath = path,
+            RecordedAtUtc = now,
             Origin = origin
         });
         Changed = true;
@@ -266,6 +351,42 @@ public sealed class CopyDeploymentLedger
         string path = Normalize(deployedPath);
         return _records.FirstOrDefault(record => string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
             && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Whether two deployed paths are one folder, for records across repositories (PR #200 re-check): two repositories
+    // may reach one loader folder by different paths, one of them through a junction or link on the way. The folders
+    // above the deployed one are followed; the deployed folder itself is not (in link mode it is a link to its Mod).
+    private bool SameFolder(string recordPath, string normalizedPath)
+    {
+        string first = Normalize(recordPath);
+        if (string.Equals(first, normalizedPath, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.Equals(Path.GetFileName(first), Path.GetFileName(normalizedPath), StringComparison.OrdinalIgnoreCase)) return false;
+        return string.Equals(ResolvedParent(first), ResolvedParent(normalizedPath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private readonly Dictionary<string, string> _resolvedParents = new(StringComparer.OrdinalIgnoreCase);
+
+    // The caller holds the lock (or owns the ledger alone).
+    private string ResolvedParent(string path) => ResolvedParent(path, _resolvedParents);
+
+    /// <summary>
+    /// One folder's identity for records across repositories and for an undo's saved records: the path with the
+    /// folders above the deployed one followed through links, the deployed folder itself not (in link mode it is a link
+    /// to its Mod). Two paths to one loader folder, one through a junction, give one identity (PR #200 re-checks).
+    /// <paramref name="cache"/> keeps resolved parents for one pass.
+    /// </summary>
+    public static string FolderIdentity(string path, IDictionary<string, string>? cache = null)
+    {
+        string full = Normalize(path);
+        return Path.Combine(ResolvedParent(full, cache ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)), Path.GetFileName(full));
+    }
+
+    private static string ResolvedParent(string normalizedPath, IDictionary<string, string> cache)
+    {
+        string parent = Path.GetDirectoryName(normalizedPath) ?? normalizedPath;
+        if (!cache.TryGetValue(parent, out string? resolved))
+            cache[parent] = resolved = Path.TrimEndingDirectorySeparator(DeploymentPathSeparation.ResolveLinks(parent));
+        return resolved;
     }
 
     private string Relative(string sourcePath) => Path.GetRelativePath(_sourceRoot, Normalize(sourcePath));

@@ -75,6 +75,16 @@ internal sealed partial class WorkspaceService(AppServices services)
         _scanCancellation?.Cancel();
     }
 
+    /// <summary>
+    /// Stops the running scan when the repository was switched: it would fill the lists with the other repository's
+    /// Mods after they were cleared (PR #200 re-check). Not scanning any more, the page may act again.
+    /// </summary>
+    public void CancelScanForRepositorySwitch()
+    {
+        CancelScan();
+        SetScanning(false);
+    }
+
     private string T(string key, params object?[] values) => _services.Language.T(key, values);
 
     private RepositoryPathsViewModel Paths => _services.Paths;

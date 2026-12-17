@@ -85,9 +85,11 @@ internal sealed partial class ModTrackingService
         string? work = null;
         try
         {
-            WorkspaceRepository? repository = _services.Repositories.Selected;
-            if (repository is null || !_services.Tracking.Origins.TryGetValue(result.Path, out TrackedModOrigin? origin)
+            if (!_services.Tracking.Origins.TryGetValue(result.Path, out TrackedModOrigin? origin)
                 || origin.ItemId != result.ItemId) throw new IOException(T("ModUpdates.TheTrackedModChangedCheckFor"));
+            // The repository the Mod lives in, not the selected one (review finding 15).
+            WorkspaceRepository repository = RepositoryHolding(result.Path)
+                ?? throw new IOException(T("ModUpdates.RepositoryNotFound", result.Path));
             string repositoryId = repository.Id;
             string repositoryPath = repository.SourcePath;
             ModUpdateSnapshot snapshot = await Task.Run(() => ModUpdateReplacement.Capture(repositoryPath, result.Path));
@@ -104,6 +106,8 @@ internal sealed partial class ModTrackingService
             work = Path.Combine(AppContext.BaseDirectory, "cache", "mod-updates", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
             using IDisposable execution = await _services.Downloads.Scheduler.AcquireAsync(task.Cancellation.Token);
+            // Out of the queue: progress updates are taken only from a preparing or downloading task (review finding 22).
+            _services.Downloads.UpdateTask(task, DownloadTaskState.Preparing, 0, M("OnlineDownload.ReadingInformation"), forceRefresh: true);
             string archive = _services.OnlineDownloads.EnsureDownloadArchiveExtension(await _services.OnlineDownloads.DownloadOnlineModArchiveAsync(effective, work, task, task.Cancellation.Token));
             if (!_services.Install.IsSupportedArchiveFile(archive)) throw new InvalidDataException(T("ModUpdates.TheDownloadedFileIsNotA"));
             string payload = Path.Combine(work, "payload");
@@ -167,6 +171,14 @@ internal sealed partial class ModTrackingService
         }
     }
 
+    /// <summary>The one repository whose source folder holds the Mod; null when none or more than one does.</summary>
+    public WorkspaceRepository? RepositoryHolding(string modPath)
+    {
+        WorkspaceRepository[] repositories = _services.Repositories.Items.ToArray();
+        int index = ModUpdateReplacement.OwningRepository(repositories.Select(item => (string?)item.SourcePath).ToArray(), modPath);
+        return index < 0 ? null : repositories[index];
+    }
+
     public async Task CheckTrackedModUpdatesAsync(bool showDialogs)
     {
         if (IsChecking)
@@ -221,6 +233,13 @@ internal sealed partial class ModTrackingService
 
             foreach (TrackedModOrigin origin in origins)
             {
+                // Untracked, or tracked again from elsewhere, while the check waited for the site: its answer is not
+                // shown and nothing is written back for it (review finding 16).
+                if (!_services.Tracking.Origins.TryGetValue(origin.Path, out TrackedModOrigin? current) || !ReferenceEquals(current, origin))
+                {
+                    continue;
+                }
+
                 snapshots.TryGetValue(origin.ItemId, out GameBananaModUpdateSnapshot? latest);
                 TrackedModUpdateResult result = BuildTrackedModUpdateResult(origin, latest);
                 _services.Tracking.Results.Add(result);

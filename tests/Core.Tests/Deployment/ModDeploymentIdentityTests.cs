@@ -112,7 +112,8 @@ public sealed class ModDeploymentIdentityTests : IDisposable
         InvocationExpressionSyntax writeBack = Assert.Single(Invocations(restore, "RestoreCopyRecords"));
         Assert.Contains("repository", Assert.Single(Invocations(restore, "RestoreCopyRecordsExcept")).ArgumentList.ToString(), StringComparison.Ordinal);
         IfStatementSyntax guard = writeBack.Ancestors().OfType<IfStatementSyntax>().First();
-        Assert.Equal("rolledBack", guard.Condition.ToString());
+        // PR #200 tenth and eleventh reviews: and only when every folder to remove was as backed up.
+        Assert.Equal("rolledBack && notAsBackedUp.Count == 0", guard.Condition.ToString());
         Assert.True(guard.Statement.Span.Contains(writeBack.Span));
         Assert.Contains(Invocations(restore, "RestoreCopyRecordsExcept"), call => guard.Else!.Span.Contains(call.Span));
         Assert.Contains(restore.DescendantNodes().OfType<AssignmentExpressionSyntax>(),

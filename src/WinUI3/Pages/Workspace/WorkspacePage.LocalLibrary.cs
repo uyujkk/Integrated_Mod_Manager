@@ -458,6 +458,14 @@ public sealed partial class WorkspacePage
             }
 
             if (await WaitsForDownloadAsync(item.Path, T("LocalLibrary.DeleteFailed"))) return;
+            // Only a Mod of the repository selected now, and only while it stays selected (PR #200 re-check).
+            WorkspaceRepository? owner = _services.Repositories.Selected;
+            if (owner is null || !IsInRepository(item.Path, owner))
+            {
+                await ShowMessageAsync(T("LocalLibrary.ModNotInSelectedRepository", item.Path), T("LocalLibrary.DeleteFailed"));
+                return;
+            }
+            string ownerId = owner.Id, ownerSource = owner.SourcePath, ownerTarget = owner.TargetPath;
             string loaderRoot = (_services.Repositories.Selected?.TargetPath ?? Paths.Target).Trim();
             // Without the full list of links, deleting the folder could leave links to a missing folder (issue #109):
             // a loader folder that is set but cannot be reached stops the delete like a failed scan.
@@ -484,6 +492,11 @@ public sealed partial class WorkspacePage
                 T("LocalLibrary.ConfirmDelete"), T("Dialogs.Delete"));
             if (!confirmed)
             {
+                return;
+            }
+            if (!IsStillSelected(ownerId, ownerSource, ownerTarget))
+            {
+                await ShowMessageAsync(T("LocalLibrary.TargetChangedAfterConfirmation", item.Path), T("LocalLibrary.DeleteFailed"));
                 return;
             }
 
@@ -856,7 +869,14 @@ public sealed partial class WorkspacePage
             await ShowMessageAsync(T("Common.SelectARepositoryFirst"), T("LocalLibrary.CannotContinue"));
             return;
         }
+        // A Mod of the repository switched away from is never deployed into this one (PR #200 re-check).
+        if (!IsInRepository(item.Path, repository))
+        {
+            await ShowMessageAsync(T("LocalLibrary.ModNotInSelectedRepository", item.Path), T("LocalLibrary.CannotContinue"));
+            return;
+        }
         repository.TargetPath = targetDir;
+        string repositoryId = repository.Id, repositorySource = repository.SourcePath;
 
         // Issue #105: a loader folder inside the repository (or the other way round, or the same folder through a
         // link) would make this Mod's deployed folder its own source; stop before any backup, copy or delete.
@@ -872,6 +892,8 @@ public sealed partial class WorkspacePage
         }
 
         bool targetExists = Directory.Exists(targetPath);
+        // What the user is asked about below; it must still be there when the change starts (PR #200 re-check).
+        string seenTarget = await Task.Run(() => ModInstallTransactions.StateOf(targetPath));
         // Issue #107: a copied folder with this Mod's name that the manager did not make is the user's; say so first.
         if (targetExists && !DirectoryLinkDeployment.IsDirectoryLink(targetPath))
         {
@@ -882,10 +904,20 @@ public sealed partial class WorkspacePage
         }
         // Issue #154: a link with this Mod's name that points somewhere else is not ours; removing it only removes the
         // link, but say so first.
-        else if (targetExists && !DirectoryLinkDeployment.PointsTo(targetPath, item.Path)
-            && !await ShowDangerConfirmAsync(T("LocalLibrary.RemoveForeignLink", targetPath, DirectoryLinkDeployment.TryGetTarget(targetPath) ?? "?"), T("LocalLibrary.ForeignLink"), T("Dialogs.Remove")))
+        else if (targetExists && !DirectoryLinkDeployment.PointsTo(targetPath, item.Path))
         {
-            return;
+            string? pointsTo = DirectoryLinkDeployment.TryGetStoredTarget(targetPath);
+            // A backup refuses a link out of the repository, so such a link is removed on its own, without one, and
+            // the message says it cannot be undone (review finding 20). The folder it points to is never touched.
+            bool outside = pointsTo is null || !DirectoryLinkDeployment.IsInsideRepository(pointsTo, repository.SourcePath);
+            string question = T("LocalLibrary.RemoveForeignLink", targetPath, pointsTo ?? "?")
+                + (outside ? "\n" + T("LocalLibrary.ForeignLinkRemovedWithoutBackup") : string.Empty);
+            if (!await ShowDangerConfirmAsync(question, T("LocalLibrary.ForeignLink"), T("Dialogs.Remove"))) return;
+            if (outside)
+            {
+                await RemoveForeignLinkAsync(item, targetPath, pointsTo);
+                return;
+            }
         }
         IReadOnlyList<string> siblingLinksToReplace = Array.Empty<string>();
         try
@@ -919,6 +951,17 @@ public sealed partial class WorkspacePage
         }
 
         string? transactionPath = null;
+        // What this change began to write, and whether it finished: a failure before any write removes the backup
+        // and changes nothing, one partway puts back only these folders, and one after the commit (the refresh, a
+        // message) undoes nothing (PR #200 re-check).
+        var touched = new List<string>();
+        // What the change made of each touched folder so far: gone, or the copy or link it placed. A rollback removes
+        // only that; a folder that came from elsewhere meanwhile is kept (PR #200 re-check).
+        var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        bool committed = false;
+        // The folder to remove was not as backed up (TargetRemoval.NotAsBackedUp); setAside: and it could not be moved back.
+        bool notAsBackedUp = false, setAside = false;
+        HashSet<string> recordsBefore = _services.Install.CopyRecordsFingerprint();
         SetBusyState(true);
         try
         {
@@ -930,11 +973,26 @@ public sealed partial class WorkspacePage
                     : T("LocalLibrary.InstallMod", item.Name),
                 repository,
                 [targetPath, .. siblingLinksToReplace]);
+            // The dialogs and the backup took time: the repository, the Mod and what is at the target must still be
+            // what the user agreed to, or the backup is undone and nothing else changes (PR #200 re-check).
+            if (!IsStillSelected(repositoryId, repositorySource, targetDir)
+                || !await Task.Run(() => Directory.Exists(item.Path) && ModInstallTransactions.StateOf(targetPath) == seenTarget))
+                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", targetPath));
 
             if (targetExists)
             {
                 UpdateProgress(15, T("LocalLibrary.RemovingFolder"));
-                await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(targetPath));
+                // Only what the backup holds is removed (PR #200 ninth review); a folder changed since stays.
+                TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transactionPath!, targetPath));
+                if (!removal.Removed)
+                {
+                    notAsBackedUp = removal.NotAsBackedUp;
+                    setAside = removal.LeftAside;
+                    throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", targetPath, removal.LeftAt ?? targetPath));
+                }
+                touched.Add(targetPath);
+                left[targetPath] = ModInstallTransactions.AbsentState;
+                if (removal.LeftAt is { } leftover) _host.LogApplicationIssue("Remove a Mod", new IOException("Could not delete " + leftover));
                 _services.Install.CopyLedger(repository).Forget(targetPath);
                 _host.SaveShellConfig();
                 UpdateProgress(100, T("LocalLibrary.RemovalComplete"));
@@ -946,17 +1004,29 @@ public sealed partial class WorkspacePage
                 if (siblingLinksToReplace.Count > 0)
                 {
                     UpdateProgress(10, T("LocalLibrary.DisconnectingThePreviousLinkForThis"));
+                    // Each link counts as changed once it is gone, not the whole set before the first (PR #200 re-check).
                     await Task.Run(() =>
                     {
                         foreach (string oldLinkPath in siblingLinksToReplace)
                         {
                             DirectoryLinkDeployment.RemoveLink(oldLinkPath);
+                            lock (touched)
+                            {
+                                touched.Add(oldLinkPath);
+                                left[oldLinkPath] = ModInstallTransactions.AbsentState;
+                            }
                         }
                     });
                 }
 
                 var progress = new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, info.Message));
-                await DeployModAsync(item.Path, targetPath, repository, progress);
+                // The target counts as changed once the copy or link is in place there: a staged copy that could not be
+                // moved in (something took the name meanwhile) changed nothing there (PR #200 re-check).
+                await DeployModAsync(item.Path, targetPath, repository, progress, placed: state =>
+                {
+                    touched.Add(targetPath);
+                    left[targetPath] = state;
+                });
                 string replacedNames = string.Join(T("Common.ListSeparator"), siblingLinksToReplace.Select(Path.GetFileName));
                 _services.Workspace.Status = repository.UseDirectoryLinks
                     ? siblingLinksToReplace.Count > 0
@@ -971,16 +1041,40 @@ public sealed partial class WorkspacePage
                     : T("LocalLibrary.CopiedToTarget", item.Name));
             }
 
-            _services.Install.CommitInstallTransaction(transactionPath);
+            await _services.Install.CommitInstallTransactionAsync(transactionPath, left);
+            committed = true;
+            // A copy recorded or forgotten here must reach the disk, or a restart reads the old record for this folder
+            // (PR #200 re-check): it is then marked for review beside the settings, and the user told.
+            // Whatever the mode: removing a copy, or replacing it with a link, ends its records too.
+            string[] recordFolders = [targetPath, .. siblingLinksToReplace];
+            if (_services.Install.CopyRecordsChangedSince(recordsBefore)
+                && _services.Install.RecordsNotSavedNote(_services.Install.SaveRecordsOrMarkForReview(repository, recordFolders), recordFolders) is { Length: > 0 } recordsNote)
+                await ShowMessageAsync(recordsNote, T("CopyReview.RestoredButRecordsNotSaved"));
             await _services.ShortcutPanel.RefreshDeployedModsAsync(targetExists ? null : item.Path);
         }
         catch (Exception ex)
         {
-            if (!string.IsNullOrWhiteSpace(transactionPath))
+            if (!string.IsNullOrWhiteSpace(transactionPath) && !committed && touched.Count == 0 && notAsBackedUp)
+            {
+                // What was there is not what the backup holds, whether it is back at the target or, when it could not
+                // be moved back, set aside with the target empty (PR #200 tenth and eleventh reviews). Only the backup
+                // holds what was there before, so it stays; nothing is put at the target; and the old record, which
+                // would pass to what is there now or put there next, becomes a review mark saved strictly.
+                ReviewMarksSaved saved = _services.Install.RestoreCopyRecordsExcept(_services.Install.CopyRecordsSnapshot(), repository, [targetPath]);
+                ex = new IOException(ex.Message + "\n\n"
+                    + T(setAside ? "InstallTransactions.BackupKeptForFolderSetAside" : "InstallTransactions.FolderNotAsBackedUpMarkedForReview")
+                    + (_services.Install.RecordsNotSavedNote(saved, [targetPath]) is { Length: > 0 } note ? "\n" + note : string.Empty), ex);
+            }
+            else if (!string.IsNullOrWhiteSpace(transactionPath) && !committed && touched.Count == 0)
+            {
+                _services.Install.DiscardInstallTransaction(transactionPath);
+            }
+            else if (!string.IsNullOrWhiteSpace(transactionPath) && !committed)
             {
                 try
                 {
-                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true);
+                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true, afterFailure: true,
+                        onlyTargets: touched, expectedStates: left);
                 }
                 catch (Exception rollbackError)
                 {
@@ -989,8 +1083,43 @@ public sealed partial class WorkspacePage
             }
 
             await ShowMessageAsync(
-                T("LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
+                T(committed ? "LocalLibrary.DoneButAfterwardsFailed"
+                    : setAside ? "LocalLibrary.StoppedWithTheFolderSetAside"
+                    : touched.Count == 0 ? "LocalLibrary.StoppedBeforeAnyChange"
+                    : "LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
                 T("LocalLibrary.Error"));
+        }
+        finally
+        {
+            SetBusyState(false);
+            await RefreshListsAsync();
+            SelectSecondLevelByPath(item.Path);
+        }
+    }
+
+    // Only the link goes, and only the one the user agreed to remove: right before, it must still be a link to the same
+    // place, so neither a folder nor another link that took its place meanwhile is removed (PR #200 re-check). What it
+    // pointed to is logged.
+    private async Task RemoveForeignLinkAsync(SecondLevelFolderItem item, string linkPath, string? pointsTo)
+    {
+        SetBusyState(true);
+        try
+        {
+            await Task.Run(() =>
+            {
+                if (!DirectoryLinkDeployment.IsDirectoryLink(linkPath) || pointsTo is null
+                    || !string.Equals(DirectoryLinkDeployment.TryGetStoredTarget(linkPath), pointsTo, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException(T("LocalLibrary.ForeignLinkChanged", linkPath));
+                DirectoryLinkDeployment.RemoveLink(linkPath);
+            });
+            _host.LogApplicationIssue("Remove a link out of the repository",
+                new InvalidOperationException($"Removed {linkPath}, which pointed to {pointsTo ?? "?"}."));
+            _services.Workspace.Status = item.Name + T("LocalLibrary.WasRemovedFromTheTargetFolder");
+            ShowAppNotification(T("LocalLibrary.RemovedFromTarget", item.Name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await ShowMessageAsync(T("LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message, T("LocalLibrary.Error"));
         }
         finally
         {
@@ -1091,9 +1220,36 @@ public sealed partial class WorkspacePage
         }
     }
 
-    private async Task CopyDirectoryWithProgressAsync(string sourcePath, string targetPath, IProgress<ProgressInfo> progress)
+    // Copied beside the target first and moved in at the end: a folder that appeared at the target meanwhile is never
+    // written into or replaced (PR #200 re-check).
+    // Returns what was moved in (ModInstallTransactions.StateOf of the staged copy, read before the move): the change's
+    // own record of the target, not read back from the target, where something else may be by then (PR #200 re-check).
+    private async Task<string> CopyDirectoryWithProgressAsync(string sourcePath, string finalTargetPath, IProgress<ProgressInfo> progress)
     {
-        await Task.Run(() =>
+        return await Task.Run(() =>
+        {
+            if (Directory.Exists(finalTargetPath) || File.Exists(finalTargetPath))
+                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", finalTargetPath));
+            string fullTarget = Path.GetFullPath(finalTargetPath);
+            string targetPath = Path.Combine(Path.GetDirectoryName(fullTarget)!, $".{Path.GetFileName(fullTarget)}.install-{Guid.NewGuid():N}");
+            string staged;
+            try
+            {
+                CopyInto(targetPath);
+                staged = ModInstallTransactions.StateOf(targetPath);
+                Directory.Move(targetPath, fullTarget);
+            }
+            catch
+            {
+                try { if (Directory.Exists(targetPath)) _services.Install.DeleteDirectoryTreeSafely(targetPath); }
+                catch (Exception cleanup) { _host.LogApplicationIssue("Remove the unfinished copy", cleanup); }
+                throw;
+            }
+            progress.Report(new ProgressInfo(100, T("LocalLibrary.CopyComplete")));
+            return staged;
+        });
+
+        void CopyInto(string targetPath)
         {
             (List<string> directories, List<string> files) = _services.Install.InspectDirectoryTreeSafely(sourcePath);
             int totalSteps = directories.Count + files.Count + 1;
@@ -1121,24 +1277,27 @@ public sealed partial class WorkspacePage
                     Directory.CreateDirectory(destinationDir);
                 }
 
-                File.Copy(file, destinationFile, true);
+                File.Copy(file, destinationFile, overwrite: false);
                 currentStep++;
                 progress.Report(new ProgressInfo(currentStep * 100 / totalSteps, T("LocalLibrary.CopyingFiles")));
             }
-
-            progress.Report(new ProgressInfo(100, T("LocalLibrary.CopyComplete")));
-        });
+        }
     }
 
     internal async Task DeployModAsync(
         string sourcePath,
         string targetPath,
         WorkspaceRepository repository,
-        IProgress<ProgressInfo> progress)
+        IProgress<ProgressInfo> progress,
+        Action<string>? placed = null)
     {
+        // placed runs once the copy or link is at the target, before anything is recorded for it, with what the change
+        // put there, from the change itself (the staged copy, the link's target), never read back from the target: a
+        // caller that puts back or later undoes what it changed removes only that, and keeps anything else found there.
         if (!repository.UseDirectoryLinks)
         {
-            await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
+            string staged = await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
+            placed?.Invoke(staged);
             // Issue #107: the manager's own copy, recorded in its settings.
             _services.Install.CopyLedger(repository).Record(sourcePath, targetPath);
             _host.SaveShellConfig();
@@ -1153,6 +1312,7 @@ public sealed partial class WorkspacePage
         }
 
         await Task.Run(() => DirectoryLinkDeployment.CreateJunction(targetPath, fullSourcePath));
+        placed?.Invoke(ModInstallTransactions.LinkState(fullSourcePath));
         progress.Report(new ProgressInfo(100, T("LocalLibrary.DirectoryJunctionCreated")));
     }
 

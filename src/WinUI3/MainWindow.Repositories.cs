@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         }
 
         SaveSelectedRepositoryFromInputs();
-        _services.Repositories.SelectedId = repositoryId;
+        SelectRepository(repositoryId);
         ResetOnlineRepositoryContext();
         ApplySelectedRepositoryToInputs();
         _services.Tray.RefreshStatus();
@@ -73,6 +73,18 @@ public sealed partial class MainWindow
         }
 
         ApplyShellState(refreshRepository: openManager);
+    }
+
+    // Every change of the selected repository goes through here, a new one included: the lists and the selected Mod
+    // were the other repository's, so nothing may act on them here, and the repository page scans the new one when
+    // it is shown (PR #200 re-check).
+    private void SelectRepository(string repositoryId)
+    {
+        bool otherRepository = !string.Equals(_services.Repositories.SelectedId, repositoryId, StringComparison.Ordinal);
+        _services.Repositories.SelectedId = repositoryId;
+        if (!otherRepository) return;
+        _workspaceView?.ForgetRepositoryLists();
+        _pendingRepositoryRefresh = true;
     }
 
     private void ResetOnlineRepositoryContext()
@@ -130,7 +142,7 @@ public sealed partial class MainWindow
 
             WorkspaceRepository repository = RepositoryService.Create(result);
             _services.Repositories.Items.Add(repository);
-            _services.Repositories.SelectedId = repository.Id;
+            SelectRepository(repository.Id);
             ResetOnlineRepositoryContext();
             ApplySelectedRepositoryToInputs();
             SaveConfig();
@@ -186,7 +198,7 @@ public sealed partial class MainWindow
             };
 
             _services.Repositories.Items.Add(repository);
-            _services.Repositories.SelectedId = repository.Id;
+            SelectRepository(repository.Id);
             _services.Online.Page.ResetPaging();
             _services.Online.Page.CharacterFilter = string.Empty;
             _services.Online.Page.KnownCharacters.Clear();
@@ -264,7 +276,7 @@ public sealed partial class MainWindow
             WorkspaceRepository repository = RepositoryService.Create(result);
 
             _services.Repositories.Items.Add(repository);
-            _services.Repositories.SelectedId = repository.Id;
+            SelectRepository(repository.Id);
             _shell.CurrentSection = PrimarySection.Repository;
             _services.Online.Page.ResetPaging();
             _services.Online.Page.CharacterFilter = string.Empty;
@@ -477,6 +489,9 @@ public sealed partial class MainWindow
 
             if (_services.Repositories.Remove(repository))
             {
+                // Another repository is selected now: the deleted one's lists go too.
+                _workspaceView?.ForgetRepositoryLists();
+                _pendingRepositoryRefresh = true;
                 ApplySelectedRepositoryToInputs();
             }
 

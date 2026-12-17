@@ -478,6 +478,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         {
             Exception error = Assert.ThrowsAny<Exception>(() => Rollback(path));
             Assert.Null(ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+            Assert.Empty(ModInstallTransactions.UnrestoredTargets(error));
         }
 
         foreach (string mod in new[] { a, b, c })
@@ -508,7 +509,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.NotNull(error.InnerException);
         string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
-        string displaced = Assert.Single(Directory.GetDirectories(Target, ".B.previous-*"));
+        string displaced = Assert.Single(Directory.GetDirectories(Target, "DISABLED .B.previous-*"));
         Assert.Contains(b, detail, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(displaced, detail, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
@@ -516,6 +517,11 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal("current A", File.ReadAllText(Path.Combine(a, "mod.ini")));
         Assert.Equal("current C", File.ReadAllText(Path.Combine(c, "mod.ini")));
         Assert.Empty(Directory.GetDirectories(Target, ".*.restore-*"));
+        // PR #200 re-check: only B is in neither state, and the error names it for the copy records. PR #200 eighth
+        // review: A and C are not named, yet they are where the failed change left them, not as before it. The error
+        // never says which folders are as before the change, so a caller marks every folder it touched.
+        Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(error));
+        Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(new IOException("localized", error)));
     }
 
     // PR #192 re-check: B's current folder was set aside, then moving its backup in failed. B was not yet counted
@@ -553,6 +559,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         if (scenario == "put back")
         {
             Assert.Same(original, error);
+            Assert.Empty(ModInstallTransactions.UnrestoredTargets(error));
             Assert.Equal("current B", File.ReadAllText(Path.Combine(b, "mod.ini")));
             Assert.Empty(Directory.GetFileSystemEntries(Target, ".*"));
             return;
@@ -560,11 +567,371 @@ public sealed class ModInstallTransactionsTests : IDisposable
 
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.Same(original, error.InnerException);
-        string displaced = Assert.Single(Directory.GetDirectories(Target, ".B.previous-*"));
+        string displaced = Assert.Single(Directory.GetDirectories(Target, "DISABLED .B.previous-*"));
         Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
         string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
         Assert.Contains(b + " <- " + displaced, detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal([b], ModInstallTransactions.UnrestoredTargets(error));
         if (scenario == "target taken") Assert.Equal("someone else", File.ReadAllText(Path.Combine(b, "other.ini")));
+    }
+
+    // PR #200 re-check: an undo the user asks for later removed whatever was at the target, also a folder put there
+    // after the install. Such a folder is now found and kept beside it under a name the loader skips.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ManualUndo_KeepsAFolderPutThereAfterTheInstallAndRemovesOnlyWhatTheInstallLeft(bool existedBefore)
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = Path.Combine(Target, "B");
+        if (existedBefore) WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed a");
+        WriteMod(Target, "B", ("mod.ini", "installed b"));
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        Directory.Delete(b, recursive: true);
+        WriteMod(Target, "B", ("other.ini", "the user's own"));
+        IReadOnlyList<string> changed = ModInstallTransactions.FoldersChangedSinceCommit(path, transaction);
+        Assert.Equal([Path.GetFullPath(b)], changed);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepFolders: changed);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        if (existedBefore) Assert.Equal("old b", File.ReadAllText(Path.Combine(b, "mod.ini")));
+        else Assert.False(Directory.Exists(b));
+        string keptB = Assert.Single(kept);
+        Assert.StartsWith("DISABLED B (undo ", Path.GetFileName(keptB), StringComparison.Ordinal);
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(keptB, "other.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
+    }
+
+    [Fact]
+    public void FoldersChangedSinceCommit_AnEditAFileAndABackupWithoutTheNoteCountAsChanged()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string gone = Path.Combine(Target, "Gone");
+        string path = Create(a, gone);
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+
+        // A backup from before this version: what is there now cannot be told from what the install left.
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "edited later");
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        File.WriteAllText(Path.Combine(path, ModInstallTransactions.CommittedFileName), "not json");
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        Assert.Equal(ModInstallTransactions.StateOf(gone), ModInstallTransactions.StateOf(Path.Combine(Target, "Other")));
+        Assert.NotEqual(ModInstallTransactions.StateOf(a), ModInstallTransactions.StateOf(Path.Combine(Target, "Other")));
+    }
+
+    // PR #200 fourth review, item 2: the folders to keep were worked out once, before the confirmation, and a folder
+    // was compared by names, sizes and times only. The undo now checks each folder by content right before it is moved
+    // aside, and keeps one changed meanwhile, even with the same size and time.
+    [Fact]
+    public void ManualUndo_KeepsAFolderChangedAfterTheCheckEvenWithTheSameSizeAndTime()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string path = Create(a);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        // Changed after the check the confirmation showed: same length, same write time.
+        string ini = Path.Combine(a, "mod.ini");
+        DateTime written = File.GetLastWriteTimeUtc(ini);
+        long length = new FileInfo(ini).Length;
+        File.WriteAllText(ini, "user edit");
+        File.SetLastWriteTimeUtc(ini, written);
+        Assert.Equal(length, new FileInfo(ini).Length);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(ini));
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepFolders: [], keepUnlessAsCommitted: true);
+
+        Assert.Equal("old a", File.ReadAllText(ini));
+        string keptA = Assert.Single(kept);
+        Assert.Equal("user edit", File.ReadAllText(Path.Combine(keptA, "mod.ini")));
+    }
+
+    [Fact]
+    public void ManualUndo_WithoutTheNoteKeepsEveryFolderThere()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string path = Create(a);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed");
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, keepUnlessAsCommitted: true);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("installed", File.ReadAllText(Path.Combine(Assert.Single(kept), "mod.ini")));
+    }
+
+    // PR #200 fifth review: a file written into the folder while it was read before the move is found once the folder
+    // is aside, and the folder is kept rather than removed.
+    [Fact]
+    public void ManualUndo_AFileWrittenWhileTheFolderWasReadKeepsIt()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string path = Create(a);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, null, SafeDirectoryTree.Delete,
+            (from, to) =>
+            {
+                Directory.Move(from, to);
+                if (Path.GetFileName(to).Contains(".previous-", StringComparison.Ordinal)) File.WriteAllText(Path.Combine(to, "late.ini"), "late");
+            },
+            keepUnlessAsCommitted: true);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        string keptA = Assert.Single(kept);
+        Assert.StartsWith("DISABLED A (undo ", Path.GetFileName(keptA), StringComparison.Ordinal);
+        Assert.Equal("late", File.ReadAllText(Path.Combine(keptA, "late.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
+    }
+
+    // PR #200 fifth review: a folder the stopped change never touched is not checked either, so one occupied by a file
+    // now does not stop the touched folders being put back.
+    [Fact]
+    public void Rollback_AnUntouchedTargetDoesNotStopTheTouchedOnes()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "half written");
+        Directory.Delete(b, recursive: true);
+        File.WriteAllText(b, "a file the user put there");
+
+        ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, onlyTargets: [a]);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("a file the user put there", File.ReadAllText(b));
+    }
+
+    // PR #200 sixth review: a combination restore removed A to put B under the same name; before B was put there, the
+    // user put a folder of their own there, so B was refused. The rollback keeps the user's folder (under a name the
+    // loader skips) and puts A back, since the change expected nothing there.
+    [Fact]
+    public void Rollback_AFolderPutWhereTheChangeLeftNothingIsKept()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"));
+        string path = Create(x);
+        Directory.Delete(x, recursive: true);
+        WriteMod(Target, "X", ("user.ini", "the user's own"));
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source,
+            onlyTargets: [x], expectedStates: new Dictionary<string, string> { [x] = ModInstallTransactions.AbsentState });
+
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        string keptX = Assert.Single(kept);
+        Assert.StartsWith("DISABLED X (undo ", Path.GetFileName(keptX), StringComparison.Ordinal);
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(keptX, "user.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
+    }
+
+    // The ordinary failure: the change removed A and placed B, then a later step failed. B is what it placed, so B goes
+    // and A comes back; nothing is kept.
+    [Fact]
+    public void Rollback_WhatTheChangePlacedIsRemovedAndTheOldFolderPutBack()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"));
+        string path = Create(x);
+        Directory.Delete(x, recursive: true);
+        WriteMod(Target, "X", ("mod.ini", "B"));
+        string placed = ModInstallTransactions.StateOf(x);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source,
+            onlyTargets: [x], expectedStates: new Dictionary<string, string> { [x] = placed });
+
+        Assert.Empty(kept);
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        Assert.Equal(["X"], Directory.GetDirectories(Target).Select(Path.GetFileName));
+    }
+
+    // A touched folder the change left no state for (its removal failed partway) is kept too, not deleted.
+    [Fact]
+    public void Rollback_ATouchedFolderWithoutAnExpectedStateIsKept()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"), ("more.ini", "a"));
+        string path = Create(x);
+        File.Delete(Path.Combine(x, "mod.ini"));
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source,
+            onlyTargets: [x], expectedStates: new Dictionary<string, string>());
+
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        Assert.Equal("a", File.ReadAllText(Path.Combine(Assert.Single(kept), "more.ini")));
+    }
+
+    // PR #200 sixth review: an undo of two folders. A was absent before the install, so the undo moves the installed A
+    // aside and leaves the place empty; then B fails. Meanwhile the user put a folder at A. Putting back must not remove
+    // it: A's installed copy stays aside, and the error names it.
+    [Fact]
+    public void ManualUndo_PuttingBackLeavesAFolderPutWhereTheUndoLeftNothing()
+    {
+        string a = Path.Combine(Target, "A");
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        WriteMod(Target, "A", ("mod.ini", "installed a"));
+        File.WriteAllText(Path.Combine(b, "mod.ini"), "installed b");
+
+        var error = Assert.ThrowsAny<IOException>(() => ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source,
+            null, SafeDirectoryTree.Delete, (from, to) =>
+            {
+                if (Path.GetFileName(from).StartsWith(".B.restore-", StringComparison.Ordinal))
+                {
+                    WriteMod(Target, "A", ("user.ini", "the user's own"));
+                    throw new IOException("locked");
+                }
+                Directory.Move(from, to);
+            }));
+
+        Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
+        Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.UnrestoredTargets(error));
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(a, "user.ini")));
+        string aside = Assert.Single(Directory.GetDirectories(Target, "DISABLED .A.previous-*"));
+        Assert.Equal("installed a", File.ReadAllText(Path.Combine(aside, "mod.ini")));
+        Assert.Equal("installed b", File.ReadAllText(Path.Combine(b, "mod.ini")));
+    }
+
+    // PR #200 seventh review (report P1-02): a restore removed X and committed; before the commit another program put a
+    // folder at X. The note of what the change left now comes from what it did (X absent), not from reading X, so a
+    // later undo keeps that folder instead of taking it for the change's own and removing it.
+    [Fact]
+    public void Commit_NotesWhatTheChangeDidNotWhatIsThere()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"));
+        string path = Create(x);
+        Directory.Delete(x, recursive: true);
+        WriteMod(Target, "X", ("user.ini", "the user's own"));
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+
+        ModInstallTransactions.RecordCommitted(path, transaction, new Dictionary<string, string> { [x] = ModInstallTransactions.AbsentState });
+
+        Assert.Equal([Path.GetFullPath(x)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepUnlessAsCommitted: true);
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(Assert.Single(kept), "user.ini")));
+    }
+
+    // The ordinary case still works: the change placed a copy, noted by its staged content; the undo removes it and
+    // puts the old folder back. A target the change did not touch is noted as its backup holds it.
+    [Fact]
+    public void Commit_ACopyNotedByItsStagedContentIsUndoneNormally()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"));
+        string untouched = WriteMod(Target, "Y", ("mod.ini", "Y"));
+        string path = Create(x, untouched);
+        string staging = WriteMod(Target, ".X.install-test", ("mod.ini", "B"));
+        string staged = ModInstallTransactions.StateOf(staging);
+        Directory.Delete(x, recursive: true);
+        Directory.Move(staging, x);
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+
+        ModInstallTransactions.RecordCommitted(path, transaction, new Dictionary<string, string> { [x] = staged });
+
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        Assert.Empty(ModInstallTransactions.Rollback(path, transaction, Target, Source, keepUnlessAsCommitted: true));
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        Assert.Equal("Y", File.ReadAllText(Path.Combine(untouched, "mod.ini")));
+        Assert.Equal(["X", "Y"], Directory.GetDirectories(Target).Select(Path.GetFileName).Order());
+    }
+
+    // A link is noted by the target the change gave it, which is what reading the link gives.
+    [Fact]
+    public void LinkState_IsWhatTheLinkReadsAs()
+    {
+        string mod = WriteMod(Source, "Mod", ("mod.ini", "m"));
+        string link = Path.Combine(Target, "Mod");
+        DirectoryLinkDeployment.CreateJunction(link, mod);
+        try { Assert.Equal(ModInstallTransactions.LinkState(mod), ModInstallTransactions.StateOf(link)); }
+        finally { DirectoryLinkDeployment.RemoveLink(link); }
+    }
+
+    // Report P2-05: a Mod folder with a link inside cannot be read without following the link. It counts as unknown
+    // (kept), and the undo of the other folders goes on instead of stopping.
+    [Fact]
+    public void ManualUndo_AFolderWithALinkInsideIsKeptAndTheOthersGoOn()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "old x"));
+        string y = WriteMod(Target, "Y", ("mod.ini", "old y"));
+        string path = Create(x, y);
+        File.WriteAllText(Path.Combine(x, "mod.ini"), "installed x");
+        File.WriteAllText(Path.Combine(y, "mod.ini"), "installed y");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        string inner = Path.Combine(x, "inner");
+        DirectoryLinkDeployment.CreateJunction(inner, WriteMod(Source, "Elsewhere", ("a.ini", "a")));
+        try
+        {
+            Assert.StartsWith("unreadable:", ModInstallTransactions.StateOf(x), StringComparison.Ordinal);
+            Assert.Equal([Path.GetFullPath(x)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+            IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepUnlessAsCommitted: true);
+
+            Assert.Equal("old x", File.ReadAllText(Path.Combine(x, "mod.ini")));
+            Assert.Equal("old y", File.ReadAllText(Path.Combine(y, "mod.ini")));
+            string keptX = Assert.Single(kept);
+            Assert.True(DirectoryLinkDeployment.IsDirectoryLink(Path.Combine(keptX, "inner")));
+            DirectoryLinkDeployment.RemoveLink(Path.Combine(keptX, "inner"));
+        }
+        finally
+        {
+            if (Directory.Exists(inner)) DirectoryLinkDeployment.RemoveLink(inner);
+        }
+        Assert.Equal("a", File.ReadAllText(Path.Combine(Source, "Elsewhere", "a.ini")));
+    }
+
+    // Report P2-06: when the folder set aside cannot be renamed to its kept name, what is left already has a name the
+    // loader skips, and the result names that place.
+    [Fact]
+    public void ManualUndo_AFolderThatCannotBeRenamedIsStillSkippedByTheLoader()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "old x"));
+        string path = Create(x);
+        File.WriteAllText(Path.Combine(x, "mod.ini"), "installed");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, null, SafeDirectoryTree.Delete,
+            (from, to) =>
+            {
+                if (Path.GetFileName(to).StartsWith("DISABLED X (undo ", StringComparison.Ordinal)) throw new IOException("locked");
+                Directory.Move(from, to);
+                if (Path.GetFileName(to).Contains(".previous-", StringComparison.Ordinal)) File.WriteAllText(Path.Combine(to, "late.ini"), "late");
+            },
+            keepUnlessAsCommitted: true);
+
+        string left = Assert.Single(kept);
+        Assert.StartsWith("DISABLED ", Path.GetFileName(left), StringComparison.Ordinal);
+        Assert.Equal("late", File.ReadAllText(Path.Combine(left, "late.ini")));
+        Assert.Equal("old x", File.ReadAllText(Path.Combine(x, "mod.ini")));
+    }
+
+    // PR #200 fourth review, item 1: a change stopped partway puts back only the folders it touched; another one in the
+    // backup, changed by the user since the backup was taken, stays as it is.
+    [Fact]
+    public void Rollback_OnlyTheTouchedFoldersArePutBack()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "half written");
+        File.WriteAllText(Path.Combine(b, "mod.ini"), "the user's since");
+
+        ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, onlyTargets: [a]);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("the user's since", File.ReadAllText(Path.Combine(b, "mod.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
     }
 
     private void AssertRollbackRejected<TException>(ModInstallTransaction transaction, InstallTransactionErrorKind kind)
@@ -577,6 +944,121 @@ public sealed class ModInstallTransactionsTests : IDisposable
 
         Assert.Equal(kind, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.Equal(before, Directory.GetFileSystemEntries(Target));
+    }
+
+    // PR #200 ninth review: a removal deletes only what the backup holds. Unchanged since the backup: removed, and
+    // nothing is left beside it.
+    [Fact]
+    public void RemoveAsBackedUp_AFolderAsBackedUpIsRemoved()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "backed up"));
+        string path = Create(x);
+
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x);
+
+        Assert.Equal(new TargetRemoval(true, null), removal);
+        Assert.Empty(Directory.GetFileSystemEntries(Target));
+    }
+
+    // Changed after the backup (a file added the backup does not have): nothing is deleted, and the folder is at the
+    // target again with what was added.
+    [Fact]
+    public void RemoveAsBackedUp_AFolderChangedAfterTheBackupIsPutBackNotDeleted()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "backed up"));
+        string path = Create(x);
+        File.WriteAllText(Path.Combine(x, "new.ini"), "in no backup");
+
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x);
+
+        // PR #200 eleventh review: back at the target, yet not what the backup holds, and the result says so; the
+        // caller marks it for review instead of keeping the record from before.
+        Assert.Equal(new TargetRemoval(false, null, NotAsBackedUp: true), removal);
+        Assert.False(removal.LeftAside);
+        Assert.Equal("in no backup", File.ReadAllText(Path.Combine(x, "new.ini")));
+        Assert.Equal(["X"], Directory.GetFileSystemEntries(Target).Select(Path.GetFileName));
+    }
+
+    // Changed, and it cannot be moved back: it stays under a name the loader skips, and the result says where.
+    [Fact]
+    public void RemoveAsBackedUp_AChangedFolderThatCannotBeMovedBackStaysSkippedAndSaysWhere()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "backed up"));
+        string path = Create(x);
+        File.WriteAllText(Path.Combine(x, "mod.ini"), "edited after the backup");
+
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x, null, (from, to) =>
+        {
+            if (string.Equals(to, Path.GetFullPath(x), StringComparison.OrdinalIgnoreCase)) throw new IOException("locked");
+            Directory.Move(from, to);
+        });
+
+        Assert.False(removal.Removed);
+        Assert.True(removal.NotAsBackedUp);
+        Assert.True(removal.LeftAside);
+        string left = Assert.IsType<string>(removal.LeftAt);
+        Assert.StartsWith("DISABLED .X.removed-", Path.GetFileName(left), StringComparison.Ordinal);
+        Assert.Equal("edited after the backup", File.ReadAllText(Path.Combine(left, "mod.ini")));
+        Assert.False(Directory.Exists(x));
+    }
+
+    // A link holds no content: it is removed as it is, and what it points to stays.
+    [Fact]
+    public void RemoveAsBackedUp_ALinkIsRemovedAndItsModStays()
+    {
+        string mod = WriteMod(Source, "Mod", ("mod.ini", "m"));
+        string link = Path.Combine(Target, "Mod");
+        DirectoryLinkDeployment.CreateJunction(link, mod);
+        string path = Create(link);
+
+        // PR #200 tenth review: a link is removed as a link, never by the recursive delete.
+        Assert.Equal(new TargetRemoval(true, null), ModInstallTransactions.RemoveAsBackedUp(path, link,
+            folder => throw new InvalidOperationException("the recursive delete ran for " + folder)));
+        Assert.False(Directory.Exists(link));
+        Assert.Empty(Directory.GetFileSystemEntries(Target));
+        Assert.Equal("m", File.ReadAllText(Path.Combine(mod, "mod.ini")));
+    }
+
+    // PR #200 tenth review: a link is checked against the backup too. The backup holds a link to one Mod; the target
+    // is now a link to another, or a folder: neither is removed, and each is at the target again.
+    [Theory]
+    [InlineData("another link")]
+    [InlineData("a folder")]
+    public void RemoveAsBackedUp_ALinkIsRemovedOnlyAsTheBackupHoldsIt(string now)
+    {
+        string mod = WriteMod(Source, "Mod", ("mod.ini", "m"));
+        string other = WriteMod(Source, "Other", ("mod.ini", "o"));
+        string link = Path.Combine(Target, "Mod");
+        DirectoryLinkDeployment.CreateJunction(link, mod);
+        string path = Create(link);
+        DirectoryLinkDeployment.RemoveLink(link);
+        if (now == "another link") DirectoryLinkDeployment.CreateJunction(link, other);
+        else WriteMod(Target, "Mod", ("user.ini", "the user's own"));
+        try
+        {
+            Assert.Equal(new TargetRemoval(false, null, NotAsBackedUp: true), ModInstallTransactions.RemoveAsBackedUp(path, link));
+
+            if (now == "another link") Assert.Equal(ModInstallTransactions.LinkState(other), ModInstallTransactions.StateOf(link));
+            else Assert.Equal("the user's own", File.ReadAllText(Path.Combine(link, "user.ini")));
+            Assert.Equal(["Mod"], Directory.GetFileSystemEntries(Target).Select(Path.GetFileName));
+            Assert.Equal("o", File.ReadAllText(Path.Combine(other, "mod.ini")));
+        }
+        finally
+        {
+            if (DirectoryLinkDeployment.IsDirectoryLink(link)) DirectoryLinkDeployment.RemoveLink(link);
+        }
+    }
+
+    // A folder the change did not back up is never removed by it.
+    [Fact]
+    public void RemoveAsBackedUp_AFolderOutsideTheBackupIsRefused()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "x"));
+        string y = WriteMod(Target, "Y", ("mod.ini", "y"));
+        string path = Create(x);
+
+        Assert.Throws<InvalidOperationException>(() => ModInstallTransactions.RemoveAsBackedUp(path, y));
+        Assert.Equal("y", File.ReadAllText(Path.Combine(y, "mod.ini")));
     }
 
     private string Create(params string[] targets) =>

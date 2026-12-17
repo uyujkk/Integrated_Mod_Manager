@@ -164,11 +164,71 @@ public sealed class CopyReviewJournalTests : IDisposable
 
     // The window parts: the marks are saved strictly, kept aside when that fails, merged in at start, and the file is
     // removed only after the settings holding them were saved.
+    // PR #200 re-check: with the settings file gone, the start creates repositories with new ids. A mark naming the old
+    // id protected nothing, and with no record at all an identical copy was claimed.
+    [Fact]
+    public void Rehome_AMarkWhoseRepositoryIsGoneProtectsTheFolderInTheRepositoryHoldingIt()
+    {
+        string source = Path.Combine(Repository, "Character", "Skin");
+        string folder = Path.Combine(Loader, "Skin");
+        var mark = new CopyDeploymentRecord { RepositoryId = "old", DeployedPath = folder, Origin = CopyDeploymentOrigin.NeedsReview, RecordedAtUtc = DateTimeOffset.UtcNow };
+        var records = new List<CopyDeploymentRecord>();
+        Assert.True(new CopyDeploymentLedger("new", Repository, records).Owns(source, folder));
+        records.Clear();
+
+        List<CopyDeploymentRecord> rehomed = CopyReviewJournal.Rehome([mark], [("new", Loader), ("other", Path.Combine(_root, "Elsewhere"))]);
+        CopyReviewJournal.MergeInto(records, rehomed);
+
+        CopyDeploymentRecord moved = Assert.Single(rehomed);
+        Assert.Equal("new", moved.RepositoryId);
+        Assert.Equal(mark.RecordedAtUtc, moved.RecordedAtUtc);
+        Assert.False(new CopyDeploymentLedger("new", Repository, records).Owns(source, folder));
+        Assert.Equal("old", mark.RepositoryId);
+    }
+
+    [Fact]
+    public void Rehome_KeepsAMarkOfAKnownRepositoryAndOneNoSingleRepositoryHolds()
+    {
+        string folder = Path.Combine(Loader, "Skin");
+        var known = new CopyDeploymentRecord { RepositoryId = "a", DeployedPath = folder, Origin = CopyDeploymentOrigin.NeedsReview };
+        var shared = new CopyDeploymentRecord { RepositoryId = "gone", DeployedPath = folder, Origin = CopyDeploymentOrigin.NeedsReview };
+        var outside = new CopyDeploymentRecord { RepositoryId = "gone", DeployedPath = Path.Combine(_root, "Other", "Skin"), Origin = CopyDeploymentOrigin.NeedsReview };
+        var root = new CopyDeploymentRecord { RepositoryId = "gone", DeployedPath = Loader, Origin = CopyDeploymentOrigin.NeedsReview };
+
+        List<CopyDeploymentRecord> result = CopyReviewJournal.Rehome([known, shared, outside, root], [("a", Loader), ("b", Loader + Path.DirectorySeparatorChar), ("c", null)]);
+
+        Assert.Same(known, result[0]);
+        Assert.Same(shared, result[1]);
+        Assert.Same(outside, result[2]);
+        Assert.Same(root, result[3]);
+        Assert.Same(outside, CopyReviewJournal.Rehome([outside], [("a", Loader + "-copy")])[0]);
+    }
+
+    [Fact]
+    public void Write_ReplacingPutsTheRehomedMarksInPlaceOfTheOldOnes()
+    {
+        string folder = Path.Combine(Loader, "Skin");
+        var old = new CopyDeploymentRecord { RepositoryId = "old", DeployedPath = folder, Origin = CopyDeploymentOrigin.NeedsReview };
+        var other = new CopyDeploymentRecord { RepositoryId = "old", DeployedPath = Path.Combine(Loader, "Other"), Origin = CopyDeploymentOrigin.NeedsReview };
+        CopyReviewJournal.Write(Journal, [old, other]);
+        List<CopyDeploymentRecord> rehomed = CopyReviewJournal.Rehome([old], [("new", Loader)]);
+
+        CopyReviewJournal.Write(Journal, rehomed, replacing: [old]);
+
+        List<CopyDeploymentRecord> kept = CopyReviewJournal.Read(Journal);
+        Assert.Equal(2, kept.Count);
+        Assert.Contains(kept, mark => mark.RepositoryId == "new" && mark.DeployedPath == folder);
+        Assert.Contains(kept, mark => mark.RepositoryId == "old" && mark.DeployedPath == other.DeployedPath);
+        Assert.True(CopyReviewJournal.IsHeldBy(rehomed.Append(other), kept));
+    }
+
     [Fact]
     public void Wiring_SavesStrictlyKeepsAsideAndRemovesOnlyAfterASave()
     {
         SyntaxNode install = Parse("Services", "Install", "InstallService.CopyOwnership.cs");
-        MethodDeclarationSyntax except = Method(install, "RestoreCopyRecordsExcept");
+        // The rollback's marks and an undo's records go through the same strict save (PR #200 re-check).
+        Assert.Single(Invocations(Method(install, "RestoreCopyRecordsExcept"), "SaveRecordsOrMarkForReview"));
+        MethodDeclarationSyntax except = Method(install, "SaveRecordsOrMarkForReview");
         InvocationExpressionSyntax save = Assert.Single(Invocations(except, "SaveShell"));
         Assert.Equal("throwOnError: true", Assert.Single(save.ArgumentList.Arguments).ToString());
         InvocationExpressionSyntax aside = Assert.Single(Invocations(except, "Write"));
@@ -199,7 +259,15 @@ public sealed class CopyReviewJournalTests : IDisposable
         Assert.Contains("UnreadableReviewJournal = path", apply.ToString(), StringComparison.Ordinal);
 
         SyntaxNode configuration = Parse("Services", "Settings", "ConfigurationService.cs");
-        Assert.Single(Invocations(Method(configuration, "LoadShell"), "ApplyPendingReviewMarks"));
+        // PR #200 re-check: also when the settings file is missing, before the settings are written.
+        InvocationExpressionSyntax[] applies = Invocations(Method(configuration, "LoadShell"), "ApplyPendingReviewMarks").ToArray();
+        Assert.Equal(2, applies.Length);
+        IfStatementSyntax missing = Assert.Single(Method(configuration, "LoadShell").DescendantNodes().OfType<IfStatementSyntax>(),
+            check => check.Condition.ToString() == "!File.Exists(_services.ShellConfig.ShellConfigPath)");
+        InvocationExpressionSyntax early = Assert.Single(applies, call => missing.Statement.Span.Contains(call.Span));
+        Assert.Equal("settingsLoadedFromFile: false", Assert.Single(early.ArgumentList.Arguments).ToString());
+        Assert.True(early.SpanStart < Assert.Single(Invocations(missing, "SaveShell")).SpanStart);
+        Assert.Contains("CopyReviewJournal.Rehome(", apply.ToString(), StringComparison.Ordinal);
 
         SyntaxNode combinations = Parse("Pages", "Workspace", "WorkspacePage.Combinations.cs");
         string restore = Assert.Single(combinations.DescendantNodes().OfType<MethodDeclarationSyntax>(),

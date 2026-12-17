@@ -83,4 +83,30 @@ public sealed class LoaderHotReloadTests : IDisposable
         }, TimeSpan.FromSeconds(30), cancellation.Token));
         Assert.False(File.GetAttributes(UserIni).HasFlag(FileAttributes.ReadOnly));
     }
+
+    // Review finding 17: the loader saved over the file between the write and the reload.
+    [Fact]
+    public async Task Reload_WithTheExpectedBytesSendsNoKeyWhenTheFileWasOverwrittenFirst()
+    {
+        byte[] expected = File.ReadAllBytes(UserIni);
+        File.WriteAllText(UserIni, "[Constants]\n$\\mods\\a\\x = 9\n");
+        bool sent = false;
+
+        LoaderHotReloadResult result = await LoaderHotReload.ReloadAsync(UserIni, _ => { sent = true; return Task.CompletedTask; },
+            TimeSpan.Zero, expected: expected);
+
+        Assert.False(sent);
+        Assert.True(result.Overwritten);
+        Assert.False(result.ReloadSent);
+        Assert.False(result.FileKept);
+        Assert.False(File.GetAttributes(UserIni).HasFlag(FileAttributes.ReadOnly));
+    }
+
+    [Fact]
+    public async Task Reload_WithTheExpectedBytesKeepsWhenNothingChanged()
+    {
+        byte[] expected = File.ReadAllBytes(UserIni);
+        LoaderHotReloadResult result = await LoaderHotReload.ReloadAsync(UserIni, _ => Task.CompletedTask, TimeSpan.Zero, expected: expected);
+        Assert.Equal((true, true, false), (result.ReloadSent, result.FileKept, result.Overwritten));
+    }
 }
