@@ -265,6 +265,17 @@ public static class DirectoryLinkDeployment
     }
 
     /// <summary>
+    /// Whether <paramref name="sourcePath"/> must be kept for the loader folder: a link there points at it, or the
+    /// folder is configured but could not be scanned (unreachable, or the scan failed), so that cannot be ruled out
+    /// (#203 review). Only a folder scanned in full, or none configured, lets it go.
+    /// </summary>
+    public static bool MayBeLinked(string sourcePath, string? loaderRoot)
+    {
+        LinkScanResult scan = ScanLinksTargeting(sourcePath, loaderRoot);
+        return !scan.IsComplete || scan.Links.Count > 0;
+    }
+
+    /// <summary>
     /// First-level links in <paramref name="loaderRoot"/> that point exactly at
     /// <paramref name="sourcePath"/>, whatever their names. Similar names never match.
     /// </summary>

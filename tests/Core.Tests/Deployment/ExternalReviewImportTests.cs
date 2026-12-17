@@ -116,6 +116,35 @@ public sealed class ExternalReviewImportTests : IDisposable
         Assert.False(ExistingModImportService.NeedsRecovery(new ExistingModImportManifest { Version = 2, Outputs = [], Pending = [] }));
     }
 
+    // #203 review: a configured loader folder that cannot be reached does not mean nothing links to the copy.
+    [Fact]
+    public async Task UndoKeepsCopiesWhileTheLoaderFolderCannotBeReached()
+    {
+        await ImportAsync("A");
+        string unreachable = Path.Combine(_root, "disconnected-drive", "Mods");
+
+        ExistingModImportUndoResult result = ExistingModImportService.Undo(Manifest, Target,
+            path => DirectoryLinkDeployment.MayBeLinked(path, unreachable));
+
+        Assert.Empty(result.Removed);
+        Assert.Equal(["A"], result.Deployed!);
+        Assert.True(Directory.Exists(Path.Combine(Target, "A")));
+    }
+
+    [Fact]
+    public async Task UndoRemovesCopiesWhenTheLoaderFolderWasScannedOrIsNotSet()
+    {
+        await ImportAsync("A", "B");
+        string loader = Path.Combine(_root, "Mods");
+        Directory.CreateDirectory(loader);
+        Assert.False(DirectoryLinkDeployment.MayBeLinked(Path.Combine(Target, "B"), "  "));
+
+        ExistingModImportUndoResult result = ExistingModImportService.Undo(Manifest, Target,
+            path => DirectoryLinkDeployment.MayBeLinked(path, loader));
+
+        Assert.Equal(["A", "B"], result.Removed.Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void ImportPageMovesTheUndoEntryOnlyOnceACopyExists()
     {
@@ -133,5 +162,7 @@ public sealed class ExternalReviewImportTests : IDisposable
         string service = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Workspace",
             "WorkspaceService.Imports.cs"));
         Assert.Contains("ExistingModImportService.NeedsRecovery(record)", service, StringComparison.Ordinal);
+        string undo = ExternalReviewBackupTests.Method(source, "private async Task UndoExistingModImportAsync()");
+        Assert.Contains("DirectoryLinkDeployment.MayBeLinked(path, loaderRoot)", undo, StringComparison.Ordinal);
     }
 }

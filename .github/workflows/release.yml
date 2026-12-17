@@ -89,7 +89,7 @@ jobs:
             if ($LASTEXITCODE -eq 0) {
               if (-not ($existing | ConvertFrom-Json).isDraft) { throw "A published release for $env:TAG already exists." }
               "existing_draft=true" >> $env:GITHUB_OUTPUT
-              "A draft release for $env:TAG already exists: its assets are checked again, not replaced. Delete the draft by hand to rebuild them." | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              "A draft release for $env:TAG already exists: its files are kept and only matched to its own SHA256SUMS.txt; this run's tests do not cover them. Delete the draft by hand to rebuild and test them." | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           }
           if (!(Test-Path "docs/releases/v$version.md")) { throw "docs/releases/v$version.md is missing." }
@@ -226,22 +226,36 @@ jobs:
             if (!$expected) { throw "SHA256SUMS.txt has no line for $($asset.Name)." }
             $actual = (Get-FileHash $asset.FullName -Algorithm SHA256).Hash
             if ($actual -ne $expected) { throw "Downloaded $($asset.Name) has SHA-256 $actual, expected $expected." }
-            "- $($asset.Name) SHA-256: ``$actual`` (re-downloaded and checked)"
+            "- $($asset.Name) SHA-256: ``$actual`` (re-downloaded and matched to SHA256SUMS.txt)"
           }
           if (@($checked).Count -ne 3) { throw "Expected the app's ZIP, its installer and the Developer Tools' ZIP on the draft, found $(@($checked).Count)." }
           $url = gh release view $env:TAG --json url --jq .url
-          @(
-            "## Draft release $env:TAG is ready"
-            ''
-            $(if ('${{ steps.version.outputs.existing_draft }}' -eq 'true') { '- The draft existed before this run: its assets were checked again, not replaced; the tests below ran on this run''s build' })
-            "- Previous release: ${{ steps.version.outputs.base }} (upgrade and rollback tested)"
-            "- Tests passed: ${{ steps.package.outputs.tests }}"
-            $checked
-            '- Installer installed, reinstalled and uninstalled in a scratch folder'
-            '- Build provenance attested; check it with `gh attestation verify <file> --repo uyujkk/Integrated_Mod_Manager`'
-            ''
-            "Review and publish the draft: $url"
-          ) | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ('${{ steps.version.outputs.existing_draft }}' -eq 'true') {
+            # The draft's files come from the run that made it. This run built, tested and installed new files, which
+            # differ from them; it checked only that the draft's files match the draft's own SHA256SUMS.txt (#203 review).
+            @(
+              "## Draft release $env:TAG existed before this run"
+              ''
+              "- The draft's files were re-downloaded and match the draft's own SHA256SUMS.txt:"
+              $checked
+              "- Not checked by this run: this run's tests, upgrade test and installer test ran on a new build, not on the draft's files, and this run attested nothing"
+              '- To test and attest the files that will be published, delete the draft and run the release again'
+              ''
+              "Draft: $url"
+            ) | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } else {
+            @(
+              "## Draft release $env:TAG is ready"
+              ''
+              "- Previous release: ${{ steps.version.outputs.base }} (upgrade and rollback tested)"
+              "- Tests passed: ${{ steps.package.outputs.tests }}"
+              $checked
+              '- Installer installed, reinstalled and uninstalled in a scratch folder'
+              '- Build provenance attested; check it with `gh attestation verify <file> --repo uyujkk/Integrated_Mod_Manager`'
+              ''
+              "Review and publish the draft: $url"
+            ) | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
 
       - name: Upload test results and upgrade logs
         if: always()

@@ -278,8 +278,19 @@ internal sealed partial class InstallService(AppServices services)
         try { await Task.Run(() => ModInstallTransactions.RecordCommitted(transactionPath, ModInstallTransactions.ReadManifest(transactionPath), left)); }
         catch (Exception ex) { _log("Note the finished change in its backup", ex); }
         LastTransactionPath = transactionPath;
-        _saveShellConfig();
         CloseTransaction(transactionPath);
+        // The settings name the backup to undo after a restart. Until they name this one, the one they still name stays:
+        // no pruning when the save fails (#203 review). The next commit that saves prunes as usual.
+        try
+        {
+            services.Configuration.SaveShell(throwOnError: true);
+        }
+        catch (Exception ex)
+        {
+            _log("Save the change to undo", ex);
+            services.Workspace.Status = T("Configuration.FailedToSaveRepositoryConfig");
+            return;
+        }
         // Now that this change is the one to undo, older backups may go to keep under the limit (external review P2-07).
         await Task.Run(() => PruneInstallTransactionsByStorageLimit(transactionPath));
     }

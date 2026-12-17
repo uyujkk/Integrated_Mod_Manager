@@ -149,6 +149,13 @@ public sealed class ExternalReviewBackupTests : IDisposable
         string commit = Method(service, "public async Task CommitInstallTransactionAsync(");
         Assert.DoesNotContain("PruneInstallTransactionsByStorageLimit", create, StringComparison.Ordinal);
         Assert.Contains("PruneInstallTransactionsByStorageLimit(transactionPath)", commit, StringComparison.Ordinal);
+        // #203 review: the settings are saved strictly first, and a failed save prunes nothing, so the backup the
+        // settings still name after a restart is kept.
+        int save = commit.IndexOf("services.Configuration.SaveShell(throwOnError: true);", StringComparison.Ordinal);
+        int failed = commit.IndexOf("return;", save, StringComparison.Ordinal);
+        int prune = commit.IndexOf("PruneInstallTransactionsByStorageLimit(transactionPath)", StringComparison.Ordinal);
+        Assert.True(save > 0 && failed > save && prune > failed);
+        Assert.DoesNotContain("_saveShellConfig();", commit, StringComparison.Ordinal);
         Assert.Contains("[preservePath, LastTransactionPath, .. open]", service, StringComparison.Ordinal);
         string rollback = Method(service, "public async Task<bool> RollbackInstallTransactionAsync(");
         Assert.Contains("SettleReviewMarksAfterUndo(restoredFolders, undoStarted)", rollback, StringComparison.Ordinal);

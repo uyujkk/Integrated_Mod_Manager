@@ -122,9 +122,9 @@ public sealed partial class WorkspacePage
             if (!await ExistingModImportDialogs.ConfirmUndoAsync(_services)) return;
             _existingModImportBusy = true;
             // A copy the loader folder links to is kept: removing it would leave the link broken (external review P2-25).
-            string loaderRoot = (repository.TargetPath ?? string.Empty).Trim();
-            Func<string, bool> isDeployed = path => loaderRoot.Length > 0 && Directory.Exists(loaderRoot)
-                && DirectoryLinkDeployment.FindLinksTargeting(path, loaderRoot).Count > 0;
+            // So is every copy while a configured loader folder cannot be scanned in full (#203 review).
+            string loaderRoot = repository.TargetPath;
+            Func<string, bool> isDeployed = path => DirectoryLinkDeployment.MayBeLinked(path, loaderRoot);
             ExistingModImportUndoResult result = await Task.Run(() => ExistingModImportService.Undo(manifest, record.DestinationRoot, isDeployed));
             await RefreshListsAsync();
             string details = T("ExistingModImport.RemovedUnchangedCopiesPreservedModifiedOr", result.Removed.Length, result.Preserved.Length)

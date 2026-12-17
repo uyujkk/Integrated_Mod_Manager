@@ -5,7 +5,9 @@ namespace IntegratedModManager.UI.Tests;
 
 // Preset pictures (snapshots\preset-previews\<repository>\<preset>.jpg), written before stage J finish step 6 moves the
 // preview code out of the window: pictures that a preset or state slot names are kept when the app starts, pictures
-// nothing names are removed, and deleting a preset deletes its picture. Only AppSession's disposable copy is used.
+// nothing names are removed once they are 30 days old (newer ones may belong to presets that settings restored from a
+// backup do not name yet, external review P2-32), and deleting a preset deletes its picture. Only AppSession's
+// disposable copy is used.
 public sealed class PresetPictureTests
 {
     private static string Previews(AppSession app) => Path.Combine(app.AppFolder, "snapshots", "preset-previews", "ui-repository");
@@ -43,12 +45,13 @@ public sealed class PresetPictureTests
         });
         Directory.CreateDirectory(Previews(app));
         byte[] picture = File.ReadAllBytes(Path.Combine(app.TestData, "OnlineFixtures", "img", "mod-01.png"));
-        foreach (string name in new[] { "with-picture.jpg", "slot-with-picture.jpg", "nobody-names-me.jpg" })
+        foreach (string name in new[] { "with-picture.jpg", "slot-with-picture.jpg", "nobody-names-me.jpg", "recent-orphan.jpg" })
             File.WriteAllBytes(Path.Combine(Previews(app), name), picture);
+        File.SetLastWriteTimeUtc(Path.Combine(Previews(app), "nobody-names-me.jpg"), DateTime.UtcNow.AddDays(-40));
         app.Start();
 
-        // At startup: pictures a preset or slot names stay, the one nothing names is removed.
-        WaitUntil(() => !File.Exists(Path.Combine(Previews(app), "nobody-names-me.jpg")), "the orphan picture removed");
+        // At startup: pictures a preset or slot names stay, the old one nothing names is removed, a recent one stays.
+        WaitUntil(() => !File.Exists(Path.Combine(Previews(app), "nobody-names-me.jpg")), "the old orphan picture removed");
         Assert.True(File.Exists(Path.Combine(Previews(app), "with-picture.jpg")));
         Assert.True(File.Exists(Path.Combine(Previews(app), "slot-with-picture.jpg")));
 
@@ -57,6 +60,7 @@ public sealed class PresetPictureTests
         WaitUntil(() => app.TryShellConfig()?["ConfigurationProfiles"]?.AsArray().Count == 0, "the preset deleted");
         WaitUntil(() => !File.Exists(Path.Combine(Previews(app), "with-picture.jpg")), "its picture deleted");
         Assert.True(File.Exists(Path.Combine(Previews(app), "slot-with-picture.jpg")));
+        Assert.True(File.Exists(Path.Combine(Previews(app), "recent-orphan.jpg")));
         app.AssertNoErrors();
     }
 }
