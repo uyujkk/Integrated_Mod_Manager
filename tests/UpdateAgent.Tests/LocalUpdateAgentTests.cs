@@ -620,6 +620,79 @@ public sealed class LocalUpdateAgentTests
         writer.Write(content);
     }
 
+    // Pre-release review (P1-2): an update cut off partway (power loss, a killed process) left old and new files mixed,
+    // because what to put back was written only after the copy. The journal and the marker are on disk before the
+    // install changes; the next start puts the install back exactly as it was and removes the marker.
+    [Fact]
+    public void UpdateCutOffPartway_IsPutBackOnTheNextStart()
+    {
+        using var directory = new TemporaryDirectory();
+        string payload = Path.Combine(directory.Path, "payload");
+        string install = Path.Combine(directory.Path, "install");
+        string updateBackup = Path.Combine(install, "backups", "updates", "u1");
+        string backupFiles = Path.Combine(updateBackup, "files");
+        Directory.CreateDirectory(Path.Combine(payload, "WinUI3"));
+        Directory.CreateDirectory(Path.Combine(install, "WinUI3"));
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "lib.dll"), "new lib");
+        File.WriteAllText(Path.Combine(payload, "WinUI3", "added.dll"), "added");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "old app");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "lib.dll"), "old lib");
+        File.WriteAllText(Path.Combine(install, ".managed-files.txt"), "WinUI3\\app.dll\nWinUI3\\lib.dll");
+        string agent = Path.Combine(directory.Path, "agent.exe");
+        File.WriteAllText(agent, "agent");
+        var backedUp = new List<string>();
+        LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backupFiles, [], backedUp);
+
+        LocalUpdateAgent.BeginUpdateJournal(install, updateBackup, backupFiles, backedUp,
+            LocalUpdateAgent.FilesTheUpdateWillCreate(payload, install), agent);
+        Assert.True(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+        Assert.Equal("agent", File.ReadAllText(Path.Combine(updateBackup, LocalUpdateAgent.RecoveryAgentName)));
+        // Cut off after part of the copy: one file replaced, one added, one still old.
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "added.dll"), "added");
+
+        List<string> left = LocalUpdateAgent.RecoverInterruptedUpdate(install, out string backupFolder);
+
+        Assert.Empty(left);
+        Assert.Equal(backupFiles, backupFolder);
+        Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+        Assert.Equal("old lib", File.ReadAllText(Path.Combine(install, "WinUI3", "lib.dll")));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "added.dll")));
+        Assert.False(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+    }
+
+    // Without its journal nothing is changed, the marker stays, and the result says why: the launcher then does not
+    // start a possibly mixed install.
+    [Fact]
+    public void UpdateCutOffPartway_WithoutItsJournalNothingChangesAndTheMarkerStays()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = Directory.CreateDirectory(Path.Combine(directory.Path, "install")).FullName;
+        File.WriteAllText(Path.Combine(install, "app.dll"), "new app");
+        File.WriteAllText(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName), Path.Combine(directory.Path, "gone"));
+
+        List<string> left = LocalUpdateAgent.RecoverInterruptedUpdate(install, out _);
+
+        Assert.NotEmpty(left);
+        Assert.Equal("new app", File.ReadAllText(Path.Combine(install, "app.dll")));
+        Assert.True(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+    }
+
+    // An update that finished, or a start with no update cut off, has nothing to recover.
+    [Fact]
+    public void FinishedUpdate_LeavesNothingToRecover()
+    {
+        using var directory = new TemporaryDirectory();
+        string install = Directory.CreateDirectory(Path.Combine(directory.Path, "install")).FullName;
+        string updateBackup = Path.Combine(directory.Path, "u1");
+        LocalUpdateAgent.BeginUpdateJournal(install, updateBackup, Path.Combine(updateBackup, "files"), [], [], null);
+        LocalUpdateAgent.EndUpdateJournal(install);
+
+        Assert.False(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+        Assert.Empty(LocalUpdateAgent.RecoverInterruptedUpdate(install, out _));
+    }
+
     private sealed class TemporaryDirectory : IDisposable
     {
         public TemporaryDirectory()

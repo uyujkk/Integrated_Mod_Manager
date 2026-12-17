@@ -25,6 +25,13 @@ internal static class WinUILauncher
         bool chinese = UsesChinese(runtimeDirectory);
         string failedTitle = chinese ? "启动失败" : "Could Not Start";
 
+        // An update cut off before it finished (pre-release review): it is put back before the app starts, so a mix
+        // of old and new files never runs. When that does not work, the app does not start.
+        if (!RecoverInterruptedUpdate(baseDirectory, chinese, failedTitle))
+        {
+            return;
+        }
+
         if (!File.Exists(targetExe))
         {
             MessageBox.Show(
@@ -88,6 +95,75 @@ internal static class WinUILauncher
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
         }
+    }
+
+    // The marker LocalUpdateAgent writes into the install folder before it changes anything, and removes once every
+    // file of the new version is in place (or all were put back). Its first line is the update's backup folder, which
+    // holds the journal and a copy of the agent that wrote it; that agent puts the install back. Compiled by the .NET
+    // Framework compiler (C# 5): no newer syntax here.
+    private const string PendingUpdateMarkerName = ".update-in-progress";
+
+    private static bool RecoverInterruptedUpdate(string installRoot, bool chinese, string failedTitle)
+    {
+        string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
+        if (!File.Exists(marker))
+        {
+            return true;
+        }
+
+        string backupRoot = string.Empty;
+        try
+        {
+            foreach (string line in File.ReadAllLines(marker))
+            {
+                if (line.Trim().Length > 0)
+                {
+                    backupRoot = line.Trim();
+                    break;
+                }
+            }
+
+            string agent = backupRoot.Length == 0 ? string.Empty : Path.Combine(backupRoot, "LocalUpdateAgent.exe");
+            if (agent.Length > 0 && File.Exists(agent))
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = agent,
+                    Arguments = "--recover-install-root \"" + installRoot.TrimEnd('\\') + "\" --language " + (chinese ? "zh" : "en"),
+                    WorkingDirectory = installRoot,
+                    UseShellExecute = false
+                };
+                using (Process process = Process.Start(startInfo))
+                {
+                    if (process != null)
+                    {
+                        process.WaitForExit();
+                        // The agent shows its own message when it could not put everything back.
+                        return process.ExitCode == 0 && !File.Exists(marker);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                (chinese ? "上次更新在完成前被中断，无法自动还原：\n" : "The last update was cut off and could not be put back automatically:\n") + ex.Message
+                + (chinese ? "\n\n安装文件夹可能混有新旧文件。请重新安装，或用备份还原：\n" : "\n\nThe install folder may mix old and new files. Reinstall, or restore from the backup:\n") + backupRoot,
+                failedTitle,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+
+        MessageBox.Show(
+            (chinese
+                ? "上次更新在完成前被中断，找不到用来还原的更新程序。安装文件夹可能混有新旧文件。请重新安装，或用备份还原：\n"
+                : "The last update was cut off, and the updater that would put it back was not found. The install folder may mix old and new files. Reinstall, or restore from the backup:\n")
+            + (backupRoot.Length == 0 ? marker : backupRoot),
+            failedTitle,
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error);
+        return false;
     }
 
     // The app's saved language (config.ini, base64 "language=" field): Chinese only for "zh".

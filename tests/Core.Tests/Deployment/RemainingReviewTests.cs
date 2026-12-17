@@ -472,6 +472,34 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("_modList.VisibleMods.Where(mod => IsInRepository(mod.Path, repository))", batch, StringComparison.Ordinal);
     }
 
+    // Pre-release review (P1-2): the updater puts the journal and the marker on disk before it changes the install, and
+    // removes the marker only once every new file is in place; the launcher puts a cut-off update back before the app
+    // starts; a fresh Setup install removes a stale marker. The marker has one name in all three.
+    [Fact]
+    public void Wiring_AnUpdateCutOffIsPutBackBeforeTheAppStarts()
+    {
+        string root = RepositoryRoot();
+        string agent = File.ReadAllText(Path.Combine(root, "src", "Launcher", "LocalUpdateAgent.cs"));
+        string launcher = File.ReadAllText(Path.Combine(root, "src", "Launcher", "WinUILauncher.cs"));
+        string setup = File.ReadAllText(Path.Combine(root, "installer", "IntegratedModManager.iss"));
+        string main = agent[agent.IndexOf("private static int Main(", StringComparison.Ordinal)..];
+        int begin = main.IndexOf("BeginUpdateJournal(", StringComparison.Ordinal);
+        int copy = main.IndexOf("CopyPayload(payloadRoot", StringComparison.Ordinal);
+        int manifest = main.IndexOf("WriteUpdateBackupManifest(updateBackupRoot", StringComparison.Ordinal);
+        int end = main.IndexOf("EndUpdateJournal(installRoot);", manifest, StringComparison.Ordinal);
+        int start = main.IndexOf("Process launcherProcess = Process.Start(", StringComparison.Ordinal);
+        Assert.True(begin > 0 && begin < copy && copy < manifest && manifest < end && end < start);
+        Assert.Contains("recover-install-root", main, StringComparison.Ordinal);
+
+        string launch = launcher[launcher.IndexOf("private static void Main()", StringComparison.Ordinal)..];
+        Assert.True(launch.IndexOf("RecoverInterruptedUpdate(baseDirectory", StringComparison.Ordinal)
+            is > 0 and var recover && recover < launch.IndexOf("Process.Start(startInfo)", StringComparison.Ordinal));
+        Assert.Contains("--recover-install-root", launcher, StringComparison.Ordinal);
+        foreach (string source in new[] { agent, launcher })
+            Assert.Contains("PendingUpdateMarkerName = \".update-in-progress\"", source, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\.update-in-progress\"", setup, StringComparison.Ordinal);
+    }
+
     // PR #200 seventh review: a take-over is for the folders the preview showed, unchanged; the records are saved
     // strictly when they changed, whatever the mode; after a failed rollback only the folders it touched and did not put
     // back are marked for review.

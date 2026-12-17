@@ -18,7 +18,14 @@ public sealed record ModFolderRemovalResult(string? Leftover, Exception? Leftove
 /// SHA-256 of each file's content). Take it with <see cref="ModFolderRemoval.Capture"/> before the confirmation and
 /// hand it to <see cref="ModFolderRemoval.Remove"/> after it.
 /// </summary>
-public sealed record ModFolderIdentity(string Path, string FolderId, string Fingerprint);
+/// <param name="RepositoryRoot">The repository the folder was confirmed in; the delete acts only inside it.</param>
+public sealed record ModFolderIdentity(string Path, string FolderId, string Fingerprint, string RepositoryRoot);
+
+/// <summary>
+/// The Mod folder is not, or cannot be shown to be, inside its repository once links on the way are followed: a
+/// character folder that is a junction to somewhere else, for one (pre-release review). Nothing was deleted.
+/// </summary>
+public sealed class ModFolderOutsideRepositoryException(string message) : IOException(message);
 
 /// <summary>
 /// The folder found at the confirmed path is not the one the user confirmed: nothing was deleted and no link was removed.
@@ -56,13 +63,65 @@ public static class ModFolderRemoval
     public static bool IsManagerWorkFolder(string path)
         => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).StartsWith(WorkFolderPrefix, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The Mod folder as it is now, to be confirmed for deletion. Throws when it cannot be read in full.</summary>
-    public static ModFolderIdentity Capture(string modPath)
+    /// <summary>
+    /// The Mod folder as it is now, to be confirmed for deletion. Throws when it cannot be read in full, and
+    /// <see cref="ModFolderOutsideRepositoryException"/> when it is not inside <paramref name="repositoryRoot"/>.
+    /// </summary>
+    public static ModFolderIdentity Capture(string modPath, string repositoryRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath));
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot));
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("The Mod folder does not exist: " + folder);
-        return new ModFolderIdentity(folder, FolderId(folder), Fingerprint(folder));
+        EnsureInsideRepository(folder, root);
+        return new ModFolderIdentity(folder, FolderId(folder), Fingerprint(folder), root);
+    }
+
+    /// <summary>
+    /// Throws <see cref="ModFolderOutsideRepositoryException"/> unless <paramref name="folder"/> is inside
+    /// <paramref name="repositoryRoot"/> where it really is: every folder on the way that is a junction or symbolic link
+    /// is followed, for the folder and for the root alike, and one that cannot be followed means it cannot be shown,
+    /// so the delete is refused (pre-release review). The Mod folder itself is not followed: when it is a link, only
+    /// the link is removed.
+    /// </summary>
+    public static void EnsureInsideRepository(string folder, string repositoryRoot)
+    {
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        string parent = Path.GetDirectoryName(full)
+            ?? throw new ModFolderOutsideRepositoryException("A Mod folder cannot be a drive root: " + full);
+        string real = Path.Combine(StrictlyResolved(parent), Path.GetFileName(full));
+        string root = StrictlyResolved(repositoryRoot);
+        if (!PathSafety.IsSameOrInside(real, root) || string.Equals(Path.TrimEndingDirectorySeparator(real), root, StringComparison.OrdinalIgnoreCase))
+            throw new ModFolderOutsideRepositoryException(
+                $"The Mod folder {full} is not inside its repository {repositoryRoot} (it is really at {real}), so nothing was deleted.");
+    }
+
+    // The path with every junction or symbolic link on the way replaced by its final target; one that cannot be read
+    // or followed throws, unlike DeploymentPathSeparation.ResolveLinks, which compares it as written.
+    private static string StrictlyResolved(string path)
+    {
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string driveRoot = Path.GetPathRoot(full) ?? string.Empty;
+        string current = driveRoot;
+        foreach (string part in full[driveRoot.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            try
+            {
+                var info = new DirectoryInfo(current);
+                if (!info.Exists || info.LinkTarget is null) continue;
+                current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+                    info.ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                    ?? throw new ModFolderOutsideRepositoryException("A link on the way to the Mod folder leads nowhere: " + current)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ex is not ModFolderOutsideRepositoryException)
+            {
+                throw new ModFolderOutsideRepositoryException(
+                    $"Where {current} really is cannot be read ({ex.Message}), so it cannot be shown to be inside the repository; nothing was deleted.");
+            }
+        }
+        return Path.TrimEndingDirectorySeparator(current);
     }
 
     /// <summary>
@@ -76,6 +135,8 @@ public static class ModFolderRemoval
         ArgumentNullException.ThrowIfNull(confirmed);
         ArgumentException.ThrowIfNullOrWhiteSpace(confirmed.Path);
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(confirmed.Path));
+        // Checked again right before anything moves: a folder on the way may have become a link since the confirmation.
+        EnsureInsideRepository(folder, confirmed.RepositoryRoot);
         string staged = Path.Combine(Path.GetDirectoryName(folder)!,
             LeftoverPrefix + Path.GetFileName(folder) + "-" + Guid.NewGuid().ToString("N")[..8]);
 

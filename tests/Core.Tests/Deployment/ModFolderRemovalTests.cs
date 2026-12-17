@@ -13,6 +13,7 @@ public sealed class ModFolderRemovalTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "imm-mod-removal-" + Guid.NewGuid().ToString("N"));
     private readonly string _mod;
     private readonly string _loader;
+    private string Repository => Path.Combine(_root, "Repository");
 
     public ModFolderRemovalTests()
     {
@@ -33,6 +34,57 @@ public sealed class ModFolderRemovalTests : IDisposable
         Directory.Delete(_root, recursive: true);
     }
 
+    // Pre-release review (P1-1): a character folder that is a junction to a folder outside the repository. The Mod
+    // under it is really outside, so it is never confirmed for deletion, and nothing there is touched.
+    [Fact]
+    public void Capture_RefusesAModReachedThroughALinkToOutsideTheRepository()
+    {
+        string outside = Directory.CreateDirectory(Path.Combine(_root, "Elsewhere", "Skin")).FullName;
+        File.WriteAllText(Path.Combine(outside, "precious.ini"), "not the repository's");
+        string character = Path.Combine(Repository, "Linked");
+        DirectoryLinkDeployment.CreateJunction(character, Path.Combine(_root, "Elsewhere"));
+        try
+        {
+            Assert.Throws<ModFolderOutsideRepositoryException>(() => ModFolderRemoval.Capture(Path.Combine(character, "Skin"), Repository));
+            Assert.Equal("not the repository's", File.ReadAllText(Path.Combine(outside, "precious.ini")));
+        }
+        finally { DirectoryLinkDeployment.RemoveLink(character); }
+    }
+
+    // The character folder becomes such a junction after the user confirmed: the delete checks again before anything
+    // moves, refuses, and the folder outside keeps its files.
+    [Fact]
+    public void Remove_RefusesWhenAFolderOnTheWayBecameALinkAfterTheConfirmation()
+    {
+        string character = Path.Combine(Repository, "Character");
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod, Repository);
+        string elsewhere = Path.Combine(_root, "Elsewhere");
+        Directory.Move(character, elsewhere);
+        DirectoryLinkDeployment.CreateJunction(character, elsewhere);
+        try
+        {
+            Assert.Throws<ModFolderOutsideRepositoryException>(() => ModFolderRemoval.Remove(confirmed, []));
+            Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(elsewhere, "Skin", "mod.ini")));
+            Assert.Empty(Directory.GetDirectories(elsewhere, ModFolderRemoval.LeftoverPrefix + "*"));
+        }
+        finally { DirectoryLinkDeployment.RemoveLink(character); }
+    }
+
+    // A repository reached through a link of its own (the whole library on another drive) is still that repository.
+    [Fact]
+    public void Remove_WorksForARepositoryReachedThroughALink()
+    {
+        string alias = Path.Combine(_root, "RepositoryAlias");
+        DirectoryLinkDeployment.CreateJunction(alias, Repository);
+        try
+        {
+            string viaAlias = Path.Combine(alias, "Character", "Skin");
+            ModFolderRemoval.Remove(ModFolderRemoval.Capture(viaAlias, alias), []);
+            Assert.False(Directory.Exists(_mod));
+        }
+        finally { DirectoryLinkDeployment.RemoveLink(alias); }
+    }
+
     [Fact]
     public void Remove_DeletesTheFolderAndOnlyTheLinksToIt()
     {
@@ -41,7 +93,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         Directory.CreateDirectory(other);
         string otherLink = Link("Other", other);
 
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [link, otherLink]);
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod, Repository), [link, otherLink]);
 
         Assert.Null(result.Leftover);
         Assert.False(Directory.Exists(_mod));
@@ -56,7 +108,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string link = Link("Skin", _mod);
         using (new FileStream(Path.Combine(_mod, "mod.ini"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [link]));
+            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod, Repository), [link]));
         }
 
         Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(_mod, "mod.ini")));
@@ -71,7 +123,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string held = Link("B-Skin", _mod);
         using (SafeFileHandle handle = OpenLinkItself(held))
         {
-            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [first, held]));
+            Assert.ThrowsAny<IOException>(() => ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod, Repository), [first, held]));
         }
 
         Assert.Equal("hash = 1", File.ReadAllText(Path.Combine(_mod, "mod.ini")));
@@ -89,7 +141,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         Assert.True(CreateHardLinkW(Path.Combine(_root, "elsewhere.ini"), locked, IntPtr.Zero), new Win32Exception().Message);
         File.SetAttributes(locked, FileAttributes.ReadOnly);
 
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), [link]);
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod, Repository), [link]);
 
         Assert.False(Directory.Exists(_mod));
         Assert.False(Directory.Exists(link));
@@ -123,7 +175,7 @@ public sealed class ModFolderRemovalTests : IDisposable
     public void Remove_RefusesAFolderSwappedInAfterTheConfirmation()
     {
         string link = Link("Skin", _mod);
-        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod, Repository);
         string original = Path.Combine(_root, "Original");
         Directory.Move(_mod, original);
         Directory.CreateDirectory(_mod);
@@ -145,7 +197,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string link = Link("Skin", _mod);
         Directory.CreateDirectory(Path.Combine(_mod, "Textures"));
         File.WriteAllText(Path.Combine(_mod, "Textures", "body.dds"), "old texture");
-        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod, Repository);
         File.WriteAllText(Path.Combine(_mod, "Textures", "body.dds"), "a new texture of another length");
 
         Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, [link]));
@@ -162,7 +214,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string link = Link("Skin", _mod);
         string ini = Path.Combine(_mod, "mod.ini");
         DateTime written = File.GetLastWriteTimeUtc(ini);
-        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod, Repository);
         File.WriteAllText(ini, "hash = 9");
         File.SetLastWriteTimeUtc(ini, written);
         Assert.Equal(8, new FileInfo(ini).Length);
@@ -180,7 +232,7 @@ public sealed class ModFolderRemovalTests : IDisposable
     {
         string link = Link("Skin", _mod);
         string ini = Path.Combine(_mod, "mod.ini");
-        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod, Repository);
         string original = Path.Combine(_root, "Original");
         Directory.Move(_mod, original);
         Directory.CreateDirectory(_mod);
@@ -200,12 +252,12 @@ public sealed class ModFolderRemovalTests : IDisposable
     [Fact]
     public void Remove_RefusesAnAddedFolderAndDeletesTheUnchangedOne()
     {
-        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod);
+        ModFolderIdentity confirmed = ModFolderRemoval.Capture(_mod, Repository);
         Directory.CreateDirectory(Path.Combine(_mod, "Added"));
         Assert.Throws<ModFolderChangedException>(() => ModFolderRemoval.Remove(confirmed, []));
         Assert.True(Directory.Exists(Path.Combine(_mod, "Added")));
 
-        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod), []);
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(ModFolderRemoval.Capture(_mod, Repository), []);
 
         Assert.Null(result.Leftover);
         Assert.False(Directory.Exists(_mod));
@@ -218,7 +270,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         string pages = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
         var root = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(pages, "WorkspacePage.LocalLibrary.cs"))).GetRoot();
         string single = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "OnDeleteSecondLevelClicked").ToString();
-        int capture = single.IndexOf("ModFolderRemoval.Capture(item.Path)", StringComparison.Ordinal);
+        int capture = single.IndexOf("ModFolderRemoval.Capture(item.Path, ownerSource)", StringComparison.Ordinal);
         int confirm = single.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
         int remove = single.IndexOf("RemoveModAndItsLinks(item, deployedLinks, confirmedFolder)", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < confirm && confirm < remove);
@@ -226,7 +278,7 @@ public sealed class ModFolderRemovalTests : IDisposable
 
         var batchRoot = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(pages, "WorkspacePage.BatchModActions.cs"))).GetRoot();
         string batch = batchRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DeleteModsAsync").ToString();
-        capture = batch.IndexOf("ModFolderRemoval.Capture(mod.Path)", StringComparison.Ordinal);
+        capture = batch.IndexOf("ModFolderRemoval.Capture(mod.Path, repository.SourcePath)", StringComparison.Ordinal);
         confirm = batch.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
         remove = batch.IndexOf("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < confirm && confirm < remove);

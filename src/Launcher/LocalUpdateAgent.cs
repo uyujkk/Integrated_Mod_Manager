@@ -28,6 +28,16 @@ internal static class LocalUpdateAgent
     private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
     private const string ManagedFilesManifestName = ".managed-files.txt";
+
+    /// <summary>
+    /// In the install folder while an update is changing it (pre-release review): its first line names the update's
+    /// backup folder, which holds the journal of what to put back and a copy of this agent. The launcher finds it on
+    /// the next start after the update was cut off (power loss, a killed process) and runs that agent with
+    /// <c>--recover-install-root</c> before the app starts, so a mix of old and new files is never started.
+    /// </summary>
+    internal const string PendingUpdateMarkerName = ".update-in-progress";
+    internal const string UpdateJournalName = "update-journal.txt";
+    internal const string RecoveryAgentName = "LocalUpdateAgent.exe";
     private static readonly string[] PreservedRelativePaths =
     {
         "config.ini",
@@ -57,6 +67,29 @@ internal static class LocalUpdateAgent
     private static int Main(string[] args)
     {
         Dictionary<string, string> options = ParseArguments(args);
+        if (options.TryGetValue("recover-install-root", out string recoverRoot))
+        {
+            // Started by the launcher after an update was cut off: put the install back as it was before it.
+            options.TryGetValue("language", out string recoverLanguage);
+            bool recoverEnglish = string.Equals(recoverLanguage, "en", StringComparison.OrdinalIgnoreCase);
+            List<string> left;
+            string backupFolder = string.Empty;
+            try
+            {
+                left = RecoverInterruptedUpdate(Path.GetFullPath(recoverRoot), out backupFolder);
+            }
+            catch (Exception ex)
+            {
+                left = new List<string> { ex.Message };
+            }
+            if (left.Count == 0) return 0;
+            ShowError(RollbackMessage(recoverEnglish, false, backupFolder, left, recoverEnglish
+                    ? "The last update was cut off before it finished."
+                    : "上次更新在完成前被中断。"),
+                recoverEnglish ? "Update Failed" : "更新失败");
+            return 1;
+        }
+
         string packagePath;
         string installRoot;
         string launcherPath;
@@ -116,11 +149,17 @@ internal static class LocalUpdateAgent
                 .ToList();
             Directory.CreateDirectory(LongPath(backupFilesRoot));
             BackupFilesThatWillBeReplaced(payloadRoot, installRoot, backupFilesRoot, obsoleteManagedFiles, backedUpFiles);
+            // On disk before the install folder changes (pre-release review): what to put back and how, so an update
+            // cut off from here on is undone on the next start instead of leaving old and new files mixed.
+            BeginUpdateJournal(installRoot, updateBackupRoot, backupFilesRoot, backedUpFiles,
+                FilesTheUpdateWillCreate(payloadRoot, installRoot), Environment.ProcessPath);
             CopyPayload(payloadRoot, installRoot, createdFiles);
             DeleteObsoleteManagedFiles(installRoot, obsoleteManagedFiles);
             WriteManagedFileSet(installRoot, newManagedFiles, createdFiles);
             RestorePreservedConfiguration(backupFilesRoot, installRoot);
             WriteUpdateBackupManifest(updateBackupRoot, installRoot, expectedVersion, createdFiles);
+            // Every file of the new version is in place: from here an interruption leaves a whole new install.
+            EndUpdateJournal(installRoot);
 
             Process launcherProcess = Process.Start(new ProcessStartInfo
             {
@@ -152,6 +191,16 @@ internal static class LocalUpdateAgent
             }
 
             bool restored = unrestored.Count == 0;
+            // Put back whole: nothing for the next start to recover. Otherwise the marker stays, and the next start
+            // tries again before the app runs.
+            if (restored)
+            {
+                try { EndUpdateJournal(installRoot); }
+                catch
+                {
+                    // A marker left behind only makes the next start put back the same files again.
+                }
+            }
             try
             {
                 File.WriteAllText(
@@ -550,6 +599,98 @@ internal static class LocalUpdateAgent
         {
             backedUpFiles.Add(relativePath);
         }
+    }
+
+    /// <summary>
+    /// The files <see cref="CopyPayload"/> and <see cref="WriteManagedFileSet"/> will add, relative to the install folder:
+    /// those of the payload not there yet, and the file list when there is none. Known before anything is copied.
+    /// </summary>
+    internal static List<string> FilesTheUpdateWillCreate(string payloadRoot, string installRoot)
+    {
+        var created = new List<string>();
+        foreach (string sourceFile in GetFilesRecursive(payloadRoot))
+        {
+            string relativePath = GetRelativePath(payloadRoot, sourceFile);
+            if (IsPreserved(relativePath) || string.Equals(relativePath, ManagedFilesManifestName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!File.Exists(LongPath(GetPathInsideRoot(installRoot, relativePath)))) created.Add(relativePath);
+        }
+        if (!File.Exists(LongPath(Path.Combine(installRoot, ManagedFilesManifestName)))) created.Add(ManagedFilesManifestName);
+        return created;
+    }
+
+    /// <summary>
+    /// Writes the update's journal into its backup folder, copies <paramref name="agentPath"/> (this agent) beside it,
+    /// and only then the marker into the install folder, each flushed to disk. Until the marker is there nothing in the
+    /// install folder has changed; once it is, <see cref="RecoverInterruptedUpdate"/> can undo whatever happened next.
+    /// </summary>
+    internal static void BeginUpdateJournal(string installRoot, string updateBackupRoot, string backupFilesRoot,
+        IEnumerable<string> backedUpFiles, IEnumerable<string> filesToCreate, string agentPath)
+    {
+        Directory.CreateDirectory(LongPath(updateBackupRoot));
+        var lines = new List<string> { "backup_files_root=" + backupFilesRoot };
+        lines.AddRange(backedUpFiles.Select(path => "backed_up=" + path));
+        lines.AddRange(filesToCreate.Select(path => "creates=" + path));
+        WriteDurably(Path.Combine(updateBackupRoot, UpdateJournalName), lines);
+        if (!string.IsNullOrWhiteSpace(agentPath) && File.Exists(LongPath(agentPath)))
+        {
+            string agentCopy = Path.Combine(updateBackupRoot, RecoveryAgentName);
+            File.Copy(LongPath(agentPath), LongPath(agentCopy), true);
+            using (var stream = new FileStream(LongPath(agentCopy), FileMode.Open, FileAccess.ReadWrite)) stream.Flush(true);
+        }
+        WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName), new[] { updateBackupRoot });
+    }
+
+    /// <summary>The update changed every file it meant to, or was put back whole: nothing is left to recover.</summary>
+    internal static void EndUpdateJournal(string installRoot)
+    {
+        string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
+        if (File.Exists(LongPath(marker))) File.Delete(LongPath(marker));
+    }
+
+    /// <summary>
+    /// Undoes an update that was cut off: removes the files it was to create and puts every backed-up file back, as the
+    /// journal its marker names says. Returns what could not be put back; only an empty list means the install is as it
+    /// was before the update, and only then is the marker removed. Without a readable journal nothing is changed and
+    /// that is reported. <paramref name="backupFolder"/> is the folder of backed-up files, for the message.
+    /// </summary>
+    internal static List<string> RecoverInterruptedUpdate(string installRoot, out string backupFolder)
+    {
+        backupFolder = string.Empty;
+        string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
+        if (!File.Exists(LongPath(marker))) return new List<string>();
+        string updateBackupRoot = File.ReadAllLines(LongPath(marker)).FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim() ?? string.Empty;
+        string journal = string.IsNullOrEmpty(updateBackupRoot) ? string.Empty : Path.Combine(updateBackupRoot, UpdateJournalName);
+        if (journal.Length == 0 || !File.Exists(LongPath(journal)))
+            return new List<string> { "The journal of the interrupted update was not found: " + (journal.Length == 0 ? marker : journal) };
+
+        var backedUp = new List<string>();
+        var created = new List<string>();
+        foreach (string line in File.ReadAllLines(LongPath(journal)))
+        {
+            if (line.StartsWith("backup_files_root=", StringComparison.Ordinal)) backupFolder = line.Substring("backup_files_root=".Length);
+            else if (line.StartsWith("backed_up=", StringComparison.Ordinal)) backedUp.Add(line.Substring("backed_up=".Length));
+            else if (line.StartsWith("creates=", StringComparison.Ordinal)) created.Add(GetPathInsideRoot(installRoot, line.Substring("creates=".Length)));
+        }
+        if (backupFolder.Length == 0) return new List<string> { "The journal of the interrupted update names no backup: " + journal };
+
+        List<string> unrestored = RollBackFiles(backupFolder, installRoot, created, backedUp);
+        if (unrestored.Count == 0) EndUpdateJournal(installRoot);
+        return unrestored;
+    }
+
+    // Written to a new file first, flushed to the disk, then moved over the old one: a cut-off write leaves the old file
+    // or none, never half of the new one.
+    private static void WriteDurably(string path, IEnumerable<string> lines)
+    {
+        string temporary = path + ".tmp";
+        using (var stream = new FileStream(LongPath(temporary), FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream))
+        {
+            foreach (string line in lines) writer.WriteLine(line);
+            writer.Flush();
+            stream.Flush(true);
+        }
+        File.Move(LongPath(temporary), LongPath(path), true);
     }
 
     internal static void CopyPayload(string payloadRoot, string installRoot, List<string> createdFiles)
