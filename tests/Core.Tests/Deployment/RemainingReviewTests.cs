@@ -519,11 +519,13 @@ public sealed class RemainingReviewTests : IDisposable
         string install = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "imm-trial-" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
-            string report = Path.Combine(install, IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReadyFileName);
+            string report = Path.Combine(install, IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReadyFilePrefix + "abc");
             IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(install, null, 42);
-            Assert.False(File.Exists(report));
+            Assert.Empty(Directory.GetFiles(install));
             IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(install, "abc", 42);
             Assert.Equal(["token=abc", "pid=42"], File.ReadAllLines(report));
+            // A token from the environment that is not the updater's names no trial and leads nowhere else.
+            Assert.Throws<ArgumentException>(() => IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReportReady(install, "..\\x", 42));
             Assert.Empty(Directory.GetFiles(install, "*.tmp"));
             Assert.Equal(install, IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.InstallRootOf(Path.Combine(install, "WinUI3") + Path.DirectorySeparatorChar));
         }
@@ -569,7 +571,12 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("Arguments = \"--update-trial \" + trialToken", main, StringComparison.Ordinal);
         Assert.Contains("startInfo.EnvironmentVariables[\"IMM_UPDATE_TRIAL\"] = acceptedTrialToken", launcher, StringComparison.Ordinal);
         Assert.Equal("IMM_UPDATE_TRIAL", IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.EnvironmentVariable);
-        Assert.Contains("TrialReadyFileName = \"" + IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReadyFileName + "\"", agent, StringComparison.Ordinal);
+        Assert.Contains("TrialReadyFilePrefix = \"" + IntegratedModManager.Core.Infrastructure.UpdateTrialSignal.ReadyFilePrefix + "\"", agent, StringComparison.Ordinal);
+        // PR #204 fourth review: the report is removed only by the update whose trial it is.
+        string cleanUp = main[main.IndexOf("finally", main.IndexOf("catch (Exception ex)", StringComparison.Ordinal), StringComparison.Ordinal)..];
+        Assert.Contains("if (trialToken != null)", cleanUp, StringComparison.Ordinal);
+        Assert.Contains("DeleteTrialReport(installRoot, trialToken);", cleanUp, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(main, @"DeleteTrialReport\(installRoot"));
         string app = File.ReadAllText(Path.Combine(root, "src", "WinUI3", "App.xaml.cs"));
         Assert.True(app.IndexOf("_window.Activate();", StringComparison.Ordinal) < app.IndexOf("ReportUpdateTrial();", StringComparison.Ordinal));
         // The app started again while the update prepared is found before anything is written.

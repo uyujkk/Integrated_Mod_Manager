@@ -82,7 +82,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; A fresh install replaces every program file, so an in-app update cut off before it finished has nothing left to
 ; put back: its marker goes, or the launcher would undo this install on the next start (pre-release review).
 Type: files; Name: "{app}\.update-in-progress"
-Type: files; Name: "{app}\.update-ready"
+Type: files; Name: "{app}\.update-ready-*"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

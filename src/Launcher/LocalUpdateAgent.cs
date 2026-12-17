@@ -49,11 +49,16 @@ internal static class LocalUpdateAgent
     internal const string StartingPhaseLine = "phase=starting";
 
     /// <summary>
-    /// Written into the install folder by the app the trial start launched (IntegratedModManager.Core's
-    /// UpdateTrialSignal), once its window is up: "token=" and "pid=" lines. Only a report with this update's token,
-    /// from a process that runs this install's program, confirms the new version (PR #204 re-review).
+    /// Start of the report the app the trial start launched writes into the install folder (IntegratedModManager.Core's
+    /// UpdateTrialSignal), once its window is up: this prefix and the trial's token name the file, which holds "token="
+    /// and "pid=" lines. Only this update's report, from a process that runs this install's program, confirms the new
+    /// version (PR #204 re-review). One file per trial, so an updater that did not start this trial never reads or
+    /// removes its report (PR #204 fourth review).
     /// </summary>
-    internal const string TrialReadyFileName = ".update-ready";
+    internal const string TrialReadyFilePrefix = ".update-ready-";
+
+    internal static string TrialReportPath(string installRoot, string trialToken) =>
+        Path.Combine(installRoot, TrialReadyFilePrefix + trialToken);
 
     /// <summary>A file being written in place of the one beside it; it never stays past a finished update.</summary>
     internal const string ReplacementSuffix = ".imm-update-new";
@@ -221,6 +226,8 @@ internal static class LocalUpdateAgent
         UpdateLock updateLock = null;
         // Another update or recovery holds the lock: this one changed nothing, and the install is that one's to finish.
         bool lockRefused = false;
+        // Set only once this update starts its own trial: its report is the one file it may remove.
+        string trialToken = null;
 
         try
         {
@@ -285,9 +292,8 @@ internal static class LocalUpdateAgent
             // start, is still put back on the next start. Meanwhile the launcher it starts may start the app.
             // The token lets only the launcher started here start the app while this update holds the lock, and only
             // the app it starts confirm the update (PR #204 re-review).
-            string trialToken = Guid.NewGuid().ToString("N");
+            trialToken = Guid.NewGuid().ToString("N");
             MarkUpdateStarting(installRoot, updateBackupRoot, trialToken);
-            DeleteTrialReport(installRoot);
 
             Process launcherProcess = Process.Start(new ProcessStartInfo
             {
@@ -374,7 +380,10 @@ internal static class LocalUpdateAgent
         }
         finally
         {
-            DeleteTrialReport(installRoot);
+            if (trialToken != null)
+            {
+                DeleteTrialReport(installRoot, trialToken);
+            }
             updateLock?.Dispose();
             try
             {
@@ -801,7 +810,7 @@ internal static class LocalUpdateAgent
     internal static bool TryReadTrialReport(string installRoot, string trialToken, out int processId)
     {
         processId = 0;
-        string report = Path.Combine(installRoot, TrialReadyFileName);
+        string report = TrialReportPath(installRoot, trialToken);
         try
         {
             if (!File.Exists(LongPath(report))) return false;
@@ -848,11 +857,12 @@ internal static class LocalUpdateAgent
         return false;
     }
 
-    internal static void DeleteTrialReport(string installRoot)
+    // Only this trial's own report: another update's stays for that update to read.
+    internal static void DeleteTrialReport(string installRoot, string trialToken)
     {
         try
         {
-            string report = Path.Combine(installRoot, TrialReadyFileName);
+            string report = TrialReportPath(installRoot, trialToken);
             if (!string.IsNullOrEmpty(installRoot) && File.Exists(LongPath(report))) File.Delete(LongPath(report));
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)

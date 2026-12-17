@@ -826,10 +826,12 @@ public sealed class LocalUpdateAgentTests
         string install = directory.Path;
         using Process self = Process.GetCurrentProcess();
         string runtime = self.MainModule!.FileName;
-        string report = Path.Combine(install, LocalUpdateAgent.TrialReadyFileName);
+        string report = LocalUpdateAgent.TrialReportPath(install, "ours");
 
         Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
-        File.WriteAllLines(report, ["token=another start", "pid=" + self.Id]);
+        File.WriteAllLines(LocalUpdateAgent.TrialReportPath(install, "another"), ["token=another", "pid=" + self.Id]);
+        Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
+        File.WriteAllLines(report, ["token=another", "pid=" + self.Id]);
         Assert.False(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
 
         File.WriteAllLines(report, ["token=ours", "pid=" + self.Id]);
@@ -837,8 +839,14 @@ public sealed class LocalUpdateAgentTests
             TimeSpan.FromMilliseconds(300), TimeSpan.Zero));
         Assert.True(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromSeconds(5), TimeSpan.Zero));
 
-        LocalUpdateAgent.DeleteTrialReport(install);
+        // Each updater removes only its own trial's report (PR #204 fourth review): one that never started this
+        // trial cannot take the report away from the update that waits for it.
+        LocalUpdateAgent.DeleteTrialReport(install, "another");
+        Assert.True(File.Exists(report));
+        Assert.True(LocalUpdateAgent.WaitForTrialReady(install, "ours", runtime, TimeSpan.FromSeconds(5), TimeSpan.Zero));
+        LocalUpdateAgent.DeleteTrialReport(install, "ours");
         Assert.False(File.Exists(report));
+        Assert.False(File.Exists(LocalUpdateAgent.TrialReportPath(install, "another")));
     }
 
     // PR #204 re-review: the app could be started again while the update prepared, and the update then wrote under
