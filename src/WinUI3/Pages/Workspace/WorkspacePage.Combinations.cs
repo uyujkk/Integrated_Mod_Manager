@@ -246,6 +246,7 @@ public sealed partial class WorkspacePage
         string? transaction = null, stateBackup = null;
         ModPersistentRuntimeRestorePlan? runtimePlan = null;
         bool started = false, committed = false;
+        string[] affected = [];
         // The copy records go back with the folders when the restore is rolled back.
         List<CopyDeploymentRecord> copyRecords = _services.Install.CopyRecordsSnapshot();
         _services.Combinations.SetBusy(true);
@@ -294,7 +295,7 @@ public sealed partial class WorkspacePage
                 throw new IOException(T("CombinationPresets.DeploymentOrParametersChangedDuringConfirmation"));
             deployment = fresh.Deployment!;
             runtimePlan = fresh.Runtime;
-            string[] affected = deployment.RemoveTargets.Concat(deployment.InstallSources.Select(source =>
+            affected = deployment.RemoveTargets.Concat(deployment.InstallSources.Select(source =>
                 ModDeploymentLayout.DeployedPath(repository.TargetPath, source))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (affected.Length > 0)
                 transaction = await _services.Install.CreateInstallTransactionAsync(T("CombinationPresets.RestoreCombination", profile.Name), repository, affected);
@@ -342,12 +343,31 @@ public sealed partial class WorkspacePage
                     try { await Task.Run(() => ModPersistentPresetEngine.RollbackRuntimeRestore(runtimePlan, stateBackup)); }
                     catch (Exception rollback) { errors.Add(T("CombinationPresets.StateRollbackFailedInspectBackup") + rollback.Message); }
                 }
+                bool rolledBack = transaction is null;
                 if (transaction is not null)
                 {
-                    try { await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true); }
+                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true); }
                     catch (Exception rollback) { errors.Add(T("CombinationPresets.DeploymentRollbackFailedInspectBackup") + rollback.Message); }
                 }
-                _services.Install.RestoreCopyRecords(copyRecords);
+                // The records from before describe the folders only when every one was put back. Otherwise a folder
+                // left in its restored state would be taken for the Mod an old record names (core review of e4b8fa2):
+                // the touched folders get no record and count as external until the user takes them over.
+                if (rolledBack)
+                {
+                    _services.Install.RestoreCopyRecords(copyRecords);
+                }
+                else
+                {
+                    ReviewMarksSaved saved = _services.Install.RestoreCopyRecordsExcept(copyRecords, repository, affected);
+                    if (affected.Length > 0)
+                    {
+                        errors.Add(T("CombinationPresets.FoldersNeedReviewAfterRollback", string.Join("\n", affected)));
+                        if (saved == ReviewMarksSaved.InJournal)
+                            errors.Add(T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName));
+                        else if (saved == ReviewMarksSaved.NotSaved)
+                            errors.Add(T("CombinationPresets.ReviewMarksNotSaved"));
+                    }
+                }
             }
             await ShowMessageAsync(string.Join("\n", errors) + T("CombinationPresets.KeepTheLoaderClosedAndInspect"), T("CombinationPresets.CombinationRestoreIncomplete"));
         }

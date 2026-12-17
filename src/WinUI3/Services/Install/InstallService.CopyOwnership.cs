@@ -17,12 +17,20 @@ internal sealed partial class InstallService
 
     public CopyDeploymentLedger CopyLedger(WorkspaceRepository repository) => new(repository.Id, repository.SourcePath, _copyDeployments);
 
+    /// <summary>
+    /// The file of review marks when it could not be read (PR #197 re-check). While set, no copy counts as the
+    /// manager's: nothing is claimed by its content, removed or replaced as a managed copy, or taken over, since a
+    /// folder it marks would otherwise be trusted by its old record. Cleared once the file reads again at the next start.
+    /// </summary>
+    public string? UnreadableReviewJournal { get; private set; }
+
     /// <summary>For the planners: whether a copied folder is the manager's copy of a source Mod.</summary>
     public Func<string, string, bool> OwnsCopy(WorkspaceRepository repository)
     {
         CopyDeploymentLedger ledger = CopyLedger(repository);
         return (source, target) =>
         {
+            if (UnreadableReviewJournal is not null) return false;
             bool owned = ledger.Owns(source, target);
             if (ledger.Changed) _copyRecordsChanged = true;
             return owned;
@@ -57,10 +65,156 @@ internal sealed partial class InstallService
         _saveShellConfig();
     }
 
+    /// <summary>
+    /// After a rollback that did not put every folder back: the records from before go back for the folders it did not
+    /// touch, and the touched ones are marked for review, so whatever is there now is no Mod's, not even one whose
+    /// content it matches, until the user takes it over or a deployment there succeeds (PR #197 re-check). The marks
+    /// must reach the disk: when beta-shell.json cannot be written they go to a file of their own beside it, which the
+    /// next start merges in. The result says which happened.
+    /// </summary>
+    public ReviewMarksSaved RestoreCopyRecordsExcept(IReadOnlyCollection<CopyDeploymentRecord> records, WorkspaceRepository repository, IEnumerable<string> unverifiedFolders)
+    {
+        string[] folders = unverifiedFolders.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var unverified = folders.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        LoadCopyRecords(records.Where(record =>
+            !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
+        CopyDeploymentLedger ledger = CopyLedger(repository);
+        foreach (string folder in folders) ledger.MarkForReview(folder);
+
+        try
+        {
+            List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
+            services.Configuration.SaveShell(throwOnError: true);
+            // Marks an earlier failed save kept aside go only when the records just saved hold every one of them.
+            TryDeleteReviewJournal(saving);
+            return ReviewMarksSaved.InSettings;
+        }
+        catch (Exception ex)
+        {
+            _log("Save review marks", ex);
+        }
+
+        try
+        {
+            CopyReviewJournal.Write(services.ShellConfig.CopyReviewJournalPath, CopyRecordsSnapshot()
+                .Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
+                    && unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))));
+            return ReviewMarksSaved.InJournal;
+        }
+        catch (Exception ex)
+        {
+            _log("Keep review marks aside", ex);
+            // An earlier file of marks that cannot be read is not replaced: it is kept, and copies are not trusted.
+            if (ex is InvalidDataException or System.Text.Json.JsonException)
+            {
+                UnreadableReviewJournal = services.ShellConfig.CopyReviewJournalPath;
+                ReportUnreadableReviewJournal();
+            }
+            return ReviewMarksSaved.NotSaved;
+        }
+    }
+
+    /// <summary>
+    /// At start: review marks a failed save left beside the settings go into the records, and the file is removed only
+    /// once the settings holding them were saved. While the settings did not load from their file, the marks protect the
+    /// folders in this session and the file stays.
+    /// </summary>
+    public void ApplyPendingReviewMarks(bool settingsLoadedFromFile)
+    {
+        string path = services.ShellConfig.CopyReviewJournalPath;
+        if (!File.Exists(path)) return;
+        try
+        {
+            CopyReviewJournal.MergeInto(_copyDeployments, CopyReviewJournal.Read(path));
+        }
+        catch (Exception ex)
+        {
+            // Reading or merging: either way the file is not taken for empty, it stays, the start goes on, and copies
+            // are not trusted until it reads again (PR #197 re-check).
+            _log("Read pending review marks", ex);
+            UnreadableReviewJournal = path;
+            ReportUnreadableReviewJournal();
+            return;
+        }
+
+        if (!settingsLoadedFromFile) return;
+        try
+        {
+            List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
+            services.Configuration.SaveShell(throwOnError: true);
+            TryDeleteReviewJournal(saving);
+        }
+        catch (Exception ex)
+        {
+            _log("Apply pending review marks", ex);
+        }
+    }
+
+    // Only marks held by records that were just saved; a file that cannot be read is kept, and copies are not trusted.
+    private void TryDeleteReviewJournal(IReadOnlyCollection<CopyDeploymentRecord> savedRecords)
+    {
+        string path = services.ShellConfig.CopyReviewJournalPath;
+        try
+        {
+            CopyReviewJournal.DeleteIfHeldBy(path, savedRecords);
+        }
+        catch (InvalidDataException ex)
+        {
+            _log("Read pending review marks", ex);
+            UnreadableReviewJournal = path;
+            ReportUnreadableReviewJournal();
+        }
+        catch (Exception ex)
+        {
+            // Kept whatever went wrong; one that no longer reads also stops trusting copies.
+            _log("Remove pending review marks", ex);
+            if (ex is not (IOException or UnauthorizedAccessException))
+            {
+                UnreadableReviewJournal = path;
+                ReportUnreadableReviewJournal();
+            }
+        }
+    }
+
+    private void ReportUnreadableReviewJournal()
+    {
+        if (UnreadableReviewJournal is { } path) services.Workspace.Status = T("CopyReview.JournalUnreadable", path);
+    }
+
+    /// <summary>
+    /// What the loader folder holds under the Mod's name (core review of c11cd84, finding 03). An old copy claimed by
+    /// its content while checking is saved here, on the caller's thread.
+    /// </summary>
+    public async Task<ModDeploymentKind> DeploymentKindAsync(WorkspaceRepository repository, string modPath)
+    {
+        if (string.IsNullOrWhiteSpace(repository.TargetPath)) return ModDeploymentKind.NotDeployed;
+        string deployed = ModDeploymentLayout.DeployedPath(repository.TargetPath, modPath);
+        Func<string, string, bool> owns = OwnsCopy(repository);
+        ModDeploymentKind kind = await Task.Run(() => ModDeploymentIdentity.Of(modPath, deployed, owns));
+        SaveCopyRecordsIfChanged();
+        return kind;
+    }
+
+    /// <summary>Throws, naming the folder, unless the loader folder holds this Mod under its name.</summary>
+    public async Task EnsureDeployedAsThisModAsync(WorkspaceRepository repository, string modPath)
+    {
+        ModDeploymentKind kind = await DeploymentKindAsync(repository, modPath);
+        if (kind == ModDeploymentKind.NotDeployed) throw new InvalidDataException(T("PersistentSlots.DeployThisModUnderItsMatching"));
+        if (!ModDeploymentIdentity.IsThisMod(kind))
+            throw new InvalidDataException(T("PersistentSlots.DeployedFolderIsNotThisMod", ModDeploymentLayout.DeployedName(modPath)));
+    }
+
     /// <summary>The user took over external folders: from now on they are the named Mods' deployments.</summary>
     // Returns how many folders were taken over: one whose name no single repository Mod has is left alone.
     public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
     {
+        if (UnreadableReviewJournal is not null)
+        {
+            ReportUnreadableReviewJournal();
+            return 0;
+        }
+
         CopyDeploymentLedger ledger = CopyLedger(repository);
         int adopted = 0;
         foreach (string deployed in deployedPaths)
@@ -72,4 +226,12 @@ internal sealed partial class InstallService
         if (adopted > 0) _saveShellConfig();
         return adopted;
     }
+}
+
+/// <summary>Where the review marks of a failed rollback were saved.</summary>
+internal enum ReviewMarksSaved
+{
+    InSettings,
+    InJournal,
+    NotSaved
 }

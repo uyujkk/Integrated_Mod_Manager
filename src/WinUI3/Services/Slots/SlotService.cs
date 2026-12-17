@@ -286,8 +286,7 @@ internal sealed partial class SlotService(AppServices services)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             string deployedName = ModDeploymentLayout.DeployedName(modPath);
-            if (string.IsNullOrWhiteSpace(repository.TargetPath) || !Directory.Exists(ModDeploymentLayout.DeployedPath(repository.TargetPath, modPath)))
-                throw new InvalidDataException(T("PersistentSlots.DeployThisModUnderItsMatching"));
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
             IReadOnlyList<ModPersistentValue> values = await Task.Run(() => ValuesToRestore(slot, modPath));
             ModPersistentRuntimeRestorePlan plan = await Task.Run(() => ModPersistentPresetEngine.PlanRuntimeRestore(modPath, deployedName, userIni, values));
             slot.Values = [.. values];

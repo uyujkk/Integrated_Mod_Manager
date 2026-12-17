@@ -277,6 +277,9 @@ internal sealed class ConfigurationService(AppServices services)
             SaveShell();
         }
 
+        // Review marks a failed save kept beside the settings (PR #197 re-check).
+        _services.Install.ApplyPendingReviewMarks(loadedFromFile);
+
         _applySelectedRepositoryToInputs();
 
         // Only with the user's own repositories loaded: they decide which copies count as duplicates, and a default

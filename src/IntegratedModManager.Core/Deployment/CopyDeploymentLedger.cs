@@ -16,7 +16,11 @@ public sealed class CopyDeploymentRecord
     /// <summary>The copied folder in the loader folder.</summary>
     public string DeployedPath { get; set; } = string.Empty;
 
-    public DateTimeOffset RecordedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>
+    /// When the ledger wrote the record. A record read without one is the oldest there is, never "now": a review mark
+    /// gives way only to a decision made after it (PR #197 re-check).
+    /// </summary>
+    public DateTimeOffset RecordedAtUtc { get; set; }
 
     /// <summary>How the folder became managed: copied by the manager, claimed by identical content, or taken over by the user.</summary>
     public string Origin { get; set; } = CopyDeploymentOrigin.Copied;
@@ -36,6 +40,14 @@ public static class CopyDeploymentOrigin
     public const string ClaimedBySize = "claimed";
 
     public const string Adopted = "adopted";
+
+    /// <summary>
+    /// A folder a failed rollback may have left changed (PR #197 re-check). It is no Mod's: never claimed by its content
+    /// and never removed or replaced as a managed copy, until the user takes it over or the manager deploys there again.
+    /// The record names no source, so earlier versions, which own a recorded folder only for the source it names, leave
+    /// it alone too.
+    /// </summary>
+    public const string NeedsReview = "review";
 }
 
 /// <summary>
@@ -84,6 +96,7 @@ public sealed class CopyDeploymentLedger
                 seen = RecordState.Of(Find(deployedPath));
                 if (seen.Record is { } record)
                 {
+                    if (record.Origin == CopyDeploymentOrigin.NeedsReview) return false;
                     bool sameSource = string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase);
                     if (!sameSource || record.Origin != CopyDeploymentOrigin.ClaimedBySize) return sameSource;
                 }
@@ -119,6 +132,21 @@ public sealed class CopyDeploymentLedger
 
     /// <summary>The user took over a folder the manager could not recognise.</summary>
     public void Adopt(string sourcePath, string deployedPath) => Add(sourcePath, deployedPath, CopyDeploymentOrigin.Adopted);
+
+    /// <summary>
+    /// Marks a folder for review (see <see cref="CopyDeploymentOrigin.NeedsReview"/>). Replaced by <see cref="Adopt"/> or
+    /// <see cref="Record"/>.
+    /// </summary>
+    public void MarkForReview(string deployedPath)
+    {
+        lock (_records) AddLocked(string.Empty, deployedPath, CopyDeploymentOrigin.NeedsReview);
+    }
+
+    /// <summary>Whether the folder is marked for review.</summary>
+    public bool NeedsReview(string deployedPath)
+    {
+        lock (_records) return Find(deployedPath)?.Origin == CopyDeploymentOrigin.NeedsReview;
+    }
 
     /// <summary>The copy was removed (or replaced by a link).</summary>
     public void Forget(string deployedPath)
@@ -227,6 +255,7 @@ public sealed class CopyDeploymentLedger
             RepositoryId = _repositoryId,
             SourceRelativePath = sourceRelativePath,
             DeployedPath = Normalize(deployedPath),
+            RecordedAtUtc = DateTimeOffset.UtcNow,
             Origin = origin
         });
         Changed = true;

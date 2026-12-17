@@ -204,6 +204,51 @@ public sealed class CopyOwnershipTests : IDisposable
         Assert.Equal("hash = 2222", File.ReadAllText(Path.Combine(copy, "mod.ini")));
     }
 
+    // PR #197 re-check: after a failed rollback the touched folders lost their records, and a scan could then claim one
+    // again by its content. A folder marked for review is no Mod's, also after the records are saved and read back.
+    [Fact]
+    public void Ledger_AFolderMarkedForReviewIsNotClaimedEvenAfterARestart()
+    {
+        string source = Mod(@"TestCharacter\TestModA", ("mod.ini", "hash = 1111"));
+        Mod(@"TestCharacter\TestModB", ("mod.ini", "other"));
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        Ledger.MarkForReview(copy);
+
+        Assert.False(Ledger.Owns(source, copy));
+        Assert.True(Ledger.NeedsReview(copy));
+
+        // Saved with the settings and read back by the next start.
+        var reloaded = System.Text.Json.JsonSerializer.Deserialize<List<CopyDeploymentRecord>>(System.Text.Json.JsonSerializer.Serialize(_records))!;
+        var ledger = new CopyDeploymentLedger("repo", Repository, reloaded);
+        Assert.False(ledger.Owns(source, copy));
+        Assert.Equal(CopyDeploymentOrigin.NeedsReview, Assert.Single(reloaded).Origin);
+        Assert.Equal(string.Empty, reloaded[0].SourceRelativePath);
+
+        // Neither counted as deployed nor planned for removal; it is shown as an external folder.
+        Assert.Empty(ModCombinationDeploymentPolicy.Capture(Repository, Loader, ledger.Owns));
+        ModCombinationDeploymentPlan plan = ModCombinationDeploymentPolicy.Plan(Repository, Loader, [@"TestCharacter\TestModB"], useLinks: false, ledger.Owns);
+        Assert.Empty(plan.RemoveTargets);
+        Assert.Contains(copy, plan.Unowned, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("hash = 1111", File.ReadAllText(Path.Combine(copy, "mod.ini")));
+    }
+
+    [Theory]
+    [InlineData(CopyDeploymentOrigin.Adopted)]
+    [InlineData(CopyDeploymentOrigin.Copied)]
+    public void Ledger_AReviewMarkIsClearedOnlyByATakeOverOrANewDeployment(string by)
+    {
+        string source = Mod(@"TestCharacter\TestModA");
+        string copy = CopyOf(source, Path.Combine(Loader, "TestModA"));
+        Ledger.MarkForReview(copy);
+
+        if (by == CopyDeploymentOrigin.Adopted) Ledger.Adopt(source, copy);
+        else Ledger.Record(source, copy);
+
+        Assert.False(Ledger.NeedsReview(copy));
+        Assert.Equal(by, Assert.Single(_records).Origin);
+        Assert.True(Ledger.Owns(source, copy));
+    }
+
     [Fact]
     public void Ledger_ComparesFilesLargerThanOneReadAndInSubfolders()
     {

@@ -91,9 +91,9 @@ internal sealed partial class ShortcutPanelService
                 ? configured : SlotService.TryGetDefaultPersistentIniPath(repository);
             if (userIni is null || !File.Exists(userIni))
                 throw new InvalidDataException(T("HotReload.SetTheUserIniFirst"));
-            if (string.IsNullOrWhiteSpace(repository.TargetPath)
-                || !Directory.Exists(ModDeploymentLayout.DeployedPath(repository.TargetPath, modPath)))
-                throw new InvalidDataException(T("PersistentSlots.DeployThisModUnderItsMatching"));
+            // The loader's values are read under the folder's name: only this Mod's own deployment counts
+            // (core review of c11cd84, finding 03).
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
 
             (ContentDialog dialog, TextBox nameBox) = SingleModPresetDialog.Create(_services, root.XamlRoot, relative,
                 candidate => _services.Slots.Items.Any(slot => slot.RepositoryId == repository.Id
@@ -111,6 +111,10 @@ internal sealed partial class ShortcutPanelService
 
             CharacterFrame? preview = await _services.PresetPreviews.CapturePresetPreviewAsync();
             if (!await PrepareOverlayCaptureAsync(userIni)) return;
+            // The name dialog, the picture and the capture preparation are no lock: the folder is checked again right
+            // before the loader's values are read, so another Mod deployed under the name meanwhile is not saved as
+            // this one (PR #197 re-check).
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
             string name = nameBox.Text.Trim();
             _shortcuts.StatusText = T("ShortcutPanel.SavingSinglePreset");
             RefreshShortcutOverlay();
