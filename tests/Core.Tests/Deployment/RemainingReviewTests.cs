@@ -455,9 +455,10 @@ public sealed class RemainingReviewTests : IDisposable
             // Fifth review: the deployed target counts once the copy or link is in place, not before.
             Assert.Contains("placed: state =>", source, StringComparison.Ordinal);
             Assert.DoesNotContain("touched.AddRange(", source, StringComparison.Ordinal);
-            int touch = source.IndexOf("touched.Add(", StringComparison.Ordinal);
-            int write = source.IndexOf("DeleteDirectoryTreeSafely(", touch, StringComparison.Ordinal);
-            Assert.True(touch > 0 && write > touch);
+            // Ninth review: a removed folder counts once it is removed, as a placed one does.
+            int removal = source.IndexOf("ModInstallTransactions.RemoveAsBackedUp(", StringComparison.Ordinal);
+            int touch = source.IndexOf("touched.Add(", removal, StringComparison.Ordinal);
+            Assert.True(removal > 0 && touch > removal);
         }
         Assert.Contains("!committed && touched.Count == 0", library, StringComparison.Ordinal);
         Assert.True(library.IndexOf("committed = true;", StringComparison.Ordinal) > library.IndexOf("CommitInstallTransactionAsync(transactionPath)", StringComparison.Ordinal));
@@ -498,6 +499,24 @@ public sealed class RemainingReviewTests : IDisposable
             Assert.Contains("CommitInstallTransactionAsync(", source, StringComparison.Ordinal);
             Assert.Matches(@"CommitInstallTransactionAsync\(\w+, left\)", source);
         }
+        // PR #200 ninth review: a change removes a folder only as its backup holds it, and a folder counts as changed
+        // once it is removed; a take-over finds every Mod before any record changes, and writes and saves as one step.
+        foreach (string source in new[] { combinations, library })
+        {
+            Assert.Contains("ModInstallTransactions.RemoveAsBackedUp(", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("touched.Add(target);\n                await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely", source, StringComparison.Ordinal);
+        }
+        string removeLoop = combinations[combinations.IndexOf("foreach (string target in deployment.RemoveTargets)", StringComparison.Ordinal)..];
+        Assert.True(removeLoop.IndexOf("RemoveAsBackedUp(", StringComparison.Ordinal) is > 0 and var removedAt
+            && removedAt < removeLoop.IndexOf("touched.Add(target)", StringComparison.Ordinal));
+        Assert.DoesNotContain("DeleteDirectoryTreeSafely(target)", combinations, StringComparison.Ordinal);
+        int found = take.IndexOf("SourceForDeployedFolder(", StringComparison.Ordinal);
+        int tryAt = take.IndexOf("try", found, StringComparison.Ordinal);
+        int written = take.IndexOf("ledger.Adopt(", StringComparison.Ordinal);
+        int saved = take.IndexOf("SaveShell(throwOnError: true)", StringComparison.Ordinal);
+        int putBack = take.IndexOf("LoadCopyRecords(before)", StringComparison.Ordinal);
+        Assert.True(found > 0 && found < tryAt && tryAt < written && written < saved && saved < putBack);
+
         // A failed rollback says which folders are in neither state, never which are as before: every touched folder,
         // and only those, is marked (PR #200 eighth review).
         Assert.Contains("RestoreCopyRecordsExcept(copyRecords, repository, unverified)", combinations, StringComparison.Ordinal);
@@ -571,7 +590,7 @@ public sealed class RemainingReviewTests : IDisposable
         int asked = toggle.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
         int backup = toggle.IndexOf("CreateInstallTransactionAsync(", StringComparison.Ordinal);
         int recheck = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath) == seenTarget", StringComparison.Ordinal);
-        int change = toggle.IndexOf("DeleteDirectoryTreeSafely(targetPath)", StringComparison.Ordinal);
+        int change = toggle.IndexOf("RemoveAsBackedUp(transactionPath!, targetPath)", StringComparison.Ordinal);
         Assert.True(seen > 0 && seen < asked && asked < backup && backup < recheck && recheck < change);
         Assert.Contains("IsStillSelected(repositoryId, repositorySource, targetDir)", toggle, StringComparison.Ordinal);
         Assert.Contains("IsInRepository(item.Path, repository)", toggle, StringComparison.Ordinal);

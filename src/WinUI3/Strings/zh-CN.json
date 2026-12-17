@@ -147,6 +147,7 @@
   "CombinationBundles.ValidatingBundle": "验证组合包",
   "CombinationBundles.WarningGameLabelDiffersFromThis": "\n注意：与当前仓库游戏标记不同，请确认没有选错仓库。",
   "CombinationPresets.BackUpAndRestore": "备份并恢复组合",
+  "CombinationPresets.FolderChangedAfterBackup": "这个文件夹在备份之后被改动过，所以没有删除：\n{0}\n它现在的位置：\n{1}",
   "CombinationPresets.ExternalFoldersChangedBeforeTakeOver": "这些文件夹在预览之后被改动或移走了，所以没有接管任何文件夹。将重新显示预览：\n{0}",
   "CombinationPresets.CannotSafelyReadLoaderStateCheck": "加载器参数无法安全读取，请检查 d3dx_user.ini 和重复键",
   "CombinationPresets.Checks": "检查结果 ({0})",

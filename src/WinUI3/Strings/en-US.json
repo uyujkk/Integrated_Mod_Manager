@@ -147,6 +147,7 @@
   "CombinationBundles.ValidatingBundle": "Validating bundle",
   "CombinationBundles.WarningGameLabelDiffersFromThis": "\nWarning: game label differs from this repository. Check your selection.",
   "CombinationPresets.BackUpAndRestore": "Back Up and Restore",
+  "CombinationPresets.FolderChangedAfterBackup": "This folder changed after the backup was made, so it was not removed:\n{0}\nIt is now at:\n{1}",
   "CombinationPresets.ExternalFoldersChangedBeforeTakeOver": "These folders changed or were moved after the preview, so nothing was taken over. The preview is shown again:\n{0}",
   "CombinationPresets.CannotSafelyReadLoaderStateCheck": "Cannot safely read loader state; check d3dx_user.ini and duplicate keys",
   "CombinationPresets.Checks": "Checks ({0})",

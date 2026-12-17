@@ -286,18 +286,21 @@ internal sealed partial class InstallService
         IReadOnlyList<string> refused = CopyTakeOverCheck.Refused(folders, previewed);
         if (refused.Count > 0) return new CopyTakeOverResult(0, refused);
 
+        // Every folder's Mod is found before any record changes (PR #200 ninth review): finding one reads the library,
+        // which can fail, and a failure then leaves the records as they were.
+        (string Source, string Deployed)[] found = folders
+            .Select(deployed => (Source: CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed), Deployed: deployed))
+            .Where(pair => pair.Source is not null)
+            .Select(pair => (pair.Source!, pair.Deployed))
+            .ToArray();
+        if (found.Length == 0) return new CopyTakeOverResult(0, []);
+
         List<CopyDeploymentRecord> before = CopyRecordsSnapshot();
         CopyDeploymentLedger ledger = CopyLedger(repository);
-        int adopted = 0;
-        foreach (string deployed in folders)
-        {
-            if (CopyDeploymentLedger.SourceForDeployedFolder(repository.SourcePath, deployed) is not string source) continue;
-            ledger.Adopt(source, deployed);
-            adopted++;
-        }
-        if (adopted == 0) return new CopyTakeOverResult(0, []);
         try
         {
+            // Writing the records and saving them is one step: whatever fails in it puts every record back.
+            foreach ((string source, string deployed) in found) ledger.Adopt(source, deployed);
             services.Configuration.SaveShell(throwOnError: true);
             TryDeleteReviewJournal(CopyRecordsSnapshot());
         }
@@ -307,7 +310,7 @@ internal sealed partial class InstallService
             _log("Save a take-over", ex);
             throw new IOException(T("CopyReview.TakeOverNotSaved", ex.Message), ex);
         }
-        return new CopyTakeOverResult(adopted, []);
+        return new CopyTakeOverResult(found.Length, []);
     }
 }
 

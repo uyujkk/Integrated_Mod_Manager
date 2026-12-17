@@ -980,9 +980,13 @@ public sealed partial class WorkspacePage
             if (targetExists)
             {
                 UpdateProgress(15, T("LocalLibrary.RemovingFolder"));
+                // Only what the backup holds is removed (PR #200 ninth review); a folder changed since stays.
+                TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transactionPath!, targetPath));
+                if (!removal.Removed)
+                    throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", targetPath, removal.LeftAt ?? targetPath));
                 touched.Add(targetPath);
-                await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(targetPath));
                 left[targetPath] = ModInstallTransactions.AbsentState;
+                if (removal.LeftAt is { } leftover) _host.LogApplicationIssue("Remove a Mod", new IOException("Could not delete " + leftover));
                 _services.Install.CopyLedger(repository).Forget(targetPath);
                 _host.SaveShellConfig();
                 UpdateProgress(100, T("LocalLibrary.RemovalComplete"));

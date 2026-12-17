@@ -325,10 +325,15 @@ public sealed partial class WorkspacePage
             CopyDeploymentLedger ledger = _services.Install.CopyLedger(repository);
             foreach (string target in deployment.RemoveTargets)
             {
+                // Only what the backup holds is removed: a folder changed since the backup is left in place and the
+                // restore stops before it, so it is put back as the rest (PR #200 ninth review).
+                TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transaction!, target));
+                if (!removal.Removed)
+                    throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", target, removal.LeftAt ?? target));
                 touched.Add(target);
-                await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(target));
                 left[target] = ModInstallTransactions.AbsentState;
                 ledger.Forget(target);
+                if (removal.LeftAt is { } leftover) _host.LogApplicationIssue("Combination restore", new IOException("Could not delete " + leftover));
             }
             foreach (string source in deployment.InstallSources)
             {

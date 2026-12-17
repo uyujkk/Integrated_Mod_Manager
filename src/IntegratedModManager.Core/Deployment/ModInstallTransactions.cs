@@ -690,6 +690,58 @@ public static class ModInstallTransactions
     /// <summary>What <see cref="StateOf"/> gives for a path with nothing there.</summary>
     public const string AbsentState = "absent";
 
+    /// <summary>
+    /// Removes a target of the change, but only what its backup holds (PR #200 ninth review). The folder may have been
+    /// changed between the backup and now, and what is new would be in no backup: it is moved aside under a name the
+    /// loader skips first, and what was moved is compared with the backup. Only then is it deleted. When it differs, it
+    /// is moved back to the target and nothing is removed; when it cannot be moved back, it stays at the place
+    /// returned. A link holds no content and is removed as it is.
+    /// </summary>
+    public static TargetRemoval RemoveAsBackedUp(string transactionPath, string targetPath,
+        Action<string>? deleteDirectory = null, Action<string, string>? moveDirectory = null)
+    {
+        deleteDirectory ??= SafeDirectoryTree.Delete;
+        moveDirectory ??= Directory.Move;
+        string target = Path.GetFullPath(targetPath);
+        ModInstallBackupEntry entry = ReadManifest(transactionPath).Entries
+            .FirstOrDefault(item => string.Equals(Path.GetFullPath(item.TargetPath), target, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Refused to remove a folder the change did not back up: " + target);
+        if (!Directory.Exists(target)) return new TargetRemoval(true, null);
+        if (DirectoryLinkDeployment.IsDirectoryLink(target))
+        {
+            deleteDirectory(target);
+            return new TargetRemoval(true, null);
+        }
+
+        string aside = Path.Combine(Path.GetDirectoryName(target)!,
+            $"DISABLED .{Path.GetFileName(target)}.removed-{Guid.NewGuid().ToString("N")[..8]}");
+        moveDirectory(target, aside);
+        if (StateOf(aside) == BackupState(transactionPath, entry))
+        {
+            // What was moved is what the backup holds: removing it loses nothing. A copy that cannot be deleted stays
+            // under its skipped name.
+            try { deleteDirectory(aside); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new TargetRemoval(true, aside);
+            }
+            return new TargetRemoval(true, null);
+        }
+
+        if (!Directory.Exists(target) && !File.Exists(target))
+        {
+            try
+            {
+                moveDirectory(aside, target);
+                return new TargetRemoval(false, null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return new TargetRemoval(false, aside);
+    }
+
     /// <summary>What <see cref="StateOf"/> gives for a directory link to <paramref name="linkTarget"/>.</summary>
     public static string LinkState(string linkTarget) => "link:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(linkTarget));
 
@@ -738,3 +790,10 @@ public static class ModInstallTransactions
         }
     }
 }
+
+/// <summary>
+/// What <see cref="ModInstallTransactions.RemoveAsBackedUp"/> did. Removed: the target is gone, and what was there was
+/// what the backup holds. Not removed: it had changed since the backup and is at the target again, or, when it could
+/// not be moved back, at <see cref="LeftAt"/>. LeftAt is also set for a removed folder that could not be deleted.
+/// </summary>
+public sealed record TargetRemoval(bool Removed, string? LeftAt);

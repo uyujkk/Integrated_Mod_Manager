@@ -946,6 +946,83 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal(before, Directory.GetFileSystemEntries(Target));
     }
 
+    // PR #200 ninth review: a removal deletes only what the backup holds. Unchanged since the backup: removed, and
+    // nothing is left beside it.
+    [Fact]
+    public void RemoveAsBackedUp_AFolderAsBackedUpIsRemoved()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "backed up"));
+        string path = Create(x);
+
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x);
+
+        Assert.Equal(new TargetRemoval(true, null), removal);
+        Assert.Empty(Directory.GetFileSystemEntries(Target));
+    }
+
+    // Changed after the backup (a file added the backup does not have): nothing is deleted, and the folder is at the
+    // target again with what was added.
+    [Fact]
+    public void RemoveAsBackedUp_AFolderChangedAfterTheBackupIsPutBackNotDeleted()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "backed up"));
+        string path = Create(x);
+        File.WriteAllText(Path.Combine(x, "new.ini"), "in no backup");
+
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x);
+
+        Assert.Equal(new TargetRemoval(false, null), removal);
+        Assert.Equal("in no backup", File.ReadAllText(Path.Combine(x, "new.ini")));
+        Assert.Equal(["X"], Directory.GetFileSystemEntries(Target).Select(Path.GetFileName));
+    }
+
+    // Changed, and it cannot be moved back: it stays under a name the loader skips, and the result says where.
+    [Fact]
+    public void RemoveAsBackedUp_AChangedFolderThatCannotBeMovedBackStaysSkippedAndSaysWhere()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "backed up"));
+        string path = Create(x);
+        File.WriteAllText(Path.Combine(x, "mod.ini"), "edited after the backup");
+
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(path, x, null, (from, to) =>
+        {
+            if (string.Equals(to, Path.GetFullPath(x), StringComparison.OrdinalIgnoreCase)) throw new IOException("locked");
+            Directory.Move(from, to);
+        });
+
+        Assert.False(removal.Removed);
+        string left = Assert.IsType<string>(removal.LeftAt);
+        Assert.StartsWith("DISABLED .X.removed-", Path.GetFileName(left), StringComparison.Ordinal);
+        Assert.Equal("edited after the backup", File.ReadAllText(Path.Combine(left, "mod.ini")));
+        Assert.False(Directory.Exists(x));
+    }
+
+    // A link holds no content: it is removed as it is, and what it points to stays.
+    [Fact]
+    public void RemoveAsBackedUp_ALinkIsRemovedAndItsModStays()
+    {
+        string mod = WriteMod(Source, "Mod", ("mod.ini", "m"));
+        string link = Path.Combine(Target, "Mod");
+        DirectoryLinkDeployment.CreateJunction(link, mod);
+        string path = Create(link);
+
+        Assert.Equal(new TargetRemoval(true, null), ModInstallTransactions.RemoveAsBackedUp(path, link));
+        Assert.False(Directory.Exists(link));
+        Assert.Equal("m", File.ReadAllText(Path.Combine(mod, "mod.ini")));
+    }
+
+    // A folder the change did not back up is never removed by it.
+    [Fact]
+    public void RemoveAsBackedUp_AFolderOutsideTheBackupIsRefused()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "x"));
+        string y = WriteMod(Target, "Y", ("mod.ini", "y"));
+        string path = Create(x);
+
+        Assert.Throws<InvalidOperationException>(() => ModInstallTransactions.RemoveAsBackedUp(path, y));
+        Assert.Equal("y", File.ReadAllText(Path.Combine(y, "mod.ini")));
+    }
+
     private string Create(params string[] targets) =>
         ModInstallTransactions.Create(Backups, "Install test", "repo-1", Target, Source, targets);
 
