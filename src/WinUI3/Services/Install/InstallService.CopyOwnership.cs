@@ -59,15 +59,19 @@ internal sealed partial class InstallService
 
     /// <summary>
     /// After a rollback that did not put every folder back: the records from before go back for the folders it did not
-    /// touch, and the touched ones get none, so whatever is there now counts as an external folder (kept, and taken over
-    /// only when the user says so) instead of the Mod an old record names.
+    /// touch, and the touched ones are marked for review and saved, so whatever is there now is no Mod's, not even one
+    /// whose content it matches, until the user takes it over or a deployment there succeeds (PR #197 re-check).
     /// </summary>
-    public void RestoreCopyRecordsExcept(IReadOnlyCollection<CopyDeploymentRecord> records, IEnumerable<string> unverifiedFolders)
+    public void RestoreCopyRecordsExcept(IReadOnlyCollection<CopyDeploymentRecord> records, WorkspaceRepository repository, IEnumerable<string> unverifiedFolders)
     {
-        var unverified = unverifiedFolders.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        RestoreCopyRecords(records.Where(record =>
+        string[] folders = unverifiedFolders.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var unverified = folders.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        LoadCopyRecords(records.Where(record =>
             !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
+        CopyDeploymentLedger ledger = CopyLedger(repository);
+        foreach (string folder in folders) ledger.MarkForReview(folder);
+        _saveShellConfig();
     }
 
     /// <summary>

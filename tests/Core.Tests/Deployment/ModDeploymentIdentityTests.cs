@@ -91,7 +91,10 @@ public sealed class ModDeploymentIdentityTests : IDisposable
         Assert.True(Position(panel, "EnsureDeployedAsThisModAsync") < Position(panel, "PlanRuntimeRestore"));
 
         MethodDeclarationSyntax capture = MethodCalling(Path.Combine("..", "..", "Services", "Shortcuts", "ShortcutPanelService.Presets.cs"), "CaptureCombination");
-        Assert.True(Position(capture, "EnsureDeployedAsThisModAsync") < Position(capture, "CaptureCombination"));
+        Assert.True(Position(capture, "EnsureDeployedAsThisModAsync") < Position(capture, "ShowAsync"));
+        // PR #197 re-check: and again after the dialog and the capture preparation, right before the values are read.
+        Assert.True(Position(capture, "PrepareOverlayCaptureAsync") < Position(capture, "EnsureDeployedAsThisModAsync", last: true));
+        Assert.True(Position(capture, "EnsureDeployedAsThisModAsync", last: true) < Position(capture, "CaptureCombination"));
         Assert.DoesNotContain("DeployThisModUnderItsMatching", capture.ToString(), StringComparison.Ordinal);
 
         MethodDeclarationSyntax defaults = MethodCalling("WorkspacePage.StateSlots.cs", "PlanModIniDefaults");
@@ -107,6 +110,7 @@ public sealed class ModDeploymentIdentityTests : IDisposable
     {
         MethodDeclarationSyntax restore = MethodCalling("WorkspacePage.Combinations.cs", "RollbackInstallTransactionAsync");
         InvocationExpressionSyntax writeBack = Assert.Single(Invocations(restore, "RestoreCopyRecords"));
+        Assert.Contains("repository", Assert.Single(Invocations(restore, "RestoreCopyRecordsExcept")).ArgumentList.ToString(), StringComparison.Ordinal);
         IfStatementSyntax guard = writeBack.Ancestors().OfType<IfStatementSyntax>().First();
         Assert.Equal("rolledBack", guard.Condition.ToString());
         Assert.True(guard.Statement.Span.Contains(writeBack.Span));

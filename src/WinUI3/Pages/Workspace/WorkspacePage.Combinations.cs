@@ -358,7 +358,7 @@ public sealed partial class WorkspacePage
                 }
                 else
                 {
-                    _services.Install.RestoreCopyRecordsExcept(copyRecords, affected);
+                    _services.Install.RestoreCopyRecordsExcept(copyRecords, repository, affected);
                     if (affected.Length > 0) errors.Add(T("CombinationPresets.FoldersNeedReviewAfterRollback", string.Join("\n", affected)));
                 }
             }

@@ -36,6 +36,14 @@ public static class CopyDeploymentOrigin
     public const string ClaimedBySize = "claimed";
 
     public const string Adopted = "adopted";
+
+    /// <summary>
+    /// A folder a failed rollback may have left changed (PR #197 re-check). It is no Mod's: never claimed by its content
+    /// and never removed or replaced as a managed copy, until the user takes it over or the manager deploys there again.
+    /// The record names no source, so earlier versions, which own a recorded folder only for the source it names, leave
+    /// it alone too.
+    /// </summary>
+    public const string NeedsReview = "review";
 }
 
 /// <summary>
@@ -84,6 +92,7 @@ public sealed class CopyDeploymentLedger
                 seen = RecordState.Of(Find(deployedPath));
                 if (seen.Record is { } record)
                 {
+                    if (record.Origin == CopyDeploymentOrigin.NeedsReview) return false;
                     bool sameSource = string.Equals(record.SourceRelativePath, relative, StringComparison.OrdinalIgnoreCase);
                     if (!sameSource || record.Origin != CopyDeploymentOrigin.ClaimedBySize) return sameSource;
                 }
@@ -119,6 +128,21 @@ public sealed class CopyDeploymentLedger
 
     /// <summary>The user took over a folder the manager could not recognise.</summary>
     public void Adopt(string sourcePath, string deployedPath) => Add(sourcePath, deployedPath, CopyDeploymentOrigin.Adopted);
+
+    /// <summary>
+    /// Marks a folder for review (see <see cref="CopyDeploymentOrigin.NeedsReview"/>). Replaced by <see cref="Adopt"/> or
+    /// <see cref="Record"/>.
+    /// </summary>
+    public void MarkForReview(string deployedPath)
+    {
+        lock (_records) AddLocked(string.Empty, deployedPath, CopyDeploymentOrigin.NeedsReview);
+    }
+
+    /// <summary>Whether the folder is marked for review.</summary>
+    public bool NeedsReview(string deployedPath)
+    {
+        lock (_records) return Find(deployedPath)?.Origin == CopyDeploymentOrigin.NeedsReview;
+    }
 
     /// <summary>The copy was removed (or replaced by a link).</summary>
     public void Forget(string deployedPath)

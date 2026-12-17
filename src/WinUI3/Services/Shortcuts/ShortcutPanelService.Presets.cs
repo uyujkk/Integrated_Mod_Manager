@@ -111,6 +111,10 @@ internal sealed partial class ShortcutPanelService
 
             CharacterFrame? preview = await _services.PresetPreviews.CapturePresetPreviewAsync();
             if (!await PrepareOverlayCaptureAsync(userIni)) return;
+            // The name dialog, the picture and the capture preparation are no lock: the folder is checked again right
+            // before the loader's values are read, so another Mod deployed under the name meanwhile is not saved as
+            // this one (PR #197 re-check).
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
             string name = nameBox.Text.Trim();
             _shortcuts.StatusText = T("ShortcutPanel.SavingSinglePreset");
             RefreshShortcutOverlay();
