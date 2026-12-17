@@ -486,9 +486,20 @@ public sealed class RemainingReviewTests : IDisposable
         int begin = main.IndexOf("BeginUpdateJournal(", StringComparison.Ordinal);
         int copy = main.IndexOf("CopyPayload(payloadRoot", StringComparison.Ordinal);
         int manifest = main.IndexOf("WriteUpdateBackupManifest(updateBackupRoot", StringComparison.Ordinal);
-        int end = main.IndexOf("EndUpdateJournal(installRoot);", manifest, StringComparison.Ordinal);
+        int starting = main.IndexOf("MarkUpdateStarting(installRoot, updateBackupRoot);", manifest, StringComparison.Ordinal);
         int start = main.IndexOf("Process launcherProcess = Process.Start(", StringComparison.Ordinal);
-        Assert.True(begin > 0 && begin < copy && copy < manifest && manifest < end && end < start);
+        int seen = main.IndexOf("WaitForUpdatedRuntimeStart(installRoot", StringComparison.Ordinal);
+        int end = main.IndexOf("EndUpdateJournal(installRoot);", seen, StringComparison.Ordinal);
+        int success = main.IndexOf("RecordUpdateSuccess(", StringComparison.Ordinal);
+        // The marker stays until the new version is seen running (PR #204 re-review).
+        Assert.True(begin > 0 && begin < copy && copy < manifest && manifest < starting && starting < start
+            && start < seen && seen < end && end < success);
+        // Nothing is put back, and no copy touched, by an update that never wrote its journal.
+        string failure = main[main.IndexOf("catch (Exception ex)", success, StringComparison.Ordinal)..];
+        int guarded = failure.IndexOf("if (journalBegun)", StringComparison.Ordinal);
+        Assert.True(guarded > 0 && guarded < failure.IndexOf("MarkUpdateRollingBack(", StringComparison.Ordinal)
+            && failure.IndexOf("MarkUpdateRollingBack(", StringComparison.Ordinal) < failure.IndexOf("RollBackFiles(", StringComparison.Ordinal));
+        Assert.Contains("if (restored && !lockRefused)", failure, StringComparison.Ordinal);
         Assert.Contains("recover-install-root", main, StringComparison.Ordinal);
 
         string launch = launcher[launcher.IndexOf("private static void Main()", StringComparison.Ordinal)..];
@@ -525,8 +536,13 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("RecoverUnderLock(Path.GetFullPath(recoverRoot)", main, StringComparison.Ordinal);
 
         string recover = launcher[launcher.IndexOf("private static bool RecoverInterruptedUpdate(", StringComparison.Ordinal)..];
-        Assert.True(recover.IndexOf("UpdateStillRunning(installRoot)", StringComparison.Ordinal)
-            is > 0 and var check && check < recover.IndexOf("Process.Start(startInfo)", StringComparison.Ordinal));
+        int check = recover.IndexOf("UpdateStillRunning(installRoot)", StringComparison.Ordinal);
+        Assert.True(check > 0 && check < recover.IndexOf("Process.Start(startInfo)", StringComparison.Ordinal));
+        // The launcher the update starts while it waits starts the app: the marker then says "starting".
+        Assert.True(recover.IndexOf("MarkerSaysStarting(marker)", check, StringComparison.Ordinal)
+            < recover.IndexOf("MessageBox.Show(", check, StringComparison.Ordinal));
+        Assert.Contains("\"phase=starting\"", launcher, StringComparison.Ordinal);
+        Assert.Contains("StartingPhaseLine = \"phase=starting\"", agent, StringComparison.Ordinal);
     }
 
     // PR #200 seventh review: a take-over is for the folders the preview showed, unchanged; the records are saved

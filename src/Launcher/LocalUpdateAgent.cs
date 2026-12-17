@@ -41,6 +41,13 @@ internal static class LocalUpdateAgent
     internal const string UpdateJournalName = "update-journal.txt";
     internal const string RecoveryAgentName = "LocalUpdateAgent.exe";
 
+    /// <summary>
+    /// Second line of the marker while every new file is in place and the updater waits to see the new version start.
+    /// A launcher that finds it while the update still holds its lock starts the app (the updater started it); found
+    /// with the lock free, the update was cut off before the start was confirmed, and the install is put back.
+    /// </summary>
+    internal const string StartingPhaseLine = "phase=starting";
+
     /// <summary>A file being written in place of the one beside it; it never stays past a finished update.</summary>
     internal const string ReplacementSuffix = ".imm-update-new";
 
@@ -205,6 +212,8 @@ internal static class LocalUpdateAgent
         // off earlier stays for its own recovery.
         bool journalBegun = false;
         UpdateLock updateLock = null;
+        // Another update or recovery holds the lock: this one changed nothing, and the install is that one's to finish.
+        bool lockRefused = false;
 
         try
         {
@@ -225,8 +234,12 @@ internal static class LocalUpdateAgent
             WaitForApplicationExit(processIdText);
             // Held until this update has finished or been put back, so a launcher started meanwhile neither starts the
             // app on half the files nor puts files back under this update (pre-release review).
-            updateLock = TryAcquireUpdateLock(installRoot, TimeSpan.FromSeconds(30))
-                ?? throw new InvalidOperationException("Another update or recovery of this install is still running.");
+            updateLock = TryAcquireUpdateLock(installRoot, TimeSpan.FromSeconds(30));
+            if (updateLock == null)
+            {
+                lockRefused = true;
+                throw new InvalidOperationException("Another update or recovery of this install is still running.");
+            }
             EnsureNoUnfinishedUpdate(installRoot);
             Directory.CreateDirectory(LongPath(extractionRoot));
 
@@ -254,8 +267,10 @@ internal static class LocalUpdateAgent
             WriteManagedFileSet(installRoot, newManagedFiles, createdFiles);
             RestorePreservedConfiguration(backupFilesRoot, installRoot);
             WriteUpdateBackupManifest(updateBackupRoot, installRoot, expectedVersion, createdFiles);
-            // Every file of the new version is in place: from here an interruption leaves a whole new install.
-            EndUpdateJournal(installRoot);
+            // Every file of the new version is in place, but the marker stays until the new version is seen running
+            // (PR #204 re-review): an update cut off while it waits, or while it puts the old files back after a failed
+            // start, is still put back on the next start. Meanwhile the launcher it starts may start the app.
+            MarkUpdateStarting(installRoot, updateBackupRoot);
 
             Process launcherProcess = Process.Start(new ProcessStartInfo
             {
@@ -268,22 +283,36 @@ internal static class LocalUpdateAgent
                 throw new InvalidOperationException("The updated application did not start within 12 seconds.");
             }
 
-            // The new version is running: from here nothing may roll it back.
+            // The new version is running: from here nothing may roll it back, and nothing is left to recover.
+            EndUpdateJournal(installRoot);
             RecordUpdateSuccess(installRoot, packagePath, updateBackupsRoot, updateBackupRoot);
             return 0;
         }
         catch (Exception ex)
         {
             // Only an empty list means the install is back as it was; anything left is named, never reported as restored
-            // (core review of c11cd84, finding 05).
-            List<string> unrestored;
-            try
+            // (core review of c11cd84, finding 05). Before this update wrote its journal it changed nothing in the
+            // install, so there is nothing to put back, and no file of another update is touched (PR #204 re-review).
+            List<string> unrestored = new List<string>();
+            if (journalBegun)
             {
-                unrestored = RollBackFiles(backupFilesRoot, installRoot, createdFiles, backedUpFiles);
-            }
-            catch (Exception rollbackError)
-            {
-                unrestored = new List<string> { rollbackError.Message };
+                try
+                {
+                    // Launchers started from here on put the install back instead of starting the app.
+                    MarkUpdateRollingBack(installRoot, updateBackupRoot);
+                }
+                catch
+                {
+                    // A marker still saying "starting" is only read while this update holds the lock.
+                }
+                try
+                {
+                    unrestored = RollBackFiles(backupFilesRoot, installRoot, createdFiles, backedUpFiles);
+                }
+                catch (Exception rollbackError)
+                {
+                    unrestored = new List<string> { rollbackError.Message };
+                }
             }
 
             bool restored = unrestored.Count == 0;
@@ -313,8 +342,9 @@ internal static class LocalUpdateAgent
             // The launcher started next must not find the lock still held by this update.
             updateLock?.Dispose();
             updateLock = null;
-            // A half-restored install may mix old and new files: it is not started again.
-            if (restored)
+            // A half-restored install may mix old and new files: it is not started again. Nor is it while another
+            // update holds the lock: that one starts the app when it is done.
+            if (restored && !lockRefused)
             {
                 TryRestartExistingApplication(launcherPath, installRoot);
             }
@@ -740,7 +770,19 @@ internal static class LocalUpdateAgent
         WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName), new[] { updateBackupRoot });
     }
 
-    /// <summary>The update changed every file it meant to, or was put back whole: nothing is left to recover.</summary>
+    /// <summary>Every new file is in place; the marker says so until the new version is seen running.</summary>
+    internal static void MarkUpdateStarting(string installRoot, string updateBackupRoot)
+    {
+        WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName), new[] { updateBackupRoot, StartingPhaseLine });
+    }
+
+    /// <summary>The new version did not start: the marker goes back to meaning "put back" while the files are.</summary>
+    internal static void MarkUpdateRollingBack(string installRoot, string updateBackupRoot)
+    {
+        WriteDurably(Path.Combine(installRoot, PendingUpdateMarkerName), new[] { updateBackupRoot });
+    }
+
+    /// <summary>The new version is running, or the old one was put back whole: nothing is left to recover.</summary>
     internal static void EndUpdateJournal(string installRoot)
     {
         string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
@@ -851,15 +893,15 @@ internal static class LocalUpdateAgent
         }
     }
 
-    // Copies an update was writing when it was cut off: the file beside each is whole, so they only go.
-    private static void DeleteLeftoverReplacements(string installRoot, List<string> unrestored)
+    // Copies this update was writing beside its own files when it was cut off: the file beside each is whole, so they
+    // only go. Copies beside any other file are not this update's and stay.
+    private static void DeleteLeftoverReplacements(IEnumerable<string> ownFiles, List<string> unrestored)
     {
-        foreach (string file in Directory.GetFiles(LongPath(installRoot), "*" + ReplacementSuffix, SearchOption.AllDirectories).Select(NormalPath))
+        foreach (string file in ownFiles.Select(own => own + ReplacementSuffix).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (!file.EndsWith(ReplacementSuffix, StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
-                File.Delete(LongPath(file));
+                if (File.Exists(LongPath(file))) File.Delete(LongPath(file));
             }
             catch (Exception ex)
             {
@@ -1002,14 +1044,20 @@ internal static class LocalUpdateAgent
             }
         }
 
-        try
+        // Only the copies this update could have been writing: those beside its own files (PR #204 re-review).
+        var ownFiles = new List<string>(createdFiles);
+        foreach (string relativePath in backedUpFiles)
         {
-            DeleteLeftoverReplacements(installRoot, unrestored);
+            try
+            {
+                ownFiles.Add(GetPathInsideRoot(installRoot, relativePath));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)
+            {
+                // Already named above.
+            }
         }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-        {
-            unrestored.Add(installRoot + " (" + ex.Message + ")");
-        }
+        DeleteLeftoverReplacements(ownFiles, unrestored);
 
         return unrestored;
     }

@@ -770,12 +770,46 @@ public sealed class LocalUpdateAgentTests
     {
         using var directory = new TemporaryDirectory();
         (string install, _) = InstallCutOffPartway(directory.Path);
-        File.WriteAllText(Path.Combine(install, "IntegratedModManager.exe"), "old launcher");
         File.WriteAllText(Path.Combine(install, "IntegratedModManager.exe" + LocalUpdateAgent.ReplacementSuffix), "new laun");
 
         Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
         Assert.Equal("old launcher", File.ReadAllText(Path.Combine(install, "IntegratedModManager.exe")));
         Assert.Empty(Directory.GetFiles(install, "*" + LocalUpdateAgent.ReplacementSuffix, SearchOption.AllDirectories));
+    }
+
+    // PR #204 re-review: the clean-up swept every copy in the install folder, so a rollback could delete one another
+    // update was writing. Only copies beside this update's own files go.
+    [Fact]
+    public void Rollback_LeavesCopiesBesideFilesThatAreNotThisUpdates()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        string notOurs = Path.Combine(install, "WinUI3", "other.dll" + LocalUpdateAgent.ReplacementSuffix);
+        File.WriteAllText(notOurs, "another update's copy");
+        File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll" + LocalUpdateAgent.ReplacementSuffix), "ours");
+
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("another update's copy", File.ReadAllText(notOurs));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "app.dll" + LocalUpdateAgent.ReplacementSuffix)));
+    }
+
+    // PR #204 re-review: the marker went once every file was in place, before the new version was seen running, so an
+    // update cut off while it waited, or while it put the old files back after a failed start, left nothing for the
+    // next start. The marker now stays, saying "starting", and an update cut off then is still put back.
+    [Fact]
+    public void UpdateCutOffBeforeTheNewVersionWasSeenRunning_IsStillPutBack()
+    {
+        using var directory = new TemporaryDirectory();
+        (string install, _) = InstallCutOffPartway(directory.Path);
+        string updateBackup = File.ReadAllLines(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName))[0];
+        LocalUpdateAgent.MarkUpdateStarting(install, updateBackup);
+        Assert.Contains(LocalUpdateAgent.StartingPhaseLine, File.ReadAllLines(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
+
+        Assert.Empty(LocalUpdateAgent.RecoverUnderLock(install, TimeSpan.FromSeconds(5), out _));
+        Assert.Equal("old app", File.ReadAllText(Path.Combine(install, "WinUI3", "app.dll")));
+        Assert.Equal("old launcher", File.ReadAllText(Path.Combine(install, "IntegratedModManager.exe")));
+        Assert.False(File.Exists(Path.Combine(install, "WinUI3", "added.dll")));
+        Assert.False(File.Exists(Path.Combine(install, LocalUpdateAgent.PendingUpdateMarkerName)));
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
@@ -793,6 +827,8 @@ public sealed class LocalUpdateAgentTests
         File.WriteAllText(Path.Combine(payload, "WinUI3", "app.dll"), "new app");
         File.WriteAllText(Path.Combine(payload, "WinUI3", "added.dll"), "added");
         File.WriteAllText(Path.Combine(install, "WinUI3", "app.dll"), "old app");
+        File.WriteAllText(Path.Combine(payload, "IntegratedModManager.exe"), "new launcher");
+        File.WriteAllText(Path.Combine(install, "IntegratedModManager.exe"), "old launcher");
         var backedUp = new List<string>();
         LocalUpdateAgent.BackupFilesThatWillBeReplaced(payload, install, backupFiles, [], backedUp);
         LocalUpdateAgent.BeginUpdateJournal(install, updateBackup, backupFiles, backedUp,

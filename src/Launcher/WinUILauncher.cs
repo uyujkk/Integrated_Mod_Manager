@@ -142,6 +142,28 @@ internal static class WinUILauncher
         }
     }
 
+    private static bool MarkerSaysStarting(string marker)
+    {
+        try
+        {
+            foreach (string line in File.ReadAllLines(marker))
+            {
+                if (string.Equals(line.Trim(), "phase=starting", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return false;
+    }
+
     private static bool RecoverInterruptedUpdate(string installRoot, bool chinese, string failedTitle)
     {
         string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
@@ -151,9 +173,17 @@ internal static class WinUILauncher
         }
 
         // Started while an update is still at work (pre-release review): neither put its files back under it nor start
-        // the app on half of them.
+        // the app on half of them. Once every new file is in place the update writes "phase=starting" and starts this
+        // launcher to see the new version run: then the app starts. With the lock free, that phase means the update
+        // was cut off before the start was confirmed, and the install is put back like any other.
         if (UpdateStillRunning(installRoot))
         {
+            if (MarkerSaysStarting(marker))
+            {
+                return true;
+            }
+
+
             MessageBox.Show(
                 chinese
                     ? "更新仍在进行。请等它完成、应用自动重新打开后再使用；如果几分钟后仍未打开，请再次启动。"
