@@ -162,6 +162,33 @@ public sealed class RemainingReviewTests : IDisposable
     }
 
     // The window-side parts, checked in the source.
+    // PR #200 third review, item 6: a review mark under a repository id that is gone (or came back under a new id)
+    // protected nothing, and an identical copy was claimed. A mark for the same folder under any id now stops the
+    // claim, until the user takes the folder over for this repository.
+    [Fact]
+    public void Ledger_AReviewMarkUnderAnotherRepositoryIdStillProtectsTheFolder()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        new CopyDeploymentLedger("gone", Repository, _records).MarkForReview(deployed);
+        var ledger = new CopyDeploymentLedger("new", Repository, _records);
+
+        Assert.True(ledger.NeedsReview(deployed));
+        Assert.False(ledger.Owns(source, deployed));
+        Assert.False(ledger.Changed);
+        Assert.Single(_records);
+        Assert.Empty(ModCombinationDeploymentPolicy.Capture(Repository, Loader, ledger.Owns));
+
+        // The user takes it over for this repository: that record decides from then on.
+        ledger.Adopt(source, deployed);
+        Assert.True(ledger.Owns(source, deployed));
+        Assert.False(ledger.NeedsReview(deployed));
+
+        // Another folder is not affected.
+        string other = Mod(@"Character\Other", "[TextureOverride]\nhash = 2");
+        Assert.True(ledger.Owns(other, CopyOf(other, Path.Combine(Loader, "Other"))));
+    }
+
     [Fact]
     public void Wiring_TheWindowUsesTheFixes()
     {
@@ -284,6 +311,15 @@ public sealed class RemainingReviewTests : IDisposable
         int still = delete.IndexOf("IsStillSelected(ownerId, ownerSource, ownerTarget)", StringComparison.Ordinal);
         int removed = delete.IndexOf("RemoveModAndItsLinks(item", StringComparison.Ordinal);
         Assert.True(owner > 0 && owner < confirm && confirm < still && still < removed);
+
+        // 5: after a combination restore or a single deploy in copy mode, the records are saved strictly, kept aside
+        // as review marks when that fails, and the result says so instead of a plain success.
+        string restore = combinations[combinations.IndexOf("if (transaction is not null) _services.Install.CommitInstallTransaction(transaction);", StringComparison.Ordinal)..];
+        Assert.True(restore.IndexOf("SaveRecordsOrMarkForReview(repository, affected)", StringComparison.Ordinal)
+            is > 0 and var strict && strict < restore.IndexOf("CombinationPresets.RestoredModsParameters", StringComparison.Ordinal));
+        Assert.Contains("CopyReview.RestoredButRecordsNotSaved", restore[..restore.IndexOf("catch (Exception ex)", StringComparison.Ordinal)], StringComparison.Ordinal);
+        int commit = toggle.IndexOf("CommitInstallTransaction(transactionPath)", StringComparison.Ordinal);
+        Assert.True(commit > 0 && commit < toggle.IndexOf("SaveRecordsOrMarkForReview(repository, [targetPath])", StringComparison.Ordinal));
     }
 
     private static string RepositoryRoot()

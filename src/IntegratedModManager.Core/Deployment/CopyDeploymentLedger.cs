@@ -94,6 +94,7 @@ public sealed class CopyDeploymentLedger
             lock (_records)
             {
                 seen = RecordState.Of(Find(deployedPath));
+                if (seen.Record is null && ReviewedUnderAnotherId(deployedPath)) return false;
                 if (seen.Record is { } record)
                 {
                     if (record.Origin == CopyDeploymentOrigin.NeedsReview) return false;
@@ -167,10 +168,29 @@ public sealed class CopyDeploymentLedger
         lock (_records) AddLocked(string.Empty, deployedPath, CopyDeploymentOrigin.NeedsReview);
     }
 
-    /// <summary>Whether the folder is marked for review.</summary>
+    /// <summary>
+    /// Whether the folder is marked for review: by this repository, or, while this one has no record for it, under
+    /// another repository id (see <see cref="ReviewedUnderAnotherId"/>).
+    /// </summary>
     public bool NeedsReview(string deployedPath)
     {
-        lock (_records) return Find(deployedPath)?.Origin == CopyDeploymentOrigin.NeedsReview;
+        lock (_records)
+        {
+            CopyDeploymentRecord? own = Find(deployedPath);
+            return own is null ? ReviewedUnderAnotherId(deployedPath) : own.Origin == CopyDeploymentOrigin.NeedsReview;
+        }
+    }
+
+    // The caller holds the lock. A review mark is about the folder, wherever it came from: the repository that made it
+    // may be gone, or back under a new id (settings lost, an older backup restored), so a mark under any other id
+    // still stops an unrecorded copy being claimed by content (PR #200 re-check). The user's take-over records the
+    // folder for this repository, and that record decides from then on.
+    private bool ReviewedUnderAnotherId(string deployedPath)
+    {
+        string path = Normalize(deployedPath);
+        return _records.Any(record => record.Origin == CopyDeploymentOrigin.NeedsReview
+            && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+            && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The copy was removed (or replaced by a link).</summary>

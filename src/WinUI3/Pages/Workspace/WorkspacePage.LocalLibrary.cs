@@ -1009,6 +1009,11 @@ public sealed partial class WorkspacePage
             }
 
             _services.Install.CommitInstallTransaction(transactionPath);
+            // A copy recorded or forgotten here must reach the disk, or a restart reads the old record for this folder
+            // (PR #200 re-check): it is then marked for review beside the settings, and the user told.
+            if (!repository.UseDirectoryLinks
+                && _services.Install.RecordsNotSavedNote(_services.Install.SaveRecordsOrMarkForReview(repository, [targetPath]), [targetPath]) is { Length: > 0 } recordsNote)
+                await ShowMessageAsync(recordsNote, T("CopyReview.RestoredButRecordsNotSaved"));
             await _services.ShortcutPanel.RefreshDeployedModsAsync(targetExists ? null : item.Path);
         }
         catch (Exception ex)

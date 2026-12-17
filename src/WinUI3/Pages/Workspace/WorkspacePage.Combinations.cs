@@ -326,11 +326,20 @@ public sealed partial class WorkspacePage
             }
             if (transaction is not null) _services.Install.CommitInstallTransaction(transaction);
             committed = true;
+            // The copy records just made must reach the disk: with the old ones there, a restart would take the new
+            // copy for the Mod the old record names. Otherwise the folders are marked for review beside the settings,
+            // and the result says so instead of a plain success (PR #200 re-check).
+            ReviewMarksSaved recordsSaved = !repository.UseDirectoryLinks && affected.Length > 0
+                ? _services.Install.SaveRecordsOrMarkForReview(repository, affected)
+                : ReviewMarksSaved.InSettings;
             await _services.ShortcutPanel.RefreshDeployedModsAsync();
             UpdateProgress(100, T("CombinationPresets.CombinationAndLoaderParametersVerified"));
+            string recordsNote = _services.Install.RecordsNotSavedNote(recordsSaved, affected);
             await ShowMessageAsync(T("CombinationPresets.RestoredModsParameters", profile.Name, actual.Count, runtimePlan?.Values.Count ?? 0)
                 + (stateBackup is null ? T("CombinationPresets.StateWasUnchangedNoNewState") : T("CombinationPresets.StateBackup") + stateBackup)
-                + T("CombinationPresets.RestartTheLoaderAndGameTo"), T("CombinationPresets.CombinationRestored"));
+                + T("CombinationPresets.RestartTheLoaderAndGameTo")
+                + (recordsNote.Length > 0 ? "\n\n" + recordsNote : string.Empty),
+                recordsNote.Length > 0 ? T("CopyReview.RestoredButRecordsNotSaved") : T("CombinationPresets.CombinationRestored"));
         }
         catch (Exception ex)
         {

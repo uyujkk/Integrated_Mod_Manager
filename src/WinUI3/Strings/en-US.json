@@ -162,6 +162,8 @@
   "CombinationPresets.ReviewMarksKeptAside": "The settings could not be saved, so these marks are kept in {0} beside them; the next start applies them.",
   "CombinationPresets.ReviewMarksNotSaved": "The settings could not be saved, and the marks could not be kept aside either: they hold only until the manager closes. Check these folders by hand before restoring a combination after the next start.",
   "CopyReview.JournalUnreadable": "The review marks in {0} could not be read. Until that file can be read again, no copied Mod folder is treated as the manager's: nothing is claimed, removed or replaced automatically, and folders cannot be taken over. Check the file (or move it away once you have checked the folders it may list), then restart the manager.",
+  "CopyReview.RestoredButRecordsNotSaved": "Done, but ownership not saved",
+  "CopyReview.RecordsNotSaved": "The files were changed, but which copies belong to the manager could not be saved to the settings. After a restart these folders count as external until you take them over:\n{0}",
   "CombinationPresets.FoldersNeedReviewAfterRollback": "These folders may not be as they were. Until you check them and take them over, they are treated as external folders and are not removed or replaced:\n{0}",
   "CombinationPresets.DeploymentRollbackFailedInspectBackup": "Deployment rollback failed; inspect backup: ",
   "CombinationPresets.DeploymentUncheckedResolveBlockingIssuesFirst": "Deployment unchecked (resolve blocking issues first)",

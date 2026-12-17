@@ -85,6 +85,20 @@ internal sealed partial class InstallService
     }
 
     /// <summary>
+    /// What to tell the user when a change's copy records did not reach the settings (PR #200 re-check): the folders
+    /// count as external after a restart, or, when not even the file of marks could be written, must be checked by
+    /// hand. Empty when they were saved.
+    /// </summary>
+    public string RecordsNotSavedNote(ReviewMarksSaved saved, IEnumerable<string> folders) => saved switch
+    {
+        ReviewMarksSaved.InSettings => string.Empty,
+        ReviewMarksSaved.InJournal => T("CopyReview.RecordsNotSaved", string.Join(Environment.NewLine, folders))
+            + Environment.NewLine + T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName),
+        _ => T("CopyReview.RecordsNotSaved", string.Join(Environment.NewLine, folders))
+            + Environment.NewLine + T("CombinationPresets.ReviewMarksNotSaved")
+    };
+
+    /// <summary>
     /// Saves the copy records strictly. When beta-shell.json cannot be written, the records on disk may name the wrong
     /// Mod for <paramref name="folders"/>, so those folders are marked for review in the file of marks the next start
     /// merges in (PR #197); the records in this session stay as they are. The result says which happened.
