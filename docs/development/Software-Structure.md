@@ -682,8 +682,8 @@ sequenceDiagram
 
 | 工作流 / Workflow | 何时 / When | 做什么 / What |
 | --- | --- | --- |
-| `build-and-test.yml` | 推送到 `main` 和 PR（只改文档时跳过），其他分支可手动运行 / pushes to `main` and PRs (not for docs-only changes); other branches by hand | 代码风格、`test-all`、各语言文案统计、开发者工具打包，上传验证包；界面测试按类分到三台机器并行。Style, test-all, UI text report, developer tools, verified package; UI tests split by class over three runners. |
-| `release.yml` | 推送 `vX.Y.Z` 标签；修改发布脚本或版本号的 PR / a version tag; PRs touching release scripts or the version | 见下图；PR 只演练，不建 Release，界面测试只跑两项。See below; a PR only rehearses, with two UI tests. |
+| `build-and-test.yml` | 推送到 `main` 和 PR（只改文档时跳过），其他分支可手动运行 / pushes to `main` and PRs (not for docs-only changes); other branches by hand | 代码风格、`test-all`、各语言文案统计、开发者工具打包，上传验证包；界面测试在 PR 上只跑冒烟测试，在 `main` 和手动运行时按类分到三台机器全部运行。Style, test-all, UI text report, developer tools, verified package; UI smoke tests on a PR, all UI tests split by class over three runners on `main` and by hand. |
+| `release.yml` | 推送 `vX.Y.Z` 标签；修改发布脚本或版本号的 PR / a version tag; PRs touching release scripts or the version | 见下图；标签运行全部界面测试；PR 只演练，不建 Release，界面测试只跑两项。See below; a tag runs every UI test; a PR only rehearses, with two UI tests. |
 | `discord-release.yml` | Release 发布时 / a release is published | 把中英文发布说明发到 Discord。Posts the bilingual notes to Discord. |
 | `online-sources.yml` | 每天 / daily | `tests/Online.Tests` 用 Core 客户端检查真实网站是否变了。Checks the live sites with the Core clients. |
 | `codeql.yml` | PR（只改文档时跳过）、`main`、每周 / PRs (not docs-only), `main`, weekly | CodeQL 安全分析。Security analysis. |

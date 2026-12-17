@@ -101,7 +101,8 @@ public sealed class RepositoryScanService(
                 foreach (string path in paths)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (shouldSkipFolder?.Invoke(path) == true)
+                    // What a failed delete left behind is not a Mod (review finding 12).
+                    if (shouldSkipFolder?.Invoke(path) == true || Deployment.ModFolderRemoval.IsLeftover(path))
                     {
                         continue;
                     }

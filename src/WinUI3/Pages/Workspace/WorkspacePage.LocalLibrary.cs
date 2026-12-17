@@ -432,21 +432,16 @@ public sealed partial class WorkspacePage
         return true;
     }
 
-    // Removes the deployment links first: deleting only the source would leave links that
-    // break conflict checks for every later installation.
-    private void RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks)
+    // Removes the deployment links too: deleting only the source would leave links that break conflict checks for every
+    // later installation. Throws with the folder, its links and its records as they were; the records go only once the
+    // Mod is gone (review finding 12). Returns the folder that kept files which could not be deleted, if any.
+    private ModFolderRemovalResult RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks)
     {
-        foreach (string link in deployedLinks)
-        {
-            if (DirectoryLinkDeployment.PointsTo(link, item.Path))
-            {
-                DirectoryLinkDeployment.RemoveLink(link);
-            }
-        }
-
+        ModFolderRemovalResult result = ModFolderRemoval.Remove(item.Path, deployedLinks);
         _services.Tracking.Origins.Remove(item.Path);
         _services.ShortcutBindings.Links.Remove(item.Path);
-        _services.Install.DeleteDirectoryTreeSafely(item.Path);
+        if (result.Leftover is not null) _host.LogApplicationIssue("Delete Mod files", result.LeftoverError!);
+        return result;
     }
 
     private async void OnDeleteSecondLevelClicked(object sender, RoutedEventArgs e)
@@ -495,11 +490,26 @@ public sealed partial class WorkspacePage
             try
             {
                 string selectedFirstLevelPath = (_services.Workspace.Characters.Selected)?.Path ?? string.Empty;
-                RemoveModAndItsLinks(item, deployedLinks);
+                ModFolderRemovalResult removed;
+                try
+                {
+                    removed = RemoveModAndItsLinks(item, deployedLinks);
+                }
+                catch (Exception ex)
+                {
+                    _host.LogApplicationIssue("Delete Mod", ex);
+                    await ShowMessageAsync(T("LocalLibrary.DeleteNothingChanged", item.Name, ex.Message), T("LocalLibrary.DeleteFailed"));
+                    return;
+                }
                 _host.SaveConfig();
                 await RefreshListsAsync();
                 SelectFirstLevelByPath(selectedFirstLevelPath);
                 _services.Workspace.Status = T("LocalLibrary.DeletedSecondLevelMod", item.Name);
+                if (removed.Leftover is not null)
+                {
+                    await ShowMessageAsync(T("LocalLibrary.DeletedWithLeftover", item.Name, removed.Leftover, removed.LeftoverError?.Message ?? string.Empty),
+                        T("LocalLibrary.DeleteFailed"));
+                }
             }
             catch (Exception ex)
             {
