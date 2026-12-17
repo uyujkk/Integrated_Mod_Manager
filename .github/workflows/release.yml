@@ -8,8 +8,8 @@ name: Release
 #
 # A pull request that changes the release machinery or the app's version runs a rehearsal instead: the same
 # build, package, installer and upgrade test for the app's current version, without an attestation or a release.
-# The rehearsal runs only two UI tests, to show the step works on the packaged runtime; the full UI tests run on
-# the same pull request in build-and-test.yml, and a tag always runs all of them here.
+# The rehearsal runs only two UI tests, to show the step works on the packaged runtime; the pull request runs the
+# UI smoke tests in build-and-test.yml, main runs all of them after the merge, and a tag always runs all of them here.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
