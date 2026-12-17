@@ -17,12 +17,20 @@ internal sealed partial class InstallService
 
     public CopyDeploymentLedger CopyLedger(WorkspaceRepository repository) => new(repository.Id, repository.SourcePath, _copyDeployments);
 
+    /// <summary>
+    /// The file of review marks when it could not be read (PR #197 re-check). While set, no copy counts as the
+    /// manager's: nothing is claimed by its content, removed or replaced as a managed copy, or taken over, since a
+    /// folder it marks would otherwise be trusted by its old record. Cleared once the file reads again at the next start.
+    /// </summary>
+    public string? UnreadableReviewJournal { get; private set; }
+
     /// <summary>For the planners: whether a copied folder is the manager's copy of a source Mod.</summary>
     public Func<string, string, bool> OwnsCopy(WorkspaceRepository repository)
     {
         CopyDeploymentLedger ledger = CopyLedger(repository);
         return (source, target) =>
         {
+            if (UnreadableReviewJournal is not null) return false;
             bool owned = ledger.Owns(source, target);
             if (ledger.Changed) _copyRecordsChanged = true;
             return owned;
@@ -76,9 +84,10 @@ internal sealed partial class InstallService
 
         try
         {
+            List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
             services.Configuration.SaveShell(throwOnError: true);
-            // Marks an earlier failed save kept aside were merged in at start and are in the settings now too.
-            TryDeleteReviewJournal();
+            // Marks an earlier failed save kept aside go only when the records just saved hold every one of them.
+            TryDeleteReviewJournal(saving);
             return ReviewMarksSaved.InSettings;
         }
         catch (Exception ex)
@@ -96,6 +105,12 @@ internal sealed partial class InstallService
         catch (Exception ex)
         {
             _log("Keep review marks aside", ex);
+            // An earlier file of marks that cannot be read is not replaced: it is kept, and copies are not trusted.
+            if (ex is InvalidDataException or System.Text.Json.JsonException)
+            {
+                UnreadableReviewJournal = services.ShellConfig.CopyReviewJournalPath;
+                ReportUnreadableReviewJournal();
+            }
             return ReviewMarksSaved.NotSaved;
         }
     }
@@ -109,12 +124,27 @@ internal sealed partial class InstallService
     {
         string path = services.ShellConfig.CopyReviewJournalPath;
         if (!File.Exists(path)) return;
+        List<CopyDeploymentRecord> marks;
         try
         {
-            CopyReviewJournal.MergeInto(_copyDeployments, CopyReviewJournal.Read(path));
-            if (!settingsLoadedFromFile) return;
+            marks = CopyReviewJournal.Read(path);
+        }
+        catch (Exception ex)
+        {
+            // Not taken for empty: the file stays, and copies are not trusted until it reads again.
+            _log("Read pending review marks", ex);
+            UnreadableReviewJournal = path;
+            ReportUnreadableReviewJournal();
+            return;
+        }
+
+        CopyReviewJournal.MergeInto(_copyDeployments, marks);
+        if (!settingsLoadedFromFile) return;
+        try
+        {
+            List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
             services.Configuration.SaveShell(throwOnError: true);
-            File.Delete(path);
+            TryDeleteReviewJournal(saving);
         }
         catch (Exception ex)
         {
@@ -122,16 +152,34 @@ internal sealed partial class InstallService
         }
     }
 
-    private void TryDeleteReviewJournal()
+    // Only marks held by records that were just saved; a file that cannot be read is kept, and copies are not trusted.
+    private void TryDeleteReviewJournal(IReadOnlyCollection<CopyDeploymentRecord> savedRecords)
     {
+        string path = services.ShellConfig.CopyReviewJournalPath;
         try
         {
-            if (File.Exists(services.ShellConfig.CopyReviewJournalPath)) File.Delete(services.ShellConfig.CopyReviewJournalPath);
+            CopyReviewJournal.DeleteIfHeldBy(path, savedRecords);
         }
-        catch (Exception ex)
+        catch (InvalidDataException ex)
+        {
+            _log("Read pending review marks", ex);
+            UnreadableReviewJournal = path;
+            ReportUnreadableReviewJournal();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             _log("Remove pending review marks", ex);
+            if (ex is System.Text.Json.JsonException)
+            {
+                UnreadableReviewJournal = path;
+                ReportUnreadableReviewJournal();
+            }
         }
+    }
+
+    private void ReportUnreadableReviewJournal()
+    {
+        if (UnreadableReviewJournal is { } path) services.Workspace.Status = T("CopyReview.JournalUnreadable", path);
     }
 
     /// <summary>
@@ -161,6 +209,12 @@ internal sealed partial class InstallService
     // Returns how many folders were taken over: one whose name no single repository Mod has is left alone.
     public int AdoptCopies(WorkspaceRepository repository, IEnumerable<string> deployedPaths)
     {
+        if (UnreadableReviewJournal is not null)
+        {
+            ReportUnreadableReviewJournal();
+            return 0;
+        }
+
         CopyDeploymentLedger ledger = CopyLedger(repository);
         int adopted = 0;
         foreach (string deployed in deployedPaths)

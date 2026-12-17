@@ -16,7 +16,11 @@ public sealed class CopyDeploymentRecord
     /// <summary>The copied folder in the loader folder.</summary>
     public string DeployedPath { get; set; } = string.Empty;
 
-    public DateTimeOffset RecordedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>
+    /// When the ledger wrote the record. A record read without one is the oldest there is, never "now": a review mark
+    /// gives way only to a decision made after it (PR #197 re-check).
+    /// </summary>
+    public DateTimeOffset RecordedAtUtc { get; set; }
 
     /// <summary>How the folder became managed: copied by the manager, claimed by identical content, or taken over by the user.</summary>
     public string Origin { get; set; } = CopyDeploymentOrigin.Copied;
@@ -251,6 +255,7 @@ public sealed class CopyDeploymentLedger
             RepositoryId = _repositoryId,
             SourceRelativePath = sourceRelativePath,
             DeployedPath = Normalize(deployedPath),
+            RecordedAtUtc = DateTimeOffset.UtcNow,
             Origin = origin
         });
         Changed = true;

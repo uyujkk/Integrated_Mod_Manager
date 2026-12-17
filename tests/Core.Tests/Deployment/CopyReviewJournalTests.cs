@@ -51,6 +51,78 @@ public sealed class CopyReviewJournalTests : IDisposable
         Assert.Equal(CopyDeploymentOrigin.NeedsReview, Assert.Single(restarted).Origin);
     }
 
+    // PR #197 re-check: a mark kept aside must not undo a take-over (or a new deployment) made after it.
+    [Theory]
+    [InlineData(CopyDeploymentOrigin.Adopted)]
+    [InlineData(CopyDeploymentOrigin.Copied)]
+    public void MergeInto_ALaterDecisionForTheFolderWinsOverAKeptMark(string decidedBy)
+    {
+        string source = Path.Combine(Repository, "Character", "Skin");
+        string folder = Path.Combine(Loader, "Skin");
+        var session = new List<CopyDeploymentRecord>();
+        var ledger = new CopyDeploymentLedger("repo", Repository, session);
+        ledger.MarkForReview(folder);
+        CopyReviewJournal.Write(Journal, session.ToList());
+        Thread.Sleep(20);
+        if (decidedBy == CopyDeploymentOrigin.Adopted) ledger.Adopt(source, folder);
+        else ledger.Record(source, folder);
+
+        // Restart: the settings with the take-over were saved; the kept mark is older.
+        var restarted = System.Text.Json.JsonSerializer.Deserialize<List<CopyDeploymentRecord>>(System.Text.Json.JsonSerializer.Serialize(session))!;
+        Assert.Equal(0, CopyReviewJournal.MergeInto(restarted, CopyReviewJournal.Read(Journal)));
+
+        Assert.Equal(decidedBy, Assert.Single(restarted).Origin);
+        Assert.True(new CopyDeploymentLedger("repo", Repository, restarted).Owns(source, folder));
+        // The decision holds the mark, so the file may go once these records were saved.
+        Assert.True(CopyReviewJournal.IsHeldBy(restarted, CopyReviewJournal.Read(Journal)));
+    }
+
+    // A record read without a time (written by hand, or by a version that had none) never counts as a later decision.
+    [Fact]
+    public void MergeInto_ARecordWithoutATimeDoesNotWinOverAMark()
+    {
+        string folder = Path.Combine(Loader, "Skin");
+        var marked = new List<CopyDeploymentRecord>();
+        new CopyDeploymentLedger("repo", Repository, marked).MarkForReview(folder);
+        var restarted = System.Text.Json.JsonSerializer.Deserialize<List<CopyDeploymentRecord>>(
+            $$"""[ { "RepositoryId": "repo", "SourceRelativePath": "Character/Skin", "DeployedPath": {{System.Text.Json.JsonSerializer.Serialize(folder)}}, "Origin": "copied" } ]""")!;
+
+        Assert.Equal(1, CopyReviewJournal.MergeInto(restarted, marked));
+        Assert.Equal(CopyDeploymentOrigin.NeedsReview, Assert.Single(restarted).Origin);
+    }
+
+    // PR #197 re-check: a save that succeeded does not by itself mean the file's marks were in it.
+    [Fact]
+    public void DeleteIfHeldBy_RemovesTheFileOnlyWhenTheSavedRecordsHoldEveryMark()
+    {
+        string a = Path.Combine(Loader, "A"), b = Path.Combine(Loader, "B");
+        var marked = new List<CopyDeploymentRecord>();
+        var ledger = new CopyDeploymentLedger("repo", Repository, marked);
+        ledger.MarkForReview(a);
+        ledger.MarkForReview(b);
+        CopyReviewJournal.Write(Journal, marked.ToList());
+
+        Assert.False(CopyReviewJournal.DeleteIfHeldBy(Journal, []));
+        Assert.False(CopyReviewJournal.DeleteIfHeldBy(Journal, marked.Take(1)));
+        Assert.True(File.Exists(Journal));
+        // A record older than the mark (from before the failed rollback) does not hold it.
+        Assert.False(CopyReviewJournal.DeleteIfHeldBy(Journal,
+            [marked[0], new CopyDeploymentRecord { RepositoryId = "repo", SourceRelativePath = "x", DeployedPath = b, RecordedAtUtc = DateTimeOffset.UtcNow.AddDays(-1) }]));
+
+        Assert.True(CopyReviewJournal.DeleteIfHeldBy(Journal, marked));
+        Assert.False(File.Exists(Journal));
+        Assert.True(CopyReviewJournal.DeleteIfHeldBy(Journal, []));
+    }
+
+    [Fact]
+    public void DeleteIfHeldBy_KeepsAFileThatCannotBeRead()
+    {
+        File.WriteAllText(Journal, "not json");
+
+        Assert.ThrowsAny<Exception>(() => CopyReviewJournal.DeleteIfHeldBy(Journal, []));
+        Assert.Equal("not json", File.ReadAllText(Journal));
+    }
+
     [Fact]
     public void Write_KeepsEarlierMarksAndReplacesOnesForTheSameFolder()
     {
@@ -102,8 +174,18 @@ public sealed class CopyReviewJournalTests : IDisposable
         InvocationExpressionSyntax strict = Assert.Single(Invocations(apply, "SaveShell"));
         Assert.Equal("throwOnError: true", Assert.Single(strict.ArgumentList.Arguments).ToString());
         Assert.True(Assert.Single(Invocations(apply, "MergeInto")).SpanStart < strict.SpanStart);
-        Assert.True(strict.SpanStart < Assert.Single(Invocations(apply, "Delete")).SpanStart);
+        Assert.True(strict.SpanStart < Assert.Single(Invocations(apply, "TryDeleteReviewJournal")).SpanStart);
         Assert.Contains(apply.DescendantNodes().OfType<IfStatementSyntax>(), check => check.Condition.ToString() == "!settingsLoadedFromFile");
+        // Nothing removes the file except through the check that its marks were saved.
+        Assert.DoesNotContain(Invocations(install, "Delete"), call => call.Expression.ToString().StartsWith("File.", StringComparison.Ordinal));
+        Assert.Single(Invocations(Method(install, "TryDeleteReviewJournal"), "DeleteIfHeldBy"));
+        Assert.Contains(Invocations(except, "TryDeleteReviewJournal"), call => call.ArgumentList.Arguments.Count == 1);
+
+        // An unreadable file stops every ownership decision and every take-over.
+        MethodDeclarationSyntax owns = Method(install, "OwnsCopy");
+        Assert.Contains("UnreadableReviewJournal is not null", owns.ToString(), StringComparison.Ordinal);
+        Assert.Contains("UnreadableReviewJournal is not null", Method(install, "AdoptCopies").ToString(), StringComparison.Ordinal);
+        Assert.Contains("UnreadableReviewJournal = path", apply.ToString(), StringComparison.Ordinal);
 
         SyntaxNode configuration = Parse("Services", "Settings", "ConfigurationService.cs");
         Assert.Single(Invocations(Method(configuration, "LoadShell"), "ApplyPendingReviewMarks"));
