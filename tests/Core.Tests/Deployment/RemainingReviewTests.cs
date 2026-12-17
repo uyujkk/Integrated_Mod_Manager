@@ -189,7 +189,13 @@ public sealed class RemainingReviewTests : IDisposable
         // 06: records saved with the backup and put back by the undo.
         string install = Read("Services", "Install", "InstallService.cs");
         Assert.Contains("TransactionCopyRecords.Save(", Method(install, "CreateInstallTransactionAsync").ToString(), StringComparison.Ordinal);
-        Assert.Contains("TransactionCopyRecords.ApplyAfterUndo(", Method(install, "RollbackInstallTransactionAsync").ToString(), StringComparison.Ordinal);
+        string undo = Method(install, "RollbackInstallTransactionAsync").ToString();
+        Assert.Contains("TransactionCopyRecords.ApplyAfterUndo(", undo, StringComparison.Ordinal);
+        // PR #200 re-check: saved strictly, kept aside as review marks when that fails, and the user told.
+        Assert.True(undo.IndexOf("TransactionCopyRecords.ApplyAfterUndo(", StringComparison.Ordinal)
+            < undo.IndexOf("SaveRecordsOrMarkForReview(repository, restoredFolders)", StringComparison.Ordinal));
+        Assert.Contains("InstallTransactions.UndoRecordsKeptAside", undo, StringComparison.Ordinal);
+        Assert.Contains("InstallTransactions.UndoRecordsLost", undo, StringComparison.Ordinal);
 
         // 11: an added Mod gets a state in a preset with loader values.
         Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPreset").ToString(), StringComparison.Ordinal);
@@ -204,6 +210,9 @@ public sealed class RemainingReviewTests : IDisposable
         string remove = Method(library, "RemoveForeignLinkAsync").ToString();
         Assert.DoesNotContain("CreateInstallTransactionAsync", remove, StringComparison.Ordinal);
         Assert.Contains("RemoveLink(linkPath)", remove, StringComparison.Ordinal);
+        // PR #200 re-check: only the link the user confirmed, still pointing where it did.
+        Assert.True(remove.IndexOf("TryGetStoredTarget(linkPath), pointsTo", StringComparison.Ordinal)
+            is > 0 and var recheck && recheck < remove.IndexOf("RemoveLink(linkPath)", StringComparison.Ordinal));
     }
 
     private static string RepositoryRoot()

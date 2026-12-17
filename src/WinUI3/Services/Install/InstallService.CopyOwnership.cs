@@ -81,7 +81,16 @@ internal sealed partial class InstallService
             !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
         CopyDeploymentLedger ledger = CopyLedger(repository);
         foreach (string folder in folders) ledger.MarkForReview(folder);
+        return SaveRecordsOrMarkForReview(repository, folders);
+    }
 
+    /// <summary>
+    /// Saves the copy records strictly. When beta-shell.json cannot be written, the records on disk may name the wrong
+    /// Mod for <paramref name="folders"/>, so those folders are marked for review in the file of marks the next start
+    /// merges in (PR #197); the records in this session stay as they are. The result says which happened.
+    /// </summary>
+    public ReviewMarksSaved SaveRecordsOrMarkForReview(WorkspaceRepository repository, IReadOnlyCollection<string> folders)
+    {
         try
         {
             List<CopyDeploymentRecord> saving = CopyRecordsSnapshot();
@@ -97,9 +106,10 @@ internal sealed partial class InstallService
 
         try
         {
-            CopyReviewJournal.Write(services.ShellConfig.CopyReviewJournalPath, CopyRecordsSnapshot()
-                .Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
-                    && unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))));
+            var marks = new List<CopyDeploymentRecord>();
+            var marking = new CopyDeploymentLedger(repository.Id, repository.SourcePath, marks);
+            foreach (string folder in folders) marking.MarkForReview(folder);
+            CopyReviewJournal.Write(services.ShellConfig.CopyReviewJournalPath, marks);
             return ReviewMarksSaved.InJournal;
         }
         catch (Exception ex)

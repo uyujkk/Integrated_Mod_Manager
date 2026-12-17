@@ -168,7 +168,9 @@ public sealed class CopyReviewJournalTests : IDisposable
     public void Wiring_SavesStrictlyKeepsAsideAndRemovesOnlyAfterASave()
     {
         SyntaxNode install = Parse("Services", "Install", "InstallService.CopyOwnership.cs");
-        MethodDeclarationSyntax except = Method(install, "RestoreCopyRecordsExcept");
+        // The rollback's marks and an undo's records go through the same strict save (PR #200 re-check).
+        Assert.Single(Invocations(Method(install, "RestoreCopyRecordsExcept"), "SaveRecordsOrMarkForReview"));
+        MethodDeclarationSyntax except = Method(install, "SaveRecordsOrMarkForReview");
         InvocationExpressionSyntax save = Assert.Single(Invocations(except, "SaveShell"));
         Assert.Equal("throwOnError: true", Assert.Single(save.ArgumentList.Arguments).ToString());
         InvocationExpressionSyntax aside = Assert.Single(Invocations(except, "Write"));

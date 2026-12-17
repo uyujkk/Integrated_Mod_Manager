@@ -1000,8 +1000,9 @@ public sealed partial class WorkspacePage
         }
     }
 
-    // Only the link goes: it is checked again to be a link right before, so a folder that took its place is never
-    // deleted, and what it pointed to is logged.
+    // Only the link goes, and only the one the user agreed to remove: right before, it must still be a link to the same
+    // place, so neither a folder nor another link that took its place meanwhile is removed (PR #200 re-check). What it
+    // pointed to is logged.
     private async Task RemoveForeignLinkAsync(SecondLevelFolderItem item, string linkPath, string? pointsTo)
     {
         SetBusyState(true);
@@ -1009,7 +1010,8 @@ public sealed partial class WorkspacePage
         {
             await Task.Run(() =>
             {
-                if (!DirectoryLinkDeployment.IsDirectoryLink(linkPath))
+                if (!DirectoryLinkDeployment.IsDirectoryLink(linkPath) || pointsTo is null
+                    || !string.Equals(DirectoryLinkDeployment.TryGetStoredTarget(linkPath), pointsTo, StringComparison.OrdinalIgnoreCase))
                     throw new IOException(T("LocalLibrary.ForeignLinkChanged", linkPath));
                 DirectoryLinkDeployment.RemoveLink(linkPath);
             });

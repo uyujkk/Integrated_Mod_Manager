@@ -270,14 +270,16 @@ internal sealed partial class InstallService(AppServices services)
         IReadOnlyList<string> kept = await Task.Run(() => WithLocalizedInstallErrors(() =>
             ModInstallTransactions.Rollback(transactionPath, transaction, repository.TargetPath, repository.SourcePath, _log,
                 keepReplacedFolders: replaced.Count > 0)));
-        // The folders are as they were before the install, and so are their copy records (review finding 06).
+        // The folders are as they were before the install, and so are their copy records (review finding 06). The
+        // records must reach the disk: otherwise the old ones would name the wrong Mod after a restart, so the folders
+        // are then marked for review beside the settings, and the user is told (PR #200 re-check).
+        string[] restoredFolders = transaction.Entries.Select(entry => entry.TargetPath).ToArray();
         bool recordsChanged;
         lock (_copyDeployments)
         {
-            recordsChanged = TransactionCopyRecords.ApplyAfterUndo(_copyDeployments, transactionPath,
-                transaction.Entries.Select(entry => entry.TargetPath));
+            recordsChanged = TransactionCopyRecords.ApplyAfterUndo(_copyDeployments, transactionPath, restoredFolders);
         }
-        if (recordsChanged) _saveShellConfig();
+        ReviewMarksSaved recordsSaved = recordsChanged ? SaveRecordsOrMarkForReview(repository, restoredFolders) : ReviewMarksSaved.InSettings;
 
         if (clearLastTransaction && string.Equals(LastTransactionPath, transactionPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -289,6 +291,14 @@ internal sealed partial class InstallService(AppServices services)
         {
             await services.Dialogs.MessageAsync(T("InstallTransactions.UndoAnEarlierBackup"),
                 T("InstallTransactions.ReplacedFoldersWereKept", string.Join(Environment.NewLine, kept)));
+        }
+        if (recordsSaved != ReviewMarksSaved.InSettings)
+        {
+            string folders = string.Join(Environment.NewLine, restoredFolders);
+            await services.Dialogs.MessageAsync(T("InstallTransactions.UndoRecordsNotSaved"),
+                recordsSaved == ReviewMarksSaved.InJournal
+                    ? T("InstallTransactions.UndoRecordsKeptAside", CopyReviewJournal.FileName, folders)
+                    : T("InstallTransactions.UndoRecordsLost", folders));
         }
         return true;
     }
