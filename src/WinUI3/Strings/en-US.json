@@ -185,6 +185,8 @@
   "Features.Rank.Common": "Common",
   "Features.Rank.Core": "Core",
   "LocalLibrary.ExternalFolder": "External folder",
+  "LocalLibrary.DoneButAfterwardsFailed": "The change was made and kept, but a step after it failed: ",
+  "LocalLibrary.StoppedBeforeAnyChange": "Stopped before anything in the target folder was changed: ",
   "LocalLibrary.RemoveExternalFolder": "“{0}” in the loader folder differs from this repository Mod and was not copied by the manager. You may have put it there, or it is a copy you deployed earlier and then edited.\nRemove it anyway? It is backed up first, as usual.",
   "LocalLibrary.ForeignLink": "Link from elsewhere",
   "LocalLibrary.RemoveForeignLink": "“{0}” in the loader folder is a link, but it points to “{1}”, not to this repository Mod.\nRemove the link anyway? Only the link is removed; the folder it points to is not touched.",

@@ -210,8 +210,11 @@ public static class ModInstallTransactions
         string sourceRoot,
         Action<string, Exception>? log = null,
         bool keepReplacedFolders = false,
-        IReadOnlyCollection<string>? keepFolders = null)
-        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders, keepFolders);
+        IReadOnlyCollection<string>? keepFolders = null,
+        IReadOnlyCollection<string>? onlyTargets = null,
+        bool keepUnlessAsCommitted = false)
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders, keepFolders,
+            onlyTargets, keepUnlessAsCommitted);
 
     // deleteRestored removes a restored folder when the restore is undone, and move renames a folder; tests make them fail.
     internal static IReadOnlyList<string> Rollback(
@@ -223,10 +226,22 @@ public static class ModInstallTransactions
         Action<string> deleteRestored,
         Action<string, string> move,
         bool keepReplacedFolders = false,
-        IReadOnlyCollection<string>? keepFolders = null)
+        IReadOnlyCollection<string>? keepFolders = null,
+        IReadOnlyCollection<string>? onlyTargets = null,
+        bool keepUnlessAsCommitted = false)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         List<RestoreItem> restoreItems = PlanRestore(transactionPath, transaction, targetRoot, sourceRoot, keepFolders);
+        // A change stopped partway puts back only the folders it touched: the others are as the user has them, and the
+        // backup of a folder that changed after it was taken would replace that change (PR #200 re-check).
+        if (onlyTargets is not null)
+        {
+            var only = new HashSet<string>(onlyTargets.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+            restoreItems = restoreItems.Where(item => only.Contains(item.TargetPath)).ToList();
+        }
+        // An undo the user asks for checks each folder again right before it is moved aside: one that cannot be shown
+        // to be what the change left, by content, is kept rather than removed (PR #200 re-check).
+        IReadOnlyDictionary<string, string>? committed = keepUnlessAsCommitted ? ReadCommitted(transactionPath) : null;
         bool earlierBackup = string.IsNullOrWhiteSpace(transaction.ResolvedTargetRoot);
         string[] replaced = earlierBackup
             ? restoreItems.Where(item => Directory.Exists(item.TargetPath)).Select(item => item.TargetPath).ToArray()
@@ -268,8 +283,14 @@ public static class ModInstallTransactions
             RestoreItem? halfSwitched = null;
             try
             {
-                foreach (RestoreItem item in restoreItems)
+                for (int index = 0; index < restoreItems.Count; index++)
                 {
+                    RestoreItem item = restoreItems[index];
+                    if (keepUnlessAsCommitted && !earlierBackup && !item.Keep && Directory.Exists(item.TargetPath)
+                        && (committed is null || !committed.TryGetValue(item.TargetPath, out string? left) || left != StateOf(item.TargetPath)))
+                    {
+                        item = restoreItems[index] = item with { Keep = true, DisplacedPath = KeptFolderPath(item.TargetPath) };
+                    }
                     if (Directory.Exists(item.TargetPath))
                     {
                         move(item.TargetPath, item.DisplacedPath);
@@ -577,21 +598,7 @@ public static class ModInstallTransactions
     public static IReadOnlyList<string> FoldersChangedSinceCommit(string transactionPath, ModInstallTransaction transaction)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        Dictionary<string, string>? recorded = null;
-        try
-        {
-            string path = Path.Combine(transactionPath, CommittedFileName);
-            if (File.Exists(path))
-            {
-                recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path, Encoding.UTF8));
-                if (recorded is not null) recorded = new Dictionary<string, string>(recorded, StringComparer.OrdinalIgnoreCase);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            recorded = null;
-        }
-
+        IReadOnlyDictionary<string, string>? recorded = ReadCommitted(transactionPath);
         var changed = new List<string>();
         foreach (ModInstallBackupEntry entry in transaction.Entries)
         {
@@ -603,11 +610,28 @@ public static class ModInstallTransactions
         return changed;
     }
 
+    // The note RecordCommitted wrote, or null when there is none or it cannot be read.
+    private static IReadOnlyDictionary<string, string>? ReadCommitted(string transactionPath)
+    {
+        try
+        {
+            string path = Path.Combine(transactionPath, CommittedFileName);
+            if (!File.Exists(path)) return null;
+            Dictionary<string, string>? recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path, Encoding.UTF8));
+            return recorded is null ? null : new Dictionary<string, string>(recorded, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     private const string AbsentState = "absent";
 
     /// <summary>
-    /// What a target folder is, to compare later: absent, a link and where it leads, or a folder by the names, sizes
-    /// and write times of what it holds. One that cannot be read never equals anything.
+    /// What a target folder is, to compare later: absent, a link and where it leads, or a folder by the names and
+    /// contents of what it holds (names, sizes and times alone can be kept by a copy, PR #200 re-check). One that
+    /// cannot be read never equals anything.
     /// </summary>
     public static string StateOf(string path)
     {
@@ -622,8 +646,8 @@ public static class ModInstallTransactions
             IEnumerable<string> lines = directories.Select(directory => "d|" + Path.GetRelativePath(full, directory).ToUpperInvariant())
                 .Concat(files.Select(file =>
                 {
-                    var info = new FileInfo(file);
-                    return $"f|{Path.GetRelativePath(full, file).ToUpperInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+                    return $"f|{Path.GetRelativePath(full, file).ToUpperInvariant()}|{stream.Length}|{Convert.ToHexString(SHA256.HashData(stream))}";
                 }))
                 .Order(StringComparer.Ordinal);
             return "folder:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines))));

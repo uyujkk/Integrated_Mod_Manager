@@ -13,8 +13,9 @@ public sealed partial class WorkspacePage
     private async Task ShowBatchModActionsAsync()
     {
         WorkspaceRepository? repository = _services.Repositories.Selected;
-        SecondLevelFolderItem[] items = _modList.VisibleMods.ToArray();
         if (repository is null) return;
+        // Only Mods of the repository selected now: a list left from another one is never acted on (PR #200 re-check).
+        SecondLevelFolderItem[] items = _modList.VisibleMods.Where(mod => IsInRepository(mod.Path, repository)).ToArray();
         if (items.Length == 0) { await ShowMessageAsync(T("LocalTags.NoModsInTheCurrentFilter"), T("BatchMods.Title")); return; }
 
         if (await BatchModActionsDialog.ShowAsync(_services, items, _modList.SelectedMod, [.. _services.Combinations.CurrentRepositoryProfiles()], _services.Combinations.SelectedId, _host.Root.ActualHeight)
@@ -86,6 +87,11 @@ public sealed partial class WorkspacePage
 
     private async Task DeleteModsAsync(WorkspaceRepository repository, IReadOnlyList<SecondLevelFolderItem> mods)
     {
+        // The repository the user chose the Mods in; checked again after the confirmation and before each Mod, so the
+        // links are looked up in, and the folders deleted from, that repository only (PR #200 re-check).
+        (string repositoryId, string repositorySource, string repositoryTarget) = (repository.Id, repository.SourcePath, repository.TargetPath);
+        mods = mods.Where(mod => IsInRepository(mod.Path, repository)).ToArray();
+        if (mods.Count == 0) return;
         if (mods.FirstOrDefault(mod => _services.OnlineDownloads.HasDownloadInto(mod.Path)) is { } downloading)
         {
             await WaitsForDownloadAsync(downloading.Path, T("LocalLibrary.DeleteFailed"));
@@ -118,6 +124,11 @@ public sealed partial class WorkspacePage
         string names = string.Join("\n", deletable.Select(mod => mod.Name));
         string confirm = T("BatchMods.ConfirmDelete", deletable.Length, linkCount, names) + (unverified.Count == 0 ? string.Empty : "\n\n" + unverifiedNote);
         if (!await ShowDangerConfirmAsync(confirm, T("LocalLibrary.ConfirmDelete"), T("Dialogs.Delete"))) return;
+        if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget))
+        {
+            await ShowMessageAsync(T("LocalLibrary.ModNotInSelectedRepository", string.Join(T("Common.ListSeparator"), deletable.Select(mod => mod.Name))), T("LocalLibrary.DeleteFailed"));
+            return;
+        }
 
         string selectedFirstLevelPath = _services.Workspace.Characters.Selected?.Path ?? string.Empty;
         var failed = new List<string>();
@@ -127,6 +138,8 @@ public sealed partial class WorkspacePage
             // A Mod that could not be deleted keeps its folder, links and records (review finding 12).
             try
             {
+                if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
+                    throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
                 ModFolderRemovalResult removed = RemoveModAndItsLinks(mod, links[mod]);
                 if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
             }

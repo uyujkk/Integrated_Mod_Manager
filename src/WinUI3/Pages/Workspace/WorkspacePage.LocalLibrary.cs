@@ -951,6 +951,11 @@ public sealed partial class WorkspacePage
         }
 
         string? transactionPath = null;
+        // What this change began to write, and whether it finished: a failure before any write removes the backup
+        // and changes nothing, one partway puts back only these folders, and one after the commit (the refresh, a
+        // message) undoes nothing (PR #200 re-check).
+        var touched = new List<string>();
+        bool committed = false;
         SetBusyState(true);
         try
         {
@@ -971,6 +976,7 @@ public sealed partial class WorkspacePage
             if (targetExists)
             {
                 UpdateProgress(15, T("LocalLibrary.RemovingFolder"));
+                touched.Add(targetPath);
                 await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(targetPath));
                 _services.Install.CopyLedger(repository).Forget(targetPath);
                 _host.SaveShellConfig();
@@ -983,6 +989,7 @@ public sealed partial class WorkspacePage
                 if (siblingLinksToReplace.Count > 0)
                 {
                     UpdateProgress(10, T("LocalLibrary.DisconnectingThePreviousLinkForThis"));
+                    touched.AddRange(siblingLinksToReplace);
                     await Task.Run(() =>
                     {
                         foreach (string oldLinkPath in siblingLinksToReplace)
@@ -993,6 +1000,7 @@ public sealed partial class WorkspacePage
                 }
 
                 var progress = new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, info.Message));
+                touched.Add(targetPath);
                 await DeployModAsync(item.Path, targetPath, repository, progress);
                 string replacedNames = string.Join(T("Common.ListSeparator"), siblingLinksToReplace.Select(Path.GetFileName));
                 _services.Workspace.Status = repository.UseDirectoryLinks
@@ -1008,7 +1016,8 @@ public sealed partial class WorkspacePage
                     : T("LocalLibrary.CopiedToTarget", item.Name));
             }
 
-            _services.Install.CommitInstallTransaction(transactionPath);
+            await _services.Install.CommitInstallTransactionAsync(transactionPath);
+            committed = true;
             // A copy recorded or forgotten here must reach the disk, or a restart reads the old record for this folder
             // (PR #200 re-check): it is then marked for review beside the settings, and the user told.
             if (!repository.UseDirectoryLinks
@@ -1018,11 +1027,15 @@ public sealed partial class WorkspacePage
         }
         catch (Exception ex)
         {
-            if (!string.IsNullOrWhiteSpace(transactionPath))
+            if (!string.IsNullOrWhiteSpace(transactionPath) && !committed && touched.Count == 0)
+            {
+                _services.Install.DiscardInstallTransaction(transactionPath);
+            }
+            else if (!string.IsNullOrWhiteSpace(transactionPath) && !committed)
             {
                 try
                 {
-                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true, afterFailure: true);
+                    await _services.Install.RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true, afterFailure: true, onlyTargets: touched);
                 }
                 catch (Exception rollbackError)
                 {
@@ -1031,7 +1044,9 @@ public sealed partial class WorkspacePage
             }
 
             await ShowMessageAsync(
-                T("LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
+                T(committed ? "LocalLibrary.DoneButAfterwardsFailed"
+                    : touched.Count == 0 ? "LocalLibrary.StoppedBeforeAnyChange"
+                    : "LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
                 T("LocalLibrary.Error"));
         }
         finally

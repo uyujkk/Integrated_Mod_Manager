@@ -628,6 +628,63 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.NotEqual(ModInstallTransactions.StateOf(a), ModInstallTransactions.StateOf(Path.Combine(Target, "Other")));
     }
 
+    // PR #200 fourth review, item 2: the folders to keep were worked out once, before the confirmation, and a folder
+    // was compared by names, sizes and times only. The undo now checks each folder by content right before it is moved
+    // aside, and keeps one changed meanwhile, even with the same size and time.
+    [Fact]
+    public void ManualUndo_KeepsAFolderChangedAfterTheCheckEvenWithTheSameSizeAndTime()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string path = Create(a);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+        // Changed after the check the confirmation showed: same length, same write time.
+        string ini = Path.Combine(a, "mod.ini");
+        DateTime written = File.GetLastWriteTimeUtc(ini);
+        File.WriteAllText(ini, "the user");
+        File.SetLastWriteTimeUtc(ini, written);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepFolders: [], keepUnlessAsCommitted: true);
+
+        Assert.Equal("old a", File.ReadAllText(ini));
+        string keptA = Assert.Single(kept);
+        Assert.Equal("the user", File.ReadAllText(Path.Combine(keptA, "mod.ini")));
+    }
+
+    [Fact]
+    public void ManualUndo_WithoutTheNoteKeepsEveryFolderThere()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string path = Create(a);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "installed");
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, keepUnlessAsCommitted: true);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("installed", File.ReadAllText(Path.Combine(Assert.Single(kept), "mod.ini")));
+    }
+
+    // PR #200 fourth review, item 1: a change stopped partway puts back only the folders it touched; another one in the
+    // backup, changed by the user since the backup was taken, stays as it is.
+    [Fact]
+    public void Rollback_OnlyTheTouchedFoldersArePutBack()
+    {
+        string a = WriteMod(Target, "A", ("mod.ini", "old a"));
+        string b = WriteMod(Target, "B", ("mod.ini", "old b"));
+        string path = Create(a, b);
+        File.WriteAllText(Path.Combine(a, "mod.ini"), "half written");
+        File.WriteAllText(Path.Combine(b, "mod.ini"), "the user's since");
+
+        ModInstallTransactions.Rollback(path, ModInstallTransactions.ReadManifest(path), Target, Source, onlyTargets: [a]);
+
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(a, "mod.ini")));
+        Assert.Equal("the user's since", File.ReadAllText(Path.Combine(b, "mod.ini")));
+        Assert.Empty(Directory.GetDirectories(Target, ".*"));
+    }
+
     private void AssertRollbackRejected<TException>(ModInstallTransaction transaction, InstallTransactionErrorKind kind)
         where TException : Exception
     {

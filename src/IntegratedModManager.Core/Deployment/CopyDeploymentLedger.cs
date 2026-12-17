@@ -94,7 +94,7 @@ public sealed class CopyDeploymentLedger
             lock (_records)
             {
                 seen = RecordState.Of(Find(deployedPath));
-                if (seen.Record is null && ReviewedUnderAnotherId(deployedPath)) return false;
+                if (ReviewedElsewhereSince(deployedPath, seen.Record)) return false;
                 if (seen.Record is { } record)
                 {
                     if (record.Origin == CopyDeploymentOrigin.NeedsReview) return false;
@@ -110,6 +110,8 @@ public sealed class CopyDeploymentLedger
             lock (_records)
             {
                 if (RecordState.Of(Find(deployedPath)) != seen) continue;
+                // A review mark another repository made meanwhile is not part of the state above (PR #200 re-check).
+                if (ReviewedElsewhereSince(deployedPath, seen.Record)) return false;
                 if (seen.Record is null)
                 {
                     if (!same || ambiguous) return false;
@@ -169,27 +171,29 @@ public sealed class CopyDeploymentLedger
     }
 
     /// <summary>
-    /// Whether the folder is marked for review: by this repository, or, while this one has no record for it, under
-    /// another repository id (see <see cref="ReviewedUnderAnotherId"/>).
+    /// Whether the folder is marked for review: by this repository, or under another repository id after this one's
+    /// own record (see <see cref="ReviewedElsewhereSince"/>).
     /// </summary>
     public bool NeedsReview(string deployedPath)
     {
         lock (_records)
         {
             CopyDeploymentRecord? own = Find(deployedPath);
-            return own is null ? ReviewedUnderAnotherId(deployedPath) : own.Origin == CopyDeploymentOrigin.NeedsReview;
+            return own?.Origin == CopyDeploymentOrigin.NeedsReview || ReviewedElsewhereSince(deployedPath, own);
         }
     }
 
     // The caller holds the lock. A review mark is about the folder, wherever it came from: the repository that made it
-    // may be gone, or back under a new id (settings lost, an older backup restored), so a mark under any other id
-    // still stops an unrecorded copy being claimed by content (PR #200 re-check). The user's take-over records the
-    // folder for this repository, and that record decides from then on.
-    private bool ReviewedUnderAnotherId(string deployedPath)
+    // may be gone, or back under a new id (settings lost, an older backup restored), or be another repository with the
+    // same loader folder. So a mark for the same folder under any other id outweighs this repository's record from
+    // before it, or no record at all; only a decision made after the mark (the user's take-over, a deploy) records the
+    // folder anew and decides from then on (PR #200 re-checks). A record without a time is the oldest there is.
+    private bool ReviewedElsewhereSince(string deployedPath, CopyDeploymentRecord? own)
     {
         string path = Normalize(deployedPath);
         return _records.Any(record => record.Origin == CopyDeploymentOrigin.NeedsReview
             && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
+            && (own is null || record.RecordedAtUtc >= own.RecordedAtUtc)
             && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -295,12 +299,19 @@ public sealed class CopyDeploymentLedger
     private void AddLocked(string sourceRelativePath, string deployedPath, string origin)
     {
         if (Find(deployedPath) is { } old) _records.Remove(old);
+        string path = Normalize(deployedPath);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        // A decision is made after every review mark there is for the folder, even within one clock tick.
+        if (origin != CopyDeploymentOrigin.NeedsReview)
+            foreach (CopyDeploymentRecord mark in _records.Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
+                && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase)))
+                if (mark.RecordedAtUtc >= now) now = mark.RecordedAtUtc.AddTicks(1);
         _records.Add(new CopyDeploymentRecord
         {
             RepositoryId = _repositoryId,
             SourceRelativePath = sourceRelativePath,
-            DeployedPath = Normalize(deployedPath),
-            RecordedAtUtc = DateTimeOffset.UtcNow,
+            DeployedPath = path,
+            RecordedAtUtc = now,
             Origin = origin
         });
         Changed = true;

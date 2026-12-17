@@ -185,6 +185,8 @@
   "Features.Rank.Common": "常用",
   "Features.Rank.Core": "核心",
   "LocalLibrary.ExternalFolder": "外部文件夹",
+  "LocalLibrary.DoneButAfterwardsFailed": "改动已完成并保留，但之后的一步失败了：",
+  "LocalLibrary.StoppedBeforeAnyChange": "已在改动目标文件夹之前停止，没有任何改动：",
   "LocalLibrary.RemoveExternalFolder": "加载器文件夹里的“{0}”和仓库里的这个 Mod 内容不同，也没有本程序复制它的记录，可能是你自己放进去的，或以前部署后又改过的副本。\n仍要移除它吗？移除前会照常备份。",
   "LocalLibrary.ForeignLink": "外部链接",
   "LocalLibrary.RemoveForeignLink": "加载器文件夹里的“{0}”是一个链接，但它指向“{1}”，不是仓库里的这个 Mod。\n仍要移除这个链接吗？只会移除链接本身，它指向的文件夹不会被改动。",

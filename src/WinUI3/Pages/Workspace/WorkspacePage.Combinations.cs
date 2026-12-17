@@ -246,6 +246,8 @@ public sealed partial class WorkspacePage
         string? transaction = null, stateBackup = null;
         ModPersistentRuntimeRestorePlan? runtimePlan = null;
         bool started = false, committed = false;
+        // The folders this restore began to change: a failure puts back only these (PR #200 re-check).
+        var touched = new List<string>();
         string[] affected = [];
         // The copy records go back with the folders when the restore is rolled back.
         List<CopyDeploymentRecord> copyRecords = _services.Install.CopyRecordsSnapshot();
@@ -303,11 +305,13 @@ public sealed partial class WorkspacePage
             CopyDeploymentLedger ledger = _services.Install.CopyLedger(repository);
             foreach (string target in deployment.RemoveTargets)
             {
+                touched.Add(target);
                 await Task.Run(() => _services.Install.DeleteDirectoryTreeSafely(target));
                 ledger.Forget(target);
             }
             foreach (string source in deployment.InstallSources)
             {
+                touched.Add(ModDeploymentLayout.DeployedPath(repository.TargetPath, source));
                 await DeployModAsync(source, ModDeploymentLayout.DeployedPath(repository.TargetPath, source), repository,
                     new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, T("CombinationPresets.RestoringCombination") + Path.GetFileName(source))));
             }
@@ -324,7 +328,7 @@ public sealed partial class WorkspacePage
                     }).ToArray(), userIni));
                 stateBackup = await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(runtimePlan));
             }
-            if (transaction is not null) _services.Install.CommitInstallTransaction(transaction);
+            if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction);
             committed = true;
             // The copy records just made must reach the disk: with the old ones there, a restart would take the new
             // copy for the Mod the old record names. Otherwise the folders are marked for review beside the settings,
@@ -353,9 +357,15 @@ public sealed partial class WorkspacePage
                     catch (Exception rollback) { errors.Add(T("CombinationPresets.StateRollbackFailedInspectBackup") + rollback.Message); }
                 }
                 bool rolledBack = transaction is null;
-                if (transaction is not null)
+                if (transaction is not null && touched.Count == 0)
                 {
-                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true, afterFailure: true); }
+                    // Stopped before any folder was changed: the backup holds nothing to put back.
+                    _services.Install.DiscardInstallTransaction(transaction);
+                    rolledBack = true;
+                }
+                else if (transaction is not null)
+                {
+                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true, afterFailure: true, onlyTargets: touched); }
                     catch (Exception rollback) { errors.Add(T("CombinationPresets.DeploymentRollbackFailedInspectBackup") + rollback.Message); }
                 }
                 // The records from before describe the folders only when every one was put back. Otherwise a folder

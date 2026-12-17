@@ -253,6 +253,76 @@ public sealed class RemainingReviewTests : IDisposable
 
     // PR #200 third review, first batch: the window parts of the file protections. Their Core parts are tested by
     // behaviour in ModInstallTransactionsTests and UserIniSnapshotsTests, Enter in the UI tests (ShellFeatureTests).
+    // PR #200 fourth review, item 4: another repository's review mark made after this repository's own record (both
+    // with the same loader folder) outweighs it; a deploy or take-over after the mark decides again.
+    [Fact]
+    public void Ledger_ANewerReviewMarkUnderAnotherIdOutweighsAnOlderOwnRecord()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        var ledger = new CopyDeploymentLedger("current", Repository, _records);
+        ledger.Record(source, deployed);
+        Assert.True(ledger.Owns(source, deployed));
+
+        new CopyDeploymentLedger("other", Repository, _records).MarkForReview(deployed);
+        Assert.False(ledger.Owns(source, deployed));
+        Assert.True(ledger.NeedsReview(deployed));
+
+        ledger.Adopt(source, deployed);
+        Assert.True(ledger.Owns(source, deployed));
+        Assert.False(ledger.NeedsReview(deployed));
+
+        // An older mark does not outweigh a newer own record.
+        _records.Add(new CopyDeploymentRecord { RepositoryId = "older", DeployedPath = deployed, Origin = CopyDeploymentOrigin.NeedsReview,
+            RecordedAtUtc = DateTimeOffset.UnixEpoch });
+        Assert.True(ledger.Owns(source, deployed));
+    }
+
+    // The content is compared outside the lock: a mark made by another repository meanwhile stops the claim.
+    [Fact]
+    public void Ledger_AReviewMarkMadeWhileTheContentIsComparedStopsTheClaim()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        var ledger = new CopyDeploymentLedger("current", Repository, _records, (_, _) =>
+        {
+            new CopyDeploymentLedger("other", Repository, _records).MarkForReview(deployed);
+            return true;
+        });
+
+        Assert.False(ledger.Owns(source, deployed));
+        Assert.DoesNotContain(_records, record => record.RepositoryId == "current");
+    }
+
+    // PR #200 fourth review: a deploy or combination restore that stops puts back only what it began to change (and
+    // removes the unused backup when that is nothing; after the commit it undoes nothing); a batch delete checks the
+    // repository after the confirmation and before each Mod.
+    [Fact]
+    public void Wiring_StoppedChangesAndBatchDelete()
+    {
+        string workspace = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
+        string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
+        string combinations = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
+        foreach (string source in new[] { library, combinations })
+        {
+            Assert.Contains("DiscardInstallTransaction(", source, StringComparison.Ordinal);
+            Assert.Contains("afterFailure: true, onlyTargets: touched", source, StringComparison.Ordinal);
+            int touch = source.IndexOf("touched.Add(", StringComparison.Ordinal);
+            int write = source.IndexOf("DeleteDirectoryTreeSafely(", touch, StringComparison.Ordinal);
+            Assert.True(touch > 0 && write > touch);
+        }
+        Assert.Contains("!committed && touched.Count == 0", library, StringComparison.Ordinal);
+        Assert.True(library.IndexOf("committed = true;", StringComparison.Ordinal) > library.IndexOf("CommitInstallTransactionAsync(transactionPath)", StringComparison.Ordinal));
+
+        string batch = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.BatchModActions.cs"));
+        int confirm = batch.IndexOf("ShowDangerConfirmAsync(confirm", StringComparison.Ordinal);
+        int still = batch.IndexOf("IsStillSelected(repositoryId, repositorySource, repositoryTarget)", confirm, StringComparison.Ordinal);
+        int perMod = batch.IndexOf("IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository)", still + 1, StringComparison.Ordinal);
+        int removed = batch.IndexOf("RemoveModAndItsLinks(mod", StringComparison.Ordinal);
+        Assert.True(confirm > 0 && still > confirm && perMod > still && removed > perMod);
+        Assert.Contains("_modList.VisibleMods.Where(mod => IsInRepository(mod.Path, repository))", batch, StringComparison.Ordinal);
+    }
+
     // PR #200 third review, item 7: the workspace saved and updated slots with the lenient reader (any folder of the
     // Mod's name, a shared runtime key silently dropped) and marked a restored slot current even when the hot reload
     // did not take. It now uses the overlay's strict capture, checks the folder again before writing, saves the
@@ -299,7 +369,7 @@ public sealed class RemainingReviewTests : IDisposable
         // 1: what the change left is noted at commit; an undo the user asks for keeps what changed since, while the
         // rollback right after a failed change does not ask.
         string install = Read("Services", "Install", "InstallService.cs");
-        Assert.Contains("ModInstallTransactions.RecordCommitted(", Method(install, "CommitInstallTransaction").ToString(), StringComparison.Ordinal);
+        Assert.Contains("ModInstallTransactions.RecordCommitted(", Method(install, "CommitInstallTransactionAsync").ToString(), StringComparison.Ordinal);
         string undo = Method(install, "RollbackInstallTransactionAsync").ToString();
         Assert.Contains("afterFailure || replaced.Count > 0", undo, StringComparison.Ordinal);
         Assert.Contains("FoldersChangedSinceCommit(", undo, StringComparison.Ordinal);
@@ -336,9 +406,14 @@ public sealed class RemainingReviewTests : IDisposable
         string keys = Method(Read("MainWindow.Shell.cs"), "OnRootKeyDown").ToString();
         Assert.Contains("_shell.CurrentSection == PrimarySection.Repository && _workspaceView is { IsWorkspaceBusy: false } view", keys, StringComparison.Ordinal);
         Assert.Contains("view.ModListHasFocus()", keys, StringComparison.Ordinal);
-        string switching = Method(Read("MainWindow.Repositories.cs"), "SwitchRepository").ToString();
-        Assert.Contains("_workspaceView?.ForgetRepositoryLists()", switching, StringComparison.Ordinal);
-        Assert.Contains("_pendingRepositoryRefresh = true", switching, StringComparison.Ordinal);
+        string repositories = Read("MainWindow.Repositories.cs");
+        Assert.Contains("SelectRepository(repositoryId)", Method(repositories, "SwitchRepository").ToString(), StringComparison.Ordinal);
+        string selecting = Method(repositories, "SelectRepository").ToString();
+        Assert.Contains("_workspaceView?.ForgetRepositoryLists()", selecting, StringComparison.Ordinal);
+        Assert.Contains("_pendingRepositoryRefresh = true", selecting, StringComparison.Ordinal);
+        // Fourth review, item 3: a new repository is selected the same way; nothing else sets the selection here.
+        Assert.Single(repositories.Split("_services.Repositories.SelectedId =").Skip(1));
+        Assert.Equal(3, repositories.Split("SelectRepository(repository.Id)").Length - 1);
         Assert.Contains("CancelScanForRepositorySwitch()", Method(Read("Pages", "Workspace", "WorkspacePage.RepositoryGuard.cs"), "ForgetRepositoryLists").ToString(), StringComparison.Ordinal);
         string delete = Method(library, "OnDeleteSecondLevelClicked").ToString();
         int owner = delete.IndexOf("IsInRepository(item.Path, owner)", StringComparison.Ordinal);
@@ -349,11 +424,11 @@ public sealed class RemainingReviewTests : IDisposable
 
         // 5: after a combination restore or a single deploy in copy mode, the records are saved strictly, kept aside
         // as review marks when that fails, and the result says so instead of a plain success.
-        string restore = combinations[combinations.IndexOf("if (transaction is not null) _services.Install.CommitInstallTransaction(transaction);", StringComparison.Ordinal)..];
+        string restore = combinations[combinations.IndexOf("if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction);", StringComparison.Ordinal)..];
         Assert.True(restore.IndexOf("SaveRecordsOrMarkForReview(repository, affected)", StringComparison.Ordinal)
             is > 0 and var strict && strict < restore.IndexOf("CombinationPresets.RestoredModsParameters", StringComparison.Ordinal));
         Assert.Contains("CopyReview.RestoredButRecordsNotSaved", restore[..restore.IndexOf("catch (Exception ex)", StringComparison.Ordinal)], StringComparison.Ordinal);
-        int commit = toggle.IndexOf("CommitInstallTransaction(transactionPath)", StringComparison.Ordinal);
+        int commit = toggle.IndexOf("CommitInstallTransactionAsync(transactionPath)", StringComparison.Ordinal);
         Assert.True(commit > 0 && commit < toggle.IndexOf("SaveRecordsOrMarkForReview(repository, [targetPath])", StringComparison.Ordinal));
     }
 
