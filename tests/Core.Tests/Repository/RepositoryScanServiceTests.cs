@@ -28,6 +28,18 @@ public sealed class RepositoryScanServiceTests(ITestOutputHelper output)
         Assert.Equal(1, fixture.Store.ReplaceCount);
     }
 
+    // Review finding 12: what a failed delete left behind is not listed as a Mod.
+    [Fact]
+    public void ScanSkipsWhatAFailedDeleteLeftBehind()
+    {
+        using var fixture = new Fixture();
+        fixture.AddMod("Character", "Skin", "mod.ini");
+        fixture.AddMod("Character", Deployment.ModFolderRemoval.LeftoverPrefix + "Old-1a2b3c4d", "mod.ini");
+        var scan = fixture.Scan();
+        Assert.Equal(1, scan.ModCount);
+        Assert.Equal("Skin", Path.GetFileName(Assert.Single(Assert.Single(scan.Categories).Mods).ModPath));
+    }
+
     [Theory]
     [InlineData(100)]
     [InlineData(500)]

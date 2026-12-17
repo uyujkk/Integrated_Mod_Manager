@@ -49,12 +49,61 @@ public sealed class EndfieldLaunchService
 
         bool configured = Integration.IsConfigured(profile);
         if (configured) Integration.ValidateMode(profile);
+        string configPath = XxmiIntegration.ConfigPath(profile.Xxmi);
+        string? configBefore = ReadIfExists(configPath);
+        string? stateBefore = ReadIfExists(Store.RestoreStatePath);
         string backup = Integration.Apply(profile, allowConfigured: true);
+        string? configWritten = ReadIfExists(configPath);
+        string? stateWritten = ReadIfExists(Store.RestoreStatePath);
         LaunchProfile saved = profile.Clone();
         saved.WithMods = true;
-        SaveSettings(saved);
+        try
+        {
+            SaveSettings(saved);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndfieldLaunchException or JsonException)
+        {
+            // XXMI already starts the manager, but the manager has nothing to start the game with (review finding 18).
+            throw UndoSetupAfterFailedSave(configPath, configBefore, configWritten, stateBefore, stateWritten, ex);
+        }
         return configured ? null : backup;
     }
+
+    /// <summary>
+    /// Puts XXMI's configuration and the restore point back as they were before this setup, each only while it still
+    /// holds what this setup wrote. When that is not possible the setup stays, and the message says so.
+    /// </summary>
+    private EndfieldLaunchException UndoSetupAfterFailedSave(string configPath, string? configBefore, string? configWritten,
+        string? stateBefore, string? stateWritten, Exception cause)
+    {
+        string reason = cause is EndfieldLaunchException launch ? launch.Text.En : cause.Message;
+        string reasonZh = cause is EndfieldLaunchException launchZh ? launchZh.Text.Zh : cause.Message;
+        try
+        {
+            if (configBefore is null || configWritten is null || ReadIfExists(configPath) != configWritten
+                || stateWritten is null || ReadIfExists(Store.RestoreStatePath) != stateWritten)
+            {
+                throw new IOException("The XXMI configuration or the restore point changed after the setup.");
+            }
+
+            LaunchStore.WriteAtomic(configPath, configBefore);
+            if (stateBefore is null) File.Delete(Store.RestoreStatePath);
+            else LaunchStore.WriteAtomic(Store.RestoreStatePath, stateBefore);
+            return new EndfieldLaunchException(
+                $"无法保存管理器的启动设置，EFMI 适配已撤销，XXMI 配置恢复为适配前的内容：{reasonZh}",
+                $"The manager's launch settings could not be saved, so the EFMI setup was undone and XXMI's configuration is as it was before: {reason}");
+        }
+        catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+        {
+            return new EndfieldLaunchException(
+                $"EFMI 只适配了一半：XXMI 已改为通过管理器启动，但管理器的启动设置没有保存（{reasonZh}），撤销也没有完成（{undo.Message}）。"
+                    + "在这种状态下用 XXMI 启动会失败。请关闭占用设置文件的程序后再点一次“备份并适配 EFMI”，或点“恢复 EFMI”回到适配前。",
+                $"EFMI is only partly set up: XXMI now starts through the manager, but the manager's launch settings were not saved ({reason}) and undoing the setup did not finish ({undo.Message}). "
+                    + "Starting from XXMI fails in this state. Close what holds the settings file and use Back up and set up EFMI again, or use Restore EFMI to go back.");
+        }
+    }
+
+    private static string? ReadIfExists(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
 
     /// <summary>Checks the game path, the official launcher signature and, with Mods, the EFMI setup.</summary>
     public LaunchText Check(LaunchProfile profile)

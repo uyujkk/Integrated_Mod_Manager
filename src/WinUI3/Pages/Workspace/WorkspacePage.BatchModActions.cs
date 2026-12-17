@@ -115,9 +115,15 @@ public sealed partial class WorkspacePage
 
         string selectedFirstLevelPath = _services.Workspace.Characters.Selected?.Path ?? string.Empty;
         var failed = new List<string>();
+        var leftovers = new List<string>();
         foreach (SecondLevelFolderItem mod in deletable)
         {
-            try { RemoveModAndItsLinks(mod, links[mod]); }
+            // A Mod that could not be deleted keeps its folder, links and records (review finding 12).
+            try
+            {
+                ModFolderRemovalResult removed = RemoveModAndItsLinks(mod, links[mod]);
+                if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
             {
                 _host.LogApplicationIssue("Batch delete Mod", ex);
@@ -128,6 +134,12 @@ public sealed partial class WorkspacePage
         await RefreshListsAsync();
         SelectFirstLevelByPath(selectedFirstLevelPath);
         _services.Workspace.Status = T("BatchMods.Deleted", deletable.Length - failed.Count);
-        if (failed.Count > 0) await ShowMessageAsync(string.Join("\n", failed), T("LocalLibrary.DeleteFailed"));
+        if (failed.Count > 0 || leftovers.Count > 0)
+        {
+            string report = (failed.Count == 0 ? string.Empty : T("BatchMods.NotDeletedKept", string.Join("\n", failed)))
+                + (failed.Count > 0 && leftovers.Count > 0 ? "\n\n" : string.Empty)
+                + (leftovers.Count == 0 ? string.Empty : T("BatchMods.DeletedWithLeftovers", string.Join("\n", leftovers)));
+            await ShowMessageAsync(report, T("LocalLibrary.DeleteFailed"));
+        }
     }
 }
