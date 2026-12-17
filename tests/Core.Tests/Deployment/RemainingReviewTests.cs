@@ -510,6 +510,14 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(removeLoop.IndexOf("RemoveAsBackedUp(", StringComparison.Ordinal) is > 0 and var removedAt
             && removedAt < removeLoop.IndexOf("touched.Add(target)", StringComparison.Ordinal));
         Assert.DoesNotContain("DeleteDirectoryTreeSafely(target)", combinations, StringComparison.Ordinal);
+        // Tenth review: a folder left set aside keeps the backup, gets nothing put back, and is marked for review strictly.
+        Assert.Contains("if (removal.LeftAside) leftAside.Add(target);", combinations, StringComparison.Ordinal);
+        Assert.Contains("if (leftAside.Count == 0) _services.Install.DiscardInstallTransaction(transaction);", combinations, StringComparison.Ordinal);
+        Assert.Contains("if (rolledBack && leftAside.Count == 0)", combinations, StringComparison.Ordinal);
+        Assert.Contains("IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. leftAside];", combinations, StringComparison.Ordinal);
+        string failed = library[library.IndexOf("touched.Count == 0 && leftAside)", StringComparison.Ordinal)..];
+        Assert.True(failed.IndexOf("RestoreCopyRecordsExcept(_services.Install.CopyRecordsSnapshot(), repository, [targetPath])", StringComparison.Ordinal)
+            is > 0 and var marked && marked < failed.IndexOf("DiscardInstallTransaction(", StringComparison.Ordinal));
         int found = take.IndexOf("SourceForDeployedFolder(", StringComparison.Ordinal);
         int tryAt = take.IndexOf("try", found, StringComparison.Ordinal);
         int written = take.IndexOf("ledger.Adopt(", StringComparison.Ordinal);
@@ -520,7 +528,7 @@ public sealed class RemainingReviewTests : IDisposable
         // A failed rollback says which folders are in neither state, never which are as before: every touched folder,
         // and only those, is marked (PR #200 eighth review).
         Assert.Contains("RestoreCopyRecordsExcept(copyRecords, repository, unverified)", combinations, StringComparison.Ordinal);
-        Assert.Contains("IReadOnlyList<string> unverified = touched;", combinations, StringComparison.Ordinal);
+        Assert.Contains("rolledBack ? [] : touched", combinations, StringComparison.Ordinal);
         Assert.DoesNotContain("UnrestoredTargets(", combinations, StringComparison.Ordinal);
         Assert.Contains("placed?.Invoke(ModInstallTransactions.LinkState(fullSourcePath))", library, StringComparison.Ordinal);
         Assert.Contains("staged = ModInstallTransactions.StateOf(targetPath);", library, StringComparison.Ordinal);

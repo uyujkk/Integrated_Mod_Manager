@@ -991,6 +991,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         });
 
         Assert.False(removal.Removed);
+        Assert.True(removal.LeftAside);
         string left = Assert.IsType<string>(removal.LeftAt);
         Assert.StartsWith("DISABLED .X.removed-", Path.GetFileName(left), StringComparison.Ordinal);
         Assert.Equal("edited after the backup", File.ReadAllText(Path.Combine(left, "mod.ini")));
@@ -1006,9 +1007,42 @@ public sealed class ModInstallTransactionsTests : IDisposable
         DirectoryLinkDeployment.CreateJunction(link, mod);
         string path = Create(link);
 
-        Assert.Equal(new TargetRemoval(true, null), ModInstallTransactions.RemoveAsBackedUp(path, link));
+        // PR #200 tenth review: a link is removed as a link, never by the recursive delete.
+        Assert.Equal(new TargetRemoval(true, null), ModInstallTransactions.RemoveAsBackedUp(path, link,
+            folder => throw new InvalidOperationException("the recursive delete ran for " + folder)));
         Assert.False(Directory.Exists(link));
+        Assert.Empty(Directory.GetFileSystemEntries(Target));
         Assert.Equal("m", File.ReadAllText(Path.Combine(mod, "mod.ini")));
+    }
+
+    // PR #200 tenth review: a link is checked against the backup too. The backup holds a link to one Mod; the target
+    // is now a link to another, or a folder: neither is removed, and each is at the target again.
+    [Theory]
+    [InlineData("another link")]
+    [InlineData("a folder")]
+    public void RemoveAsBackedUp_ALinkIsRemovedOnlyAsTheBackupHoldsIt(string now)
+    {
+        string mod = WriteMod(Source, "Mod", ("mod.ini", "m"));
+        string other = WriteMod(Source, "Other", ("mod.ini", "o"));
+        string link = Path.Combine(Target, "Mod");
+        DirectoryLinkDeployment.CreateJunction(link, mod);
+        string path = Create(link);
+        DirectoryLinkDeployment.RemoveLink(link);
+        if (now == "another link") DirectoryLinkDeployment.CreateJunction(link, other);
+        else WriteMod(Target, "Mod", ("user.ini", "the user's own"));
+        try
+        {
+            Assert.Equal(new TargetRemoval(false, null), ModInstallTransactions.RemoveAsBackedUp(path, link));
+
+            if (now == "another link") Assert.Equal(ModInstallTransactions.LinkState(other), ModInstallTransactions.StateOf(link));
+            else Assert.Equal("the user's own", File.ReadAllText(Path.Combine(link, "user.ini")));
+            Assert.Equal(["Mod"], Directory.GetFileSystemEntries(Target).Select(Path.GetFileName));
+            Assert.Equal("o", File.ReadAllText(Path.Combine(other, "mod.ini")));
+        }
+        finally
+        {
+            if (DirectoryLinkDeployment.IsDirectoryLink(link)) DirectoryLinkDeployment.RemoveLink(link);
+        }
     }
 
     // A folder the change did not back up is never removed by it.

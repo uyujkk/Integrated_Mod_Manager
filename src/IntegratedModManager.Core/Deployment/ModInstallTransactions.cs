@@ -706,22 +706,24 @@ public static class ModInstallTransactions
         ModInstallBackupEntry entry = ReadManifest(transactionPath).Entries
             .FirstOrDefault(item => string.Equals(Path.GetFullPath(item.TargetPath), target, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException("Refused to remove a folder the change did not back up: " + target);
+        if (File.Exists(target)) return new TargetRemoval(false, null);
         if (!Directory.Exists(target)) return new TargetRemoval(true, null);
-        if (DirectoryLinkDeployment.IsDirectoryLink(target))
-        {
-            deleteDirectory(target);
-            return new TargetRemoval(true, null);
-        }
 
+        // A link moves as the link itself; a folder with its content. Either way what is checked is what was moved,
+        // so nothing put at the target after the check is removed (PR #200 tenth review: a link is no exception).
         string aside = Path.Combine(Path.GetDirectoryName(target)!,
             $"DISABLED .{Path.GetFileName(target)}.removed-{Guid.NewGuid().ToString("N")[..8]}");
         moveDirectory(target, aside);
         if (StateOf(aside) == BackupState(transactionPath, entry))
         {
-            // What was moved is what the backup holds: removing it loses nothing. A copy that cannot be deleted stays
-            // under its skipped name.
-            try { deleteDirectory(aside); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            // What was moved is what the backup holds: removing it loses nothing. A link is removed as a link only,
+            // never followed. What cannot be removed stays under its skipped name.
+            try
+            {
+                if (DirectoryLinkDeployment.IsDirectoryLink(aside)) DirectoryLinkDeployment.RemoveLink(aside);
+                else deleteDirectory(aside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 return new TargetRemoval(true, aside);
             }
@@ -796,4 +798,12 @@ public static class ModInstallTransactions
 /// what the backup holds. Not removed: it had changed since the backup and is at the target again, or, when it could
 /// not be moved back, at <see cref="LeftAt"/>. LeftAt is also set for a removed folder that could not be deleted.
 /// </summary>
-public sealed record TargetRemoval(bool Removed, string? LeftAt);
+public sealed record TargetRemoval(bool Removed, string? LeftAt)
+{
+    /// <summary>
+    /// Not removed, and not at the target either: the target is empty, what was there is at <see cref="LeftAt"/>, and
+    /// only the backup holds what was there before the change. The caller keeps the backup, marks the target for
+    /// review and puts nothing there (PR #200 tenth review).
+    /// </summary>
+    public bool LeftAside => !Removed && LeftAt is not null;
+}
