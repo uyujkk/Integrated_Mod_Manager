@@ -500,6 +500,35 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("Type: files; Name: \"{app}\\.update-in-progress\"", setup, StringComparison.Ordinal);
     }
 
+    // PR #204 re-review: the update and the recovery share one lock, so a start during an update neither recovers nor
+    // starts the app. The launcher (C# 5, its own compiler) and the agent build the lock name with the same code.
+    [Fact]
+    public void Wiring_UpdateAndRecoveryShareOneLock()
+    {
+        string root = RepositoryRoot();
+        string agent = File.ReadAllText(Path.Combine(root, "src", "Launcher", "LocalUpdateAgent.cs"));
+        string launcher = File.ReadAllText(Path.Combine(root, "src", "Launcher", "WinUILauncher.cs"));
+        static string LockNameMethod(string source)
+        {
+            int start = source.IndexOf("internal static string UpdateLockName(", StringComparison.Ordinal);
+            Assert.True(start > 0);
+            int end = source.IndexOf("\n    }", start, StringComparison.Ordinal);
+            return string.Concat(source[start..end].Where(c => !char.IsWhiteSpace(c)));
+        }
+        Assert.Equal(LockNameMethod(agent), LockNameMethod(launcher));
+
+        string main = agent[agent.IndexOf("private static int Main(", StringComparison.Ordinal)..];
+        int locked = main.IndexOf("updateLock = TryAcquireUpdateLock(installRoot", StringComparison.Ordinal);
+        int unfinished = main.IndexOf("EnsureNoUnfinishedUpdate(installRoot);", StringComparison.Ordinal);
+        int begin = main.IndexOf("BeginUpdateJournal(", StringComparison.Ordinal);
+        Assert.True(locked > 0 && locked < unfinished && unfinished < begin);
+        Assert.Contains("RecoverUnderLock(Path.GetFullPath(recoverRoot)", main, StringComparison.Ordinal);
+
+        string recover = launcher[launcher.IndexOf("private static bool RecoverInterruptedUpdate(", StringComparison.Ordinal)..];
+        Assert.True(recover.IndexOf("UpdateStillRunning(installRoot)", StringComparison.Ordinal)
+            is > 0 and var check && check < recover.IndexOf("Process.Start(startInfo)", StringComparison.Ordinal));
+    }
+
     // PR #200 seventh review: a take-over is for the folders the preview showed, unchanged; the records are saved
     // strictly when they changed, whatever the mode; after a failed rollback only the folders it touched and did not put
     // back are marked for review.

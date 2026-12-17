@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Integrated Mod Manager")]
@@ -103,11 +105,68 @@ internal static class WinUILauncher
     // Framework compiler (C# 5): no newer syntax here.
     private const string PendingUpdateMarkerName = ".update-in-progress";
 
+    // The same name LocalUpdateAgent.UpdateLockName builds, with the same code (a test compares the two): the update
+    // holds this lock while it changes the install folder, and the recovery while it puts it back.
+    internal static string UpdateLockName(string installRoot)
+    {
+        string key = Path.GetFullPath(installRoot).TrimEnd('\\', '/').ToUpperInvariant();
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
+            return "Local\\IntegratedModManager.Update." + BitConverter.ToString(hash).Replace("-", string.Empty);
+        }
+    }
+
+    // True when the update that wrote the marker still holds the lock, so it is running now and not cut off. A lock
+    // left by a process that ended counts as free. The lock is let go again at once: the recovery takes it itself.
+    private static bool UpdateStillRunning(string installRoot)
+    {
+        using (var mutex = new Mutex(false, UpdateLockName(installRoot)))
+        {
+            bool taken;
+            try
+            {
+                taken = mutex.WaitOne(0);
+            }
+            catch (AbandonedMutexException)
+            {
+                taken = true;
+            }
+
+            if (taken)
+            {
+                mutex.ReleaseMutex();
+            }
+
+            return !taken;
+        }
+    }
+
     private static bool RecoverInterruptedUpdate(string installRoot, bool chinese, string failedTitle)
     {
         string marker = Path.Combine(installRoot, PendingUpdateMarkerName);
         if (!File.Exists(marker))
         {
+            return true;
+        }
+
+        // Started while an update is still at work (pre-release review): neither put its files back under it nor start
+        // the app on half of them.
+        if (UpdateStillRunning(installRoot))
+        {
+            MessageBox.Show(
+                chinese
+                    ? "更新仍在进行。请等它完成、应用自动重新打开后再使用；如果几分钟后仍未打开，请再次启动。"
+                    : "An update is still running. Wait until it finishes and the app opens again; if it has not opened after a few minutes, start it again.",
+                chinese ? "正在更新" : "Update Running",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return false;
+        }
+
+        if (!File.Exists(marker))
+        {
+            // The update finished between the two checks.
             return true;
         }
 

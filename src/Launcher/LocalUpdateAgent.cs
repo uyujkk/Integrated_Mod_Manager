@@ -5,6 +5,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Runtime.InteropServices;
 
@@ -38,6 +40,90 @@ internal static class LocalUpdateAgent
     internal const string PendingUpdateMarkerName = ".update-in-progress";
     internal const string UpdateJournalName = "update-journal.txt";
     internal const string RecoveryAgentName = "LocalUpdateAgent.exe";
+
+    /// <summary>A file being written in place of the one beside it; it never stays past a finished update.</summary>
+    internal const string ReplacementSuffix = ".imm-update-new";
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileExW(string existingFileName, string newFileName, uint flags);
+
+    private const uint MoveFileReplaceExisting = 0x1;
+    private const uint MoveFileWriteThrough = 0x8;
+
+    /// <summary>
+    /// The lock an update and a recovery of one install folder both hold while they change it (pre-release review), so
+    /// a launcher started during an update never puts files back under it. WinUILauncher.cs builds the same name with
+    /// the same code; a test checks the two stay alike.
+    /// </summary>
+    internal static string UpdateLockName(string installRoot)
+    {
+        string key = Path.GetFullPath(installRoot).TrimEnd('\\', '/').ToUpperInvariant();
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
+            return "Local\\IntegratedModManager.Update." + BitConverter.ToString(hash).Replace("-", string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Takes the install folder's update lock, waiting at most <paramref name="wait"/>; null when another update or
+    /// recovery still holds it. A lock left by a process that ended without letting go is taken over: that process
+    /// changes nothing any more. Dispose of the result (it lets go) on the thread that took it.
+    /// </summary>
+    internal static UpdateLock TryAcquireUpdateLock(string installRoot, TimeSpan wait)
+    {
+        var mutex = new Mutex(false, UpdateLockName(installRoot));
+        try
+        {
+            if (mutex.WaitOne(wait)) return new UpdateLock(mutex);
+        }
+        catch (AbandonedMutexException)
+        {
+            return new UpdateLock(mutex);
+        }
+        mutex.Dispose();
+        return null;
+    }
+
+    internal sealed class UpdateLock : IDisposable
+    {
+        private Mutex _mutex;
+        internal UpdateLock(Mutex mutex) => _mutex = mutex;
+
+        public void Dispose()
+        {
+            if (_mutex == null) return;
+            _mutex.ReleaseMutex();
+            _mutex.Dispose();
+            _mutex = null;
+        }
+    }
+
+    /// <summary>
+    /// Throws when an earlier update of this install was cut off and not yet put back: a new one would replace the
+    /// marker, and with it the only record of what to put back. Starting the app through its launcher recovers first.
+    /// </summary>
+    internal static void EnsureNoUnfinishedUpdate(string installRoot)
+    {
+        if (File.Exists(LongPath(Path.Combine(installRoot, PendingUpdateMarkerName))))
+            throw new InvalidOperationException(
+                "An earlier update of this install was cut off and has not been put back yet. Start Integrated Mod Manager with IntegratedModManager.exe once to put it back, then update again.");
+    }
+
+    /// <summary>
+    /// <see cref="RecoverInterruptedUpdate"/> under the update lock, waiting for it at most <paramref name="wait"/>.
+    /// While an update or another recovery still holds it, nothing is changed and that is the one reason returned.
+    /// </summary>
+    internal static List<string> RecoverUnderLock(string installRoot, TimeSpan wait, out string backupFolder)
+    {
+        backupFolder = string.Empty;
+        using (UpdateLock held = TryAcquireUpdateLock(installRoot, wait))
+        {
+            if (held == null)
+                return new List<string> { "An update or recovery of this install is still running; nothing was changed. Start the app again once it has finished." };
+            return RecoverInterruptedUpdate(installRoot, out backupFolder);
+        }
+    }
     private static readonly string[] PreservedRelativePaths =
     {
         "config.ini",
@@ -76,7 +162,7 @@ internal static class LocalUpdateAgent
             string backupFolder = string.Empty;
             try
             {
-                left = RecoverInterruptedUpdate(Path.GetFullPath(recoverRoot), out backupFolder);
+                left = RecoverUnderLock(Path.GetFullPath(recoverRoot), TimeSpan.FromSeconds(30), out backupFolder);
             }
             catch (Exception ex)
             {
@@ -115,6 +201,10 @@ internal static class LocalUpdateAgent
         // Every file copied into the backup before the update writes anything: the rollback must find each one
         // again, and a backup that went missing counts as not restored (PR #191 re-check).
         var backedUpFiles = new List<string>();
+        // Set once this run wrote its own marker: only then may it remove one. A marker from another update or one cut
+        // off earlier stays for its own recovery.
+        bool journalBegun = false;
+        UpdateLock updateLock = null;
 
         try
         {
@@ -133,6 +223,11 @@ internal static class LocalUpdateAgent
             }
 
             WaitForApplicationExit(processIdText);
+            // Held until this update has finished or been put back, so a launcher started meanwhile neither starts the
+            // app on half the files nor puts files back under this update (pre-release review).
+            updateLock = TryAcquireUpdateLock(installRoot, TimeSpan.FromSeconds(30))
+                ?? throw new InvalidOperationException("Another update or recovery of this install is still running.");
+            EnsureNoUnfinishedUpdate(installRoot);
             Directory.CreateDirectory(LongPath(extractionRoot));
 
             string payloadExtractionRoot = Path.Combine(extractionRoot, "payload");
@@ -153,6 +248,7 @@ internal static class LocalUpdateAgent
             // cut off from here on is undone on the next start instead of leaving old and new files mixed.
             BeginUpdateJournal(installRoot, updateBackupRoot, backupFilesRoot, backedUpFiles,
                 FilesTheUpdateWillCreate(payloadRoot, installRoot), Environment.ProcessPath);
+            journalBegun = true;
             CopyPayload(payloadRoot, installRoot, createdFiles);
             DeleteObsoleteManagedFiles(installRoot, obsoleteManagedFiles);
             WriteManagedFileSet(installRoot, newManagedFiles, createdFiles);
@@ -193,7 +289,7 @@ internal static class LocalUpdateAgent
             bool restored = unrestored.Count == 0;
             // Put back whole: nothing for the next start to recover. Otherwise the marker stays, and the next start
             // tries again before the app runs.
-            if (restored)
+            if (restored && journalBegun)
             {
                 try { EndUpdateJournal(installRoot); }
                 catch
@@ -214,6 +310,9 @@ internal static class LocalUpdateAgent
                 // Reporting the failure must not hide it.
             }
 
+            // The launcher started next must not find the lock still held by this update.
+            updateLock?.Dispose();
+            updateLock = null;
             // A half-restored install may mix old and new files: it is not started again.
             if (restored)
             {
@@ -225,6 +324,7 @@ internal static class LocalUpdateAgent
         }
         finally
         {
+            updateLock?.Dispose();
             try
             {
                 if (Directory.Exists(LongPath(extractionRoot)))
@@ -711,7 +811,60 @@ internal static class LocalUpdateAgent
                 createdFiles.Add(destinationFile);
             }
 
-            File.Copy(LongPath(sourceFile), LongPath(destinationFile), true);
+            ReplaceFileWhole(sourceFile, destinationFile);
+        }
+    }
+
+    /// <summary>
+    /// Puts a copy of <paramref name="sourceFile"/> at <paramref name="destinationFile"/> without ever writing into the
+    /// file there (pre-release review): the copy is written beside it under <see cref="ReplacementSuffix"/>, flushed to
+    /// the disk, and then renamed over it in one step. Cut off at any point, the file there is the old one or the new
+    /// one, whole, never part of each, so the launcher that puts an update back can always start. A leftover copy is
+    /// removed by the rollback and by <see cref="RecoverInterruptedUpdate"/>.
+    /// </summary>
+    internal static void ReplaceFileWhole(string sourceFile, string destinationFile)
+    {
+        string replacement = destinationFile + ReplacementSuffix;
+        try
+        {
+            File.Copy(LongPath(sourceFile), LongPath(replacement), true);
+            using (var stream = new FileStream(LongPath(replacement), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                stream.Flush(true);
+            }
+            if (!MoveFileExW(LongPath(replacement), LongPath(destinationFile), MoveFileReplaceExisting | MoveFileWriteThrough))
+            {
+                throw new IOException("Could not replace " + destinationFile + ": " + new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message);
+            }
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(LongPath(replacement))) File.Delete(LongPath(replacement));
+            }
+            catch
+            {
+                // Left for the next rollback or recovery to remove.
+            }
+            throw;
+        }
+    }
+
+    // Copies an update was writing when it was cut off: the file beside each is whole, so they only go.
+    private static void DeleteLeftoverReplacements(string installRoot, List<string> unrestored)
+    {
+        foreach (string file in Directory.GetFiles(LongPath(installRoot), "*" + ReplacementSuffix, SearchOption.AllDirectories).Select(NormalPath))
+        {
+            if (!file.EndsWith(ReplacementSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                File.Delete(LongPath(file));
+            }
+            catch (Exception ex)
+            {
+                unrestored.Add(file + " (" + ex.Message + ")");
+            }
         }
     }
 
@@ -789,7 +942,7 @@ internal static class LocalUpdateAgent
 
             string destinationFile = GetPathInsideRoot(installRoot, preservedPath);
             CreateDirectoryFor(destinationFile);
-            File.Copy(LongPath(backupFile), LongPath(destinationFile), true);
+            ReplaceFileWhole(backupFile, destinationFile);
         }
     }
 
@@ -841,12 +994,21 @@ internal static class LocalUpdateAgent
                 }
 
                 CreateDirectoryFor(destinationFile);
-                File.Copy(LongPath(backupFile), LongPath(destinationFile), true);
+                ReplaceFileWhole(backupFile, destinationFile);
             }
             catch (Exception ex)
             {
                 unrestored.Add(destinationFile + " (" + ex.Message + ")");
             }
+        }
+
+        try
+        {
+            DeleteLeftoverReplacements(installRoot, unrestored);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            unrestored.Add(installRoot + " (" + ex.Message + ")");
         }
 
         return unrestored;
