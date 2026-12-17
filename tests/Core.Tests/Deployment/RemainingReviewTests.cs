@@ -253,6 +253,41 @@ public sealed class RemainingReviewTests : IDisposable
 
     // PR #200 third review, first batch: the window parts of the file protections. Their Core parts are tested by
     // behaviour in ModInstallTransactionsTests and UserIniSnapshotsTests, Enter in the UI tests (ShellFeatureTests).
+    // PR #200 third review, item 7: the workspace saved and updated slots with the lenient reader (any folder of the
+    // Mod's name, a shared runtime key silently dropped) and marked a restored slot current even when the hot reload
+    // did not take. It now uses the overlay's strict capture, checks the folder again before writing, saves the
+    // settings strictly, and marks a slot current only when the reload went through.
+    [Fact]
+    public void Wiring_WorkspaceSlotsAreCapturedStrictly()
+    {
+        string winui = Path.Combine(RepositoryRoot(), "src", "WinUI3");
+        string slots = File.ReadAllText(Path.Combine(winui, "Pages", "Workspace", "WorkspacePage.StateSlots.cs"));
+        MethodDeclarationSyntax Method(string name) => CSharpSyntaxTree.ParseText(slots).GetRoot()
+            .DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.Text == name);
+
+        Assert.DoesNotContain("ModPersistentPresetEngine.Capture(", slots, StringComparison.Ordinal);
+        foreach (string name in new[] { "OnCapturePersistentSlotClicked", "UpdateSelectedPersistentSlotAsync" })
+        {
+            string method = Method(name).ToString();
+            int capture = method.IndexOf("CaptureOneModStrictlyAsync(", StringComparison.Ordinal);
+            int recheck = method.IndexOf("StillDeployedAsThisModAsync(", StringComparison.Ordinal);
+            int save = method.IndexOf("SaveShell(throwOnError: true)", StringComparison.Ordinal);
+            Assert.True(capture > 0 && capture < recheck && recheck < save, name);
+            Assert.DoesNotContain("_host.SaveShellConfig()", method, StringComparison.Ordinal);
+        }
+
+        string restore = Method("OnRestorePersistentRuntimeClicked").ToString();
+        int reload = restore.IndexOf("HotReloadLoaderWithResultAsync(", StringComparison.Ordinal);
+        int marked = restore.IndexOf("if (active) slot.ActivatedAtUtc", StringComparison.Ordinal);
+        Assert.True(reload > 0 && reload < marked);
+        Assert.Single(restore.Split("ActivatedAtUtc =").Skip(1));
+
+        string service = File.ReadAllText(Path.Combine(winui, "Services", "Slots", "SlotService.cs"));
+        string strict = service[service.IndexOf("CaptureOneModStrictlyAsync(", StringComparison.Ordinal)..];
+        Assert.True(strict.IndexOf("EnsureDeployedAsThisModAsync(", StringComparison.Ordinal)
+            is > 0 and var ensured && ensured < strict.IndexOf("CaptureCombination(", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Wiring_FileProtections()
     {

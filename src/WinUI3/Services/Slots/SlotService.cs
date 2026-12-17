@@ -223,8 +223,29 @@ internal sealed partial class SlotService(AppServices services)
     internal async Task<string> HotReloadLoaderAsync(string userIni, Action? keySent = null, byte[]? expected = null)
         => (await HotReloadLoaderWithResultAsync(userIni, keySent, expected)).Text;
 
+    /// <summary>
+    /// One Mod's values for a slot saved or updated in the workspace, read as strictly as the overlay reads them
+    /// (PR #200 re-check): the folder at the Mod's name must be this Mod, every declared value must be in
+    /// d3dx_user.ini, two declarations may not share a runtime key, and the file may not change while it is read.
+    /// </summary>
+    internal async Task<IReadOnlyList<ModPersistentValue>> CaptureOneModStrictlyAsync(WorkspaceRepository repository, string modPath, string userIni)
+    {
+        await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
+        IReadOnlyList<ModPersistentSourceState> states = await Task.Run(() => ModPersistentPresetEngine.CaptureCombination(
+            [(modPath, ModDeploymentLayout.DeployedName(modPath))], userIni));
+        return states.Single().Values;
+    }
+
+    /// <summary>What a failed strict capture tells the user.</summary>
+    internal string CaptureErrorText(Exception error) => error switch
+    {
+        _ when error.Data["MissingLoaderValue"] is string variable => T("ShortcutCapture.MissingValue", variable),
+        _ when error.Data["DuplicateRuntimeKey"] is string key => T("PersistentSlots.DuplicateRuntimeKey", key),
+        _ => error.Message
+    };
+
     // Applied only when the key went out and the file kept the expected bytes throughout (review finding 17).
-    private async Task<(string Text, bool Applied)> HotReloadLoaderWithResultAsync(string userIni, Action? keySent, byte[]? expected)
+    internal async Task<(string Text, bool Applied)> HotReloadLoaderWithResultAsync(string userIni, Action? keySent, byte[]? expected)
     {
         if (!CanHotReloadLoader || _shortcuts.SelectedTarget is not ShortcutTarget target)
         {

@@ -27,6 +27,29 @@ public sealed class ModCombinationPresetTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    // PR #200 re-check: one Mod whose two INIs set the same namespace declare one loader value twice. The lenient
+    // reader kept it twice, so a restore wrote one key from two places; the strict one, which the workspace now uses
+    // too, refuses and names the key.
+    [Fact]
+    public void Capture_ADeclarationSharedByTwoInisIsRefusedAndNamed()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "imm-shared-key-" + Guid.NewGuid().ToString("N"));
+        string mod = Path.Combine(root, "Skin");
+        Directory.CreateDirectory(mod);
+        try
+        {
+            File.WriteAllText(Path.Combine(mod, "a.ini"), "namespace = Shared\n[Constants]\nglobal persist $x = 0\n");
+            File.WriteAllText(Path.Combine(mod, "b.ini"), "namespace = Shared\n[Constants]\nglobal persist $x = 0\n");
+            string user = Path.Combine(root, "d3dx_user.ini");
+            File.WriteAllText(user, "[Constants]\n$\\shared\\x = 3\n");
+
+            var error = Assert.Throws<InvalidDataException>(() => ModPersistentPresetEngine.CaptureCombination([(mod, "Skin")], user));
+            Assert.Equal("$\\shared\\x", (string)error.Data["DuplicateRuntimeKey"]!, ignoreCase: true);
+            Assert.Equal(2, ModPersistentPresetEngine.Capture(mod, "Skin", user).Count(value => value.Variable == "$x"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [Fact]
     public void CaptureRestoreTwoMods_UsesOnePatchAndPreservesOtherModsAndSourceIni()
     {
