@@ -49,6 +49,23 @@ internal sealed partial class InstallService
         lock (_copyDeployments) return [.. _copyDeployments];
     }
 
+    /// <summary>
+    /// The copy records by value, to tell later whether a change altered any (<see cref="CopyRecordsChangedSince"/>):
+    /// a record's origin can change in place, so the records themselves cannot be compared.
+    /// </summary>
+    public HashSet<string> CopyRecordsFingerprint()
+    {
+        lock (_copyDeployments)
+            return _copyDeployments.Select(record => string.Join("|", record.RepositoryId, record.SourceRelativePath, record.DeployedPath,
+                record.Origin, record.RecordedAtUtc.UtcTicks)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the copy records differ from <paramref name="before"/>. A change saves them strictly whenever they do,
+    /// whatever the deployment mode: a link deployment removes copies and their records too (PR #200 re-check).
+    /// </summary>
+    public bool CopyRecordsChangedSince(IReadOnlySet<string> before) => !CopyRecordsFingerprint().SetEquals(before);
+
     /// <summary>The records read from beta-shell.json (not saved again).</summary>
     public void LoadCopyRecords(IEnumerable<CopyDeploymentRecord> records)
     {

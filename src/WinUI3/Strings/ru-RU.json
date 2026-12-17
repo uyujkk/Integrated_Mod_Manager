@@ -147,6 +147,7 @@
   "CombinationBundles.ValidatingBundle": "Проверка пакета",
   "CombinationBundles.WarningGameLabelDiffersFromThis": "\nВнимание: метка игры отличается от этого репозитория. Проверьте выбор.",
   "CombinationPresets.BackUpAndRestore": "Резервная копия и восстановление",
+  "CombinationPresets.ExternalFoldersChangedBeforeTakeOver": "Эти папки изменились или были перемещены после предпросмотра, поэтому ничего не принято. Предпросмотр будет показан снова:\n{0}",
   "CombinationPresets.CannotSafelyReadLoaderStateCheck": "Не удаётся безопасно прочитать состояние загрузчика; проверьте d3dx_user.ini и дублирующиеся ключи",
   "CombinationPresets.Checks": "Проверки ({0})",
   "CombinationPresets.CombinationAndLoaderParametersVerified": "Комбинация и параметры загрузчика проверены",

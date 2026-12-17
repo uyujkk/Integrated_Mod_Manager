@@ -471,9 +471,7 @@ public static class ModInstallTransactions
     }
 
     // What the restore put at the target for an item: the link to its folder, or a copy of the backup.
-    private static string RestoredState(RestoreItem item) => item.LinkTarget is { } link
-        ? "link:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(link))
-        : StateOf(item.BackupPath!);
+    private static string RestoredState(RestoreItem item) => item.LinkTarget is { } link ? LinkState(link) : StateOf(item.BackupPath!);
 
     private static List<RestoreItem> PlanRestore(
         string transactionPath,
@@ -553,9 +551,11 @@ public static class ModInstallTransactions
             // A backup from an earlier version keeps what it replaces (see Rollback), so that goes to its kept name
             // right away and is put back from there if the restore fails.
             bool kept = keep.Contains(targetPath);
+            // What is set aside goes under a name 3DMigoto skips from the start: when it cannot be removed or renamed
+            // afterwards, what is left is still not loaded, as the messages say (PR #200 re-check).
             string displacedPath = earlierBackup || kept
                 ? KeptFolderPath(targetPath)
-                : Path.Combine(parentPath, $".{targetName}.previous-{restoreToken}");
+                : Path.Combine(parentPath, $"DISABLED .{targetName}.previous-{restoreToken}");
             if (Directory.Exists(stagingPath) || Directory.Exists(displacedPath) || File.Exists(stagingPath) || File.Exists(displacedPath))
             {
                 throw ErrorTags.Tag(
@@ -616,13 +616,27 @@ public static class ModInstallTransactions
     public const string CommittedFileName = "committed.json";
 
     /// <summary>
-    /// Notes what every target folder is now that the change finished, so a later undo can tell whether something
-    /// else was put there since (PR #200 re-check). Without the file, an undo treats every folder there as changed.
+    /// Notes what the change left in every target folder, so a later undo can tell whether something else was put
+    /// there since (PR #200 re-check). Without the file, an undo treats every folder there as changed.
     /// </summary>
-    public static void RecordCommitted(string transactionPath, ModInstallTransaction transaction)
+    /// <param name="left">
+    /// What the change itself made of the folders it touched, from what it did, not read back from the folder: absent
+    /// where it removed one, <see cref="LinkState"/> for a link it made, the state of the staged copy it moved in. A
+    /// folder another program put where the change removed one is then not taken for the change's own (PR #200
+    /// re-check). A target the change did not touch is noted as its backup holds it. Without <paramref name="left"/>
+    /// (a change that does not track this) the folders are read as they are now.
+    /// </param>
+    public static void RecordCommitted(string transactionPath, ModInstallTransaction transaction, IReadOnlyDictionary<string, string>? left = null)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        var states = transaction.Entries.ToDictionary(entry => Path.GetFullPath(entry.TargetPath), entry => StateOf(entry.TargetPath),
+        var done = left is null ? null : new Dictionary<string, string>(
+            left.ToDictionary(pair => Path.GetFullPath(pair.Key), pair => pair.Value, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        var states = transaction.Entries.ToDictionary(entry => Path.GetFullPath(entry.TargetPath), entry =>
+            {
+                string target = Path.GetFullPath(entry.TargetPath);
+                if (done is null) return StateOf(target);
+                return done.TryGetValue(target, out string? state) ? state : BackupState(transactionPath, entry);
+            },
             StringComparer.OrdinalIgnoreCase);
         string path = Path.Combine(transactionPath, CommittedFileName);
         string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
@@ -676,6 +690,21 @@ public static class ModInstallTransactions
     /// <summary>What <see cref="StateOf"/> gives for a path with nothing there.</summary>
     public const string AbsentState = "absent";
 
+    /// <summary>What <see cref="StateOf"/> gives for a directory link to <paramref name="linkTarget"/>.</summary>
+    public static string LinkState(string linkTarget) => "link:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(linkTarget));
+
+    // What a target is when the change left it as the backup holds it: absent, the link, or the backed-up folder.
+    private static string BackupState(string transactionPath, ModInstallBackupEntry entry)
+    {
+        if (!entry.ExistedBefore) return AbsentState;
+        if (!string.IsNullOrWhiteSpace(entry.LinkTarget)) return LinkState(entry.LinkTarget);
+        try { return StateOf(PathSafety.ResolveInsideDirectory(transactionPath, entry.BackupRelativePath)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            return "unreadable:" + Guid.NewGuid().ToString("N");
+        }
+    }
+
     /// <summary>
     /// What a target folder is, to compare later: absent, a link and where it leads, or a folder by the names and
     /// contents of what it holds (names, sizes and times alone can be kept by a copy, PR #200 re-check). One that
@@ -689,7 +718,7 @@ public static class ModInstallTransactions
             if (File.Exists(full)) return "file";
             if (!Directory.Exists(full)) return AbsentState;
             if (DirectoryLinkDeployment.IsDirectoryLink(full))
-                return "link:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(DirectoryLinkDeployment.TryGetStoredTarget(full) ?? "?"));
+                return LinkState(DirectoryLinkDeployment.TryGetStoredTarget(full) ?? "?");
             (List<string> directories, List<string> files) = SafeDirectoryTree.Inspect(full);
             IEnumerable<string> lines = directories.Select(directory => "d|" + Path.GetRelativePath(full, directory).ToUpperInvariant())
                 .Concat(files.Select(file =>
@@ -700,7 +729,10 @@ public static class ModInstallTransactions
                 .Order(StringComparer.Ordinal);
             return "folder:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines))));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException)
+        // InvalidDataException: a link inside the folder, which is not followed (PR #200 re-check). Such a folder
+        // cannot be shown to be anything, so it is kept, and the other folders go on.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            or InvalidOperationException or InvalidDataException)
         {
             return "unreadable:" + Guid.NewGuid().ToString("N");
         }

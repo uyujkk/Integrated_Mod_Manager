@@ -240,12 +240,13 @@ internal sealed partial class InstallService(AppServices services)
     public void DeleteDirectoryTreeSafely(string path)
         => SafeDirectoryTree.Delete(path);
 
-    public async Task CommitInstallTransactionAsync(string transactionPath)
+    /// <param name="left">What the change made of each folder it touched (see ModInstallTransactions.RecordCommitted).</param>
+    public async Task CommitInstallTransactionAsync(string transactionPath, IReadOnlyDictionary<string, string>? left = null)
     {
         // What the change left, so an undo later can tell a folder put there since (PR #200 re-check). Without this
         // note an undo keeps every folder there, so a failure here is only logged. It reads the folders' contents,
         // so off the window's thread.
-        try { await Task.Run(() => ModInstallTransactions.RecordCommitted(transactionPath, ModInstallTransactions.ReadManifest(transactionPath))); }
+        try { await Task.Run(() => ModInstallTransactions.RecordCommitted(transactionPath, ModInstallTransactions.ReadManifest(transactionPath), left)); }
         catch (Exception ex) { _log("Note the finished change in its backup", ex); }
         LastTransactionPath = transactionPath;
         _saveShellConfig();

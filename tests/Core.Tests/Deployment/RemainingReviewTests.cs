@@ -327,6 +327,29 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains(_records, record => record.RepositoryId == "A" && record.Origin == CopyDeploymentOrigin.NeedsReview);
     }
 
+    // Report P1-03 (path aliases): A reaches the loader folder directly, B through a junction to it. The records are of
+    // one folder: B does not claim it by content while A owns it, and B's take-over ends A's record.
+    [Fact]
+    public void Ledger_TwoPathsToOneFolderThroughALinkAreOneFolder()
+    {
+        string source = Mod(@"Character\Skin");
+        string deployed = CopyOf(source, Path.Combine(Loader, "Skin"));
+        string alias = Path.Combine(_root, "LoaderAlias");
+        DirectoryLinkDeployment.CreateJunction(alias, Loader);
+        try
+        {
+            string viaAlias = Path.Combine(alias, "Skin");
+            new CopyDeploymentLedger("A", Repository, _records).Record(source, deployed);
+            var b = new CopyDeploymentLedger("B", Repository, _records);
+
+            Assert.False(b.Owns(source, viaAlias));
+            b.Adopt(source, viaAlias);
+            Assert.DoesNotContain(_records, record => record.RepositoryId == "A");
+            Assert.False(new CopyDeploymentLedger("A", Repository, _records).Owns(source, deployed));
+        }
+        finally { DirectoryLinkDeployment.RemoveLink(alias); }
+    }
+
     // An undo puts back every repository's record of the folders it restores, A's included, which B's take-over ended.
     [Fact]
     public void Ledger_AnUndoPutsBackTheRecordsOfEveryRepository()
@@ -392,6 +415,34 @@ public sealed class RemainingReviewTests : IDisposable
         int removed = batch.IndexOf("RemoveModAndItsLinks(mod", StringComparison.Ordinal);
         Assert.True(confirm > 0 && still > confirm && perMod > still && removed > perMod);
         Assert.Contains("_modList.VisibleMods.Where(mod => IsInRepository(mod.Path, repository))", batch, StringComparison.Ordinal);
+    }
+
+    // PR #200 seventh review: a take-over is for the folders the preview showed, unchanged; the records are saved
+    // strictly when they changed, whatever the mode; after a failed rollback only the folders it touched and did not put
+    // back are marked for review.
+    [Fact]
+    public void Wiring_TakeOverRecheckAndRecordSaves()
+    {
+        string workspace = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
+        string combinations = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
+        string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
+        int seen = combinations.IndexOf("previewedExternal = await Task.Run", StringComparison.Ordinal);
+        int dialog = combinations.IndexOf("CombinationRestoreDialog.ConfirmAsync(", StringComparison.Ordinal);
+        int check = combinations.IndexOf("changedSincePreview", StringComparison.Ordinal);
+        int adopt = combinations.IndexOf("AdoptCopies(repository, preview.Deployment!.Unowned)", StringComparison.Ordinal);
+        Assert.True(seen > 0 && seen < dialog && dialog < check && check < adopt);
+
+        foreach (string source in new[] { combinations, library })
+        {
+            Assert.Contains("CopyRecordsChangedSince(recordsBefore)", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("!repository.UseDirectoryLinks && affected.Length > 0", source, StringComparison.Ordinal);
+            Assert.Contains("CommitInstallTransactionAsync(", source, StringComparison.Ordinal);
+            Assert.Matches(@"CommitInstallTransactionAsync\(\w+, left\)", source);
+        }
+        Assert.Contains("RestoreCopyRecordsExcept(copyRecords, repository, unverified)", combinations, StringComparison.Ordinal);
+        Assert.Contains("UnrestoredTargets(rollbackError)", combinations, StringComparison.Ordinal);
+        Assert.Contains("placed?.Invoke(ModInstallTransactions.LinkState(fullSourcePath))", library, StringComparison.Ordinal);
+        Assert.Contains("staged = ModInstallTransactions.StateOf(targetPath);", library, StringComparison.Ordinal);
     }
 
     // PR #200 third review, item 7: the workspace saved and updated slots with the lenient reader (any folder of the
@@ -495,12 +546,12 @@ public sealed class RemainingReviewTests : IDisposable
 
         // 5: after a combination restore or a single deploy in copy mode, the records are saved strictly, kept aside
         // as review marks when that fails, and the result says so instead of a plain success.
-        string restore = combinations[combinations.IndexOf("if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction);", StringComparison.Ordinal)..];
+        string restore = combinations[combinations.IndexOf("if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction, left);", StringComparison.Ordinal)..];
         Assert.True(restore.IndexOf("SaveRecordsOrMarkForReview(repository, affected)", StringComparison.Ordinal)
             is > 0 and var strict && strict < restore.IndexOf("CombinationPresets.RestoredModsParameters", StringComparison.Ordinal));
         Assert.Contains("CopyReview.RestoredButRecordsNotSaved", restore[..restore.IndexOf("catch (Exception ex)", StringComparison.Ordinal)], StringComparison.Ordinal);
-        int commit = toggle.IndexOf("CommitInstallTransactionAsync(transactionPath)", StringComparison.Ordinal);
-        Assert.True(commit > 0 && commit < toggle.IndexOf("SaveRecordsOrMarkForReview(repository, [targetPath])", StringComparison.Ordinal));
+        int commit = toggle.IndexOf("CommitInstallTransactionAsync(transactionPath, left)", StringComparison.Ordinal);
+        Assert.True(commit > 0 && commit < toggle.IndexOf("SaveRecordsOrMarkForReview(repository, recordFolders)", StringComparison.Ordinal));
     }
 
     private static string RepositoryRoot()

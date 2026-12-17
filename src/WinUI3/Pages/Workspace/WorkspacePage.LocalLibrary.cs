@@ -959,6 +959,7 @@ public sealed partial class WorkspacePage
         // only that; a folder that came from elsewhere meanwhile is kept (PR #200 re-check).
         var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool committed = false;
+        HashSet<string> recordsBefore = _services.Install.CopyRecordsFingerprint();
         SetBusyState(true);
         try
         {
@@ -1030,12 +1031,14 @@ public sealed partial class WorkspacePage
                     : T("LocalLibrary.CopiedToTarget", item.Name));
             }
 
-            await _services.Install.CommitInstallTransactionAsync(transactionPath);
+            await _services.Install.CommitInstallTransactionAsync(transactionPath, left);
             committed = true;
             // A copy recorded or forgotten here must reach the disk, or a restart reads the old record for this folder
             // (PR #200 re-check): it is then marked for review beside the settings, and the user told.
-            if (!repository.UseDirectoryLinks
-                && _services.Install.RecordsNotSavedNote(_services.Install.SaveRecordsOrMarkForReview(repository, [targetPath]), [targetPath]) is { Length: > 0 } recordsNote)
+            // Whatever the mode: removing a copy, or replacing it with a link, ends its records too.
+            string[] recordFolders = [targetPath, .. siblingLinksToReplace];
+            if (_services.Install.CopyRecordsChangedSince(recordsBefore)
+                && _services.Install.RecordsNotSavedNote(_services.Install.SaveRecordsOrMarkForReview(repository, recordFolders), recordFolders) is { Length: > 0 } recordsNote)
                 await ShowMessageAsync(recordsNote, T("CopyReview.RestoredButRecordsNotSaved"));
             await _services.ShortcutPanel.RefreshDeployedModsAsync(targetExists ? null : item.Path);
         }
@@ -1197,17 +1200,21 @@ public sealed partial class WorkspacePage
 
     // Copied beside the target first and moved in at the end: a folder that appeared at the target meanwhile is never
     // written into or replaced (PR #200 re-check).
-    private async Task CopyDirectoryWithProgressAsync(string sourcePath, string finalTargetPath, IProgress<ProgressInfo> progress)
+    // Returns what was moved in (ModInstallTransactions.StateOf of the staged copy, read before the move): the change's
+    // own record of the target, not read back from the target, where something else may be by then (PR #200 re-check).
+    private async Task<string> CopyDirectoryWithProgressAsync(string sourcePath, string finalTargetPath, IProgress<ProgressInfo> progress)
     {
-        await Task.Run(() =>
+        return await Task.Run(() =>
         {
             if (Directory.Exists(finalTargetPath) || File.Exists(finalTargetPath))
                 throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", finalTargetPath));
             string fullTarget = Path.GetFullPath(finalTargetPath);
             string targetPath = Path.Combine(Path.GetDirectoryName(fullTarget)!, $".{Path.GetFileName(fullTarget)}.install-{Guid.NewGuid():N}");
+            string staged;
             try
             {
                 CopyInto(targetPath);
+                staged = ModInstallTransactions.StateOf(targetPath);
                 Directory.Move(targetPath, fullTarget);
             }
             catch
@@ -1217,6 +1224,7 @@ public sealed partial class WorkspacePage
                 throw;
             }
             progress.Report(new ProgressInfo(100, T("LocalLibrary.CopyComplete")));
+            return staged;
         });
 
         void CopyInto(string targetPath)
@@ -1261,13 +1269,13 @@ public sealed partial class WorkspacePage
         IProgress<ProgressInfo> progress,
         Action<string>? placed = null)
     {
-        // placed runs once the copy or link is at the target, before anything is recorded for it, with what is there
-        // (ModInstallTransactions.StateOf): a caller that puts back what it changed when a later step fails removes
-        // that, and keeps anything else found there then.
+        // placed runs once the copy or link is at the target, before anything is recorded for it, with what the change
+        // put there, from the change itself (the staged copy, the link's target), never read back from the target: a
+        // caller that puts back or later undoes what it changed removes only that, and keeps anything else found there.
         if (!repository.UseDirectoryLinks)
         {
-            await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
-            if (placed is not null) placed(await Task.Run(() => ModInstallTransactions.StateOf(targetPath)));
+            string staged = await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
+            placed?.Invoke(staged);
             // Issue #107: the manager's own copy, recorded in its settings.
             _services.Install.CopyLedger(repository).Record(sourcePath, targetPath);
             _host.SaveShellConfig();
@@ -1282,7 +1290,7 @@ public sealed partial class WorkspacePage
         }
 
         await Task.Run(() => DirectoryLinkDeployment.CreateJunction(targetPath, fullSourcePath));
-        if (placed is not null) placed(await Task.Run(() => ModInstallTransactions.StateOf(targetPath)));
+        placed?.Invoke(ModInstallTransactions.LinkState(fullSourcePath));
         progress.Report(new ProgressInfo(100, T("LocalLibrary.DirectoryJunctionCreated")));
     }
 

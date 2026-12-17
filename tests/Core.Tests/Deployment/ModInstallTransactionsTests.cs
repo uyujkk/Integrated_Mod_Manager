@@ -509,7 +509,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.NotNull(error.InnerException);
         string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
-        string displaced = Assert.Single(Directory.GetDirectories(Target, ".B.previous-*"));
+        string displaced = Assert.Single(Directory.GetDirectories(Target, "DISABLED .B.previous-*"));
         Assert.Contains(b, detail, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(displaced, detail, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
@@ -565,7 +565,7 @@ public sealed class ModInstallTransactionsTests : IDisposable
 
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.Same(original, error.InnerException);
-        string displaced = Assert.Single(Directory.GetDirectories(Target, ".B.previous-*"));
+        string displaced = Assert.Single(Directory.GetDirectories(Target, "DISABLED .B.previous-*"));
         Assert.Equal("current B", File.ReadAllText(Path.Combine(displaced, "mod.ini")));
         string detail = Assert.IsType<string>(ErrorTags.DetailOf(error));
         Assert.Contains(b + " <- " + displaced, detail, StringComparison.OrdinalIgnoreCase);
@@ -795,9 +795,123 @@ public sealed class ModInstallTransactionsTests : IDisposable
         Assert.Equal(InstallTransactionErrorKind.RollbackIncomplete, ErrorTags.KindOf<InstallTransactionErrorKind>(error));
         Assert.Equal([Path.GetFullPath(a)], ModInstallTransactions.UnrestoredTargets(error));
         Assert.Equal("the user's own", File.ReadAllText(Path.Combine(a, "user.ini")));
-        string aside = Assert.Single(Directory.GetDirectories(Target, ".A.previous-*"));
+        string aside = Assert.Single(Directory.GetDirectories(Target, "DISABLED .A.previous-*"));
         Assert.Equal("installed a", File.ReadAllText(Path.Combine(aside, "mod.ini")));
         Assert.Equal("installed b", File.ReadAllText(Path.Combine(b, "mod.ini")));
+    }
+
+    // PR #200 seventh review (report P1-02): a restore removed X and committed; before the commit another program put a
+    // folder at X. The note of what the change left now comes from what it did (X absent), not from reading X, so a
+    // later undo keeps that folder instead of taking it for the change's own and removing it.
+    [Fact]
+    public void Commit_NotesWhatTheChangeDidNotWhatIsThere()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"));
+        string path = Create(x);
+        Directory.Delete(x, recursive: true);
+        WriteMod(Target, "X", ("user.ini", "the user's own"));
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+
+        ModInstallTransactions.RecordCommitted(path, transaction, new Dictionary<string, string> { [x] = ModInstallTransactions.AbsentState });
+
+        Assert.Equal([Path.GetFullPath(x)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepUnlessAsCommitted: true);
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(Assert.Single(kept), "user.ini")));
+    }
+
+    // The ordinary case still works: the change placed a copy, noted by its staged content; the undo removes it and
+    // puts the old folder back. A target the change did not touch is noted as its backup holds it.
+    [Fact]
+    public void Commit_ACopyNotedByItsStagedContentIsUndoneNormally()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "A"));
+        string untouched = WriteMod(Target, "Y", ("mod.ini", "Y"));
+        string path = Create(x, untouched);
+        string staging = WriteMod(Target, ".X.install-test", ("mod.ini", "B"));
+        string staged = ModInstallTransactions.StateOf(staging);
+        Directory.Delete(x, recursive: true);
+        Directory.Move(staging, x);
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+
+        ModInstallTransactions.RecordCommitted(path, transaction, new Dictionary<string, string> { [x] = staged });
+
+        Assert.Empty(ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+        Assert.Empty(ModInstallTransactions.Rollback(path, transaction, Target, Source, keepUnlessAsCommitted: true));
+        Assert.Equal("A", File.ReadAllText(Path.Combine(x, "mod.ini")));
+        Assert.Equal("Y", File.ReadAllText(Path.Combine(untouched, "mod.ini")));
+        Assert.Equal(["X", "Y"], Directory.GetDirectories(Target).Select(Path.GetFileName).Order());
+    }
+
+    // A link is noted by the target the change gave it, which is what reading the link gives.
+    [Fact]
+    public void LinkState_IsWhatTheLinkReadsAs()
+    {
+        string mod = WriteMod(Source, "Mod", ("mod.ini", "m"));
+        string link = Path.Combine(Target, "Mod");
+        DirectoryLinkDeployment.CreateJunction(link, mod);
+        try { Assert.Equal(ModInstallTransactions.LinkState(mod), ModInstallTransactions.StateOf(link)); }
+        finally { DirectoryLinkDeployment.RemoveLink(link); }
+    }
+
+    // Report P2-05: a Mod folder with a link inside cannot be read without following the link. It counts as unknown
+    // (kept), and the undo of the other folders goes on instead of stopping.
+    [Fact]
+    public void ManualUndo_AFolderWithALinkInsideIsKeptAndTheOthersGoOn()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "old x"));
+        string y = WriteMod(Target, "Y", ("mod.ini", "old y"));
+        string path = Create(x, y);
+        File.WriteAllText(Path.Combine(x, "mod.ini"), "installed x");
+        File.WriteAllText(Path.Combine(y, "mod.ini"), "installed y");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+        string inner = Path.Combine(x, "inner");
+        DirectoryLinkDeployment.CreateJunction(inner, WriteMod(Source, "Elsewhere", ("a.ini", "a")));
+        try
+        {
+            Assert.StartsWith("unreadable:", ModInstallTransactions.StateOf(x), StringComparison.Ordinal);
+            Assert.Equal([Path.GetFullPath(x)], ModInstallTransactions.FoldersChangedSinceCommit(path, transaction));
+
+            IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, keepUnlessAsCommitted: true);
+
+            Assert.Equal("old x", File.ReadAllText(Path.Combine(x, "mod.ini")));
+            Assert.Equal("old y", File.ReadAllText(Path.Combine(y, "mod.ini")));
+            string keptX = Assert.Single(kept);
+            Assert.True(DirectoryLinkDeployment.IsDirectoryLink(Path.Combine(keptX, "inner")));
+            DirectoryLinkDeployment.RemoveLink(Path.Combine(keptX, "inner"));
+        }
+        finally
+        {
+            if (Directory.Exists(inner)) DirectoryLinkDeployment.RemoveLink(inner);
+        }
+        Assert.Equal("a", File.ReadAllText(Path.Combine(Source, "Elsewhere", "a.ini")));
+    }
+
+    // Report P2-06: when the folder set aside cannot be renamed to its kept name, what is left already has a name the
+    // loader skips, and the result names that place.
+    [Fact]
+    public void ManualUndo_AFolderThatCannotBeRenamedIsStillSkippedByTheLoader()
+    {
+        string x = WriteMod(Target, "X", ("mod.ini", "old x"));
+        string path = Create(x);
+        File.WriteAllText(Path.Combine(x, "mod.ini"), "installed");
+        ModInstallTransaction transaction = ModInstallTransactions.ReadManifest(path);
+        ModInstallTransactions.RecordCommitted(path, transaction);
+
+        IReadOnlyList<string> kept = ModInstallTransactions.Rollback(path, transaction, Target, Source, null, SafeDirectoryTree.Delete,
+            (from, to) =>
+            {
+                if (Path.GetFileName(to).StartsWith("DISABLED X (undo ", StringComparison.Ordinal)) throw new IOException("locked");
+                Directory.Move(from, to);
+                if (Path.GetFileName(to).Contains(".previous-", StringComparison.Ordinal)) File.WriteAllText(Path.Combine(to, "late.ini"), "late");
+            },
+            keepUnlessAsCommitted: true);
+
+        string left = Assert.Single(kept);
+        Assert.StartsWith("DISABLED ", Path.GetFileName(left), StringComparison.Ordinal);
+        Assert.Equal("late", File.ReadAllText(Path.Combine(left, "late.ini")));
+        Assert.Equal("old x", File.ReadAllText(Path.Combine(x, "mod.ini")));
     }
 
     // PR #200 fourth review, item 1: a change stopped partway puts back only the folders it touched; another one in the

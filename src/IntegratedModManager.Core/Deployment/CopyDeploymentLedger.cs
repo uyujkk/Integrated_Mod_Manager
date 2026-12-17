@@ -194,7 +194,7 @@ public sealed class CopyDeploymentLedger
         return _records.Any(record => record.Origin == CopyDeploymentOrigin.NeedsReview
             && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
             && (own is null || record.RecordedAtUtc >= own.RecordedAtUtc)
-            && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
+            && SameFolder(record.DeployedPath, path));
     }
 
     // The caller holds the lock. One folder is one repository's at a time (PR #200 re-check): another repository's
@@ -206,7 +206,7 @@ public sealed class CopyDeploymentLedger
         string path = Normalize(deployedPath);
         return _records.Any(record => !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
             && (own is null || record.RecordedAtUtc >= own.RecordedAtUtc)
-            && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
+            && SameFolder(record.DeployedPath, path));
     }
 
     /// <summary>
@@ -219,7 +219,7 @@ public sealed class CopyDeploymentLedger
         lock (_records)
         {
             string path = Normalize(deployedPath);
-            foreach (CopyDeploymentRecord record in _records.Where(record => string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase)
+            foreach (CopyDeploymentRecord record in _records.Where(record => SameFolder(record.DeployedPath, path)
                 && (string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal) || record.Origin != CopyDeploymentOrigin.NeedsReview)).ToArray())
             {
                 _records.Remove(record);
@@ -326,14 +326,14 @@ public sealed class CopyDeploymentLedger
         {
             foreach (CopyDeploymentRecord stale in _records.Where(record => record.Origin != CopyDeploymentOrigin.NeedsReview
                 && !string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
-                && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase)).ToArray())
+                && SameFolder(record.DeployedPath, path)).ToArray())
                 _records.Remove(stale);
         }
         DateTimeOffset now = DateTimeOffset.UtcNow;
         // A decision is made after every review mark there is for the folder, even within one clock tick.
         if (origin != CopyDeploymentOrigin.NeedsReview)
             foreach (CopyDeploymentRecord mark in _records.Where(record => record.Origin == CopyDeploymentOrigin.NeedsReview
-                && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase)))
+                && SameFolder(record.DeployedPath, path)))
                 if (mark.RecordedAtUtc >= now) now = mark.RecordedAtUtc.AddTicks(1);
         _records.Add(new CopyDeploymentRecord
         {
@@ -351,6 +351,28 @@ public sealed class CopyDeploymentLedger
         string path = Normalize(deployedPath);
         return _records.FirstOrDefault(record => string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
             && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Whether two deployed paths are one folder, for records across repositories (PR #200 re-check): two repositories
+    // may reach one loader folder by different paths, one of them through a junction or link on the way. The folders
+    // above the deployed one are followed; the deployed folder itself is not (in link mode it is a link to its Mod).
+    private bool SameFolder(string recordPath, string normalizedPath)
+    {
+        string first = Normalize(recordPath);
+        if (string.Equals(first, normalizedPath, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.Equals(Path.GetFileName(first), Path.GetFileName(normalizedPath), StringComparison.OrdinalIgnoreCase)) return false;
+        return string.Equals(ResolvedParent(first), ResolvedParent(normalizedPath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private readonly Dictionary<string, string> _resolvedParents = new(StringComparer.OrdinalIgnoreCase);
+
+    // The caller holds the lock (or owns the ledger alone).
+    private string ResolvedParent(string path)
+    {
+        string parent = Path.GetDirectoryName(path) ?? path;
+        if (!_resolvedParents.TryGetValue(parent, out string? resolved))
+            _resolvedParents[parent] = resolved = DeploymentPathSeparation.ResolveLinks(parent);
+        return resolved;
     }
 
     private string Relative(string sourcePath) => Path.GetRelativePath(_sourceRoot, Normalize(sourcePath));
