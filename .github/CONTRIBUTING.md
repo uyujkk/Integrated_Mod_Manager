@@ -40,7 +40,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-ui.ps1
 - 不要提交 `dist/`、`bin/`、`obj/`、本地配置、缓存、日志、令牌或用户 Mod。
 - 新增或修复可测试逻辑时，请同步补充测试。
 - 提交前运行 `scripts/test-all.ps1`，并确保没有测试或构建错误。
-- 界面文字放在 `src/WinUI3/Strings/<语言>.json`，需要同时提供中文、英文和俄语，或说明暂未翻译的原因；开发者工具的“翻译检查”页可以找出缺少的键和占位符问题。键只新增、不改名，不用的键在同一分支删除。
+- 界面文字放在 `src/WinUI3/Strings/<语言>.json`，开发者工具的“翻译检查”页可以找出缺少的键和占位符问题。键只新增、不改名，不用的键在同一分支删除。
 - 修改仓库视图或预设时，请检查宽/窄窗口、模块内滚动、单击不部署、旧配置兼容和其他 Mod 参数保留。不要使用真实游戏文件作为自动测试数据，也不要把文件测试表述为游戏验证。
 
 ## English
@@ -81,5 +81,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-ui.ps1
 - Do not commit `dist/`, `bin/`, `obj/`, local configuration, caches, logs, tokens, or user mods.
 - Add or update tests when changing testable behavior.
 - Run `scripts/test-all.ps1` before submitting and resolve all test or build failures.
-- UI text lives in `src/WinUI3/Strings/<language>.json`; provide Chinese, English and Russian, or explain why a translation is not yet available. The Developer Tools' Translations page finds missing keys and placeholder problems. Keys are added, never renamed; unused keys are removed in the same branch.
+- UI text lives in `src/WinUI3/Strings/<language>.json`; The Developer Tools' Translations page finds missing keys and placeholder problems. Keys are added, never renamed; unused keys are removed in the same branch.
 - For repository or preset changes, check wide/compact windows, panel-local scrolling, selection without deployment, old settings, and unrelated values. Use synthetic fixtures, not real game files; distinguish file tests from live game verification.
