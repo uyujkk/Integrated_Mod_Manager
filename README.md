@@ -62,7 +62,7 @@ Screenshots come from an isolated copy of the 4.8.6 build (the search: 4.8.7) wi
   <img src="./docs/assets/screenshots/shortcut-overlay-v4.8.6.png" width="290" alt="Overlay: the title bar with the status dot, the Mod name, the status icon, the ⋯ menu and close; the Mod, window and send switch; the state slots; Pick by picture and Frame character; two key caps; the Save preset button">
 </p>
 
-**State slots** — save a Mod's persistent values as named slots; the buttons beside the list update or rename a slot, and More… writes it as the Mod's defaults (with backups), imports a variant file and snapshots the whole `d3dx_user.ini`. **Overlay (4.8.2)** — over the game: drag it by its title bar (the dot shows whether keys are being sent), choose the Mod and the target window and turn sending on, click key caps to send them, hot-switch slots (experimental), and save a combination or a named single-Mod preset (F10 is sent first). It sizes itself to its content, remembers its place on each display, snaps to edges, follows the app's theme, and keeps compact view, click-through and opacity in its ⋯ menu.
+**State slots** — save a Mod's persistent values as named slots; the buttons beside the list update or rename a slot, and More… writes it as the Mod's defaults (with backups), imports a variant file and snapshots the whole `d3dx_user.ini`. **Overlay (4.8.2)** — over the game: drag it by its title bar (the dot shows whether keys are being sent), choose the Mod and the target window and turn sending on, click key caps to send them, hot-switch slots, and save a combination or a named single-Mod preset (F10 is sent first). It sizes itself to its content, remembers its place on each display, snaps to edges, follows the app's theme, and keeps compact view, click-through and opacity in its ⋯ menu.
 
 **Mod shortcut panel** — one column of cards: the Mod, the target window and input, a status bar, the Mod's key bindings as key caps with Send, then the overlay and its settings.
 
@@ -178,7 +178,7 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 - **Character avatars:** an `.imm_avatar.*` or `avatar.*` image in the character folder, a bound character, or the catalog character with the same name. New characters reach the list within a day.
 - **Several Mods per character:** one Mod per character by default; turn on multi-select per character.
 - **Single-Mod state slots:** several named value sets per Mod; write a slot as the Mod's defaults (with backups), import a variant file (unverified), or snapshot the whole `d3dx_user.ini`.
-- **F10 hot apply (experimental):** restore a slot while the game runs, or switch slots from the overlay.
+- **F10 hot apply:** restore a slot while the game runs, or switch slots from the overlay.
 - **4.5.1:** name and save a single-Mod preset from the overlay.
 - **4.5.2:** the overlay sends F10 before saving and saves only once the loader has written; a Refresh button and automatic refresh after Mod changes; faster Mods with many bindings; directory links, loader state restore and combination presets are no longer experimental.
 - The game window is selected automatically; restoring a maximized window shrinks it to 80% of the screen.
@@ -197,7 +197,7 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 | Character avatars | Show an avatar for each character folder; use your own image or bind the folder to a catalog character |
 | Several Mods per character | Keep one Mod enabled per character by default, or allow several for chosen characters |
 | Single-Mod state slots | Save named sets of a Mod's persistent values; restore them, write them as Mod defaults, or snapshot `d3dx_user.ini` |
-| Mod shortcut panel | Click a Mod's INI key bindings to send them to the game, from the main window or an always-on-top overlay that can follow the active character, save presets and hot-switch slots (experimental) |
+| Mod shortcut panel | Click a Mod's INI key bindings to send them to the game, from the main window or an always-on-top overlay that can follow the active character, save presets and hot-switch slots |
 | Directory junctions | Let the loader and library share one mod directory; with single selection, enabling a Mod replaces the previous link for that character |
 | Archive import | Import ZIP, 7Z, RAR, ZIPX, CAB, TAR, and common compressed stream formats |
 | Previews and notes | Store an image, source link, shortcut keys, and action descriptions for each mod |
