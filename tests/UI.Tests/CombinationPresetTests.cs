@@ -288,4 +288,63 @@ public sealed class CombinationPresetTests
         Assert.Equal([@"TestCharacter\TestModA:$coat=0", @"TestCharacter\TestModA:$hair=1", @"TestCharacter\TestModB:$style=2"], ValuesOf(profile));
         app.AssertNoErrors();
     }
+
+    [Fact]
+    public void Overlay_PresetsPageListsThisRepositorysCombinationsAndOnlyPreviewsThem()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            // The enabled Mods; the same with a value; one Mod gone; and a preset of the same name in another repository,
+            // which must not be listed.
+            JsonObject elsewhere = Profile("elsewhere-daily", "Daily", ["TestModA"]);
+            elsewhere["RepositoryId"] = "another-repository";
+            shell["ConfigurationProfiles"] = new JsonArray(
+                Profile("daily", "Daily", ["TestModA", "TestModB"]),
+                elsewhere,
+                Profile("look", "Look", ["TestModA", "TestModB"], ("TestModA", [StateValue("TestModA", "hair", "1")])),
+                Profile("gone", "Gone", ["TestModA", "Vanished"]));
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader");
+        string[] Files() => Directory.GetFileSystemEntries(loader, "*", SearchOption.AllDirectories)
+            .Select(path => path + "@" + File.GetLastWriteTimeUtc(path).Ticks).Order(StringComparer.Ordinal).ToArray();
+        string[] files = Files();
+        string deployments = app.ReadSaved()["CopyDeployments"]!.ToJsonString();
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
+        Window? overlay = null;
+        WaitUntil(() => (overlay = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay");
+        Thread.Sleep(1200);
+        AppSession.ShowOverlayPage(overlay!, "OverlayPresetsTab");
+        string[] Names() => overlay!.FindAllDescendants(cf => cf.ByAutomationId("OverlayCombinationItem")).Select(card => card.Name).ToArray();
+        AutomationElement Card(string name) => AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayCombinationItem").And(cf.ByName(name)), name);
+        string[] ModLines() => overlay!.FindAllDescendants(cf => cf.ByAutomationId("OverlayCombinationMod")).Select(line => line.Name).ToArray();
+
+        WaitUntil(() => Names().SequenceEqual(["Daily", "Gone", "Look"]), "this repository's presets by name");
+        WaitUntil(() => Card("Daily").HelpText.Contains(app.Text("Overlay.CombinationCurrent"), StringComparison.Ordinal), "Daily marked current");
+        Assert.Contains(string.Format(app.Text("Overlay.CombinationCounts"), 2, 0), Card("Daily").HelpText, StringComparison.Ordinal);
+        // Same Mods, but a value that cannot be checked here: not current.
+        Assert.Contains(app.Text("Overlay.CombinationModsMatch"), Card("Look").HelpText, StringComparison.Ordinal);
+        Assert.Contains(string.Format(app.Text("Overlay.CombinationCounts"), 2, 1), Card("Look").HelpText, StringComparison.Ordinal);
+        Assert.Contains(string.Format(app.Text("Overlay.CombinationMissing"), 1), Card("Gone").HelpText, StringComparison.Ordinal);
+
+        // Opening a card lists its Mods and offers no way to apply yet; a second click closes it.
+        AppSession.Invoke(Card("Gone"));
+        WaitUntil(() => ModLines().Length == 2, "Gone's Mods");
+        Assert.Equal([@"TestCharacter\TestModA · " + app.Text("Overlay.ModStateEnabled"),
+            @"⚠ TestCharacter\Vanished · " + app.Text("Overlay.CombinationModMissing")], ModLines());
+        Assert.False(AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayCombinationApply"), "apply").IsEnabled);
+        AppSession.Invoke(Card("Gone"));
+        WaitUntil(() => ModLines().Length == 0, "Gone closed");
+        foreach (string name in new[] { "Daily", "Look" })
+        {
+            AppSession.Invoke(Card(name));
+            WaitUntil(() => ModLines().Length == 2, name + "'s Mods");
+        }
+
+        // Previewing wrote nothing.
+        Thread.Sleep(1000);
+        Assert.Equal(files, Files());
+        Assert.Equal(deployments, app.ReadSaved()["CopyDeployments"]!.ToJsonString());
+        app.AssertNoErrors();
+    }
 }

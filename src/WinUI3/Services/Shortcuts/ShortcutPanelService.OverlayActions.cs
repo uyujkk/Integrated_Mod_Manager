@@ -1,3 +1,4 @@
+using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -73,6 +74,19 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
         {
             return null;
         }
+    }
+
+    IReadOnlyList<OverlayCombinationPreset> IShortcutOverlayActions.CombinationPresets()
+    {
+        if (_services.Repositories.Selected is not { SourcePath: { Length: > 0 } source }) return [];
+        bool Exists(string relative) => !Path.IsPathRooted(relative) && !relative.Split('\\', '/').Contains("..")
+            && Directory.Exists(Path.Combine(source, relative));
+        // Null until the game folder was read: the presets are then not compared.
+        IEnumerable<string>? enabled = _shortcutDeployedMods;
+        return _services.Combinations.CurrentRepositoryProfiles().Select(profile => new OverlayCombinationPreset(
+            profile.Id, profile.Name, profile.PreviewFile, profile.ModRelativePaths,
+            CombinationPresetPreview.Compare(profile.ModRelativePaths,
+                profile.IncludesPersistentState ? profile.PersistentStates.Sum(state => state.Values.Count) : 0, Exists, enabled))).ToList();
     }
 
     void IShortcutOverlayActions.OpenModFolder(string modPath) => _services.Dialogs.OpenDirectory(modPath, T("Common.ModFolder"));
