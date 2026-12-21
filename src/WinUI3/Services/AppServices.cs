@@ -21,6 +21,7 @@ internal sealed class AppServices
         Slots = new(this);
         PresetPreviews = new(this);
         Combinations = new(this);
+        CombinationRestore = new(this);
         Workspace = new(this);
         Configuration = new(this);
         Launcher = new(this);
@@ -82,6 +83,9 @@ internal sealed class AppServices
 
     /// <summary>Enables and disables one Mod for the window, the overlay and shortcuts alike (OV-12).</summary>
     public ModToggleService ModToggle { get; }
+
+    /// <summary>Restores a combination preset: preview, take-over, conflicts and the run, asking nothing (OV-25).</summary>
+    public CombinationRestoreService CombinationRestore { get; }
 
     /// <summary>The Settings page's state; the window writes results here and answers its requests.</summary>
     public SettingsViewModel Settings { get; } = new();

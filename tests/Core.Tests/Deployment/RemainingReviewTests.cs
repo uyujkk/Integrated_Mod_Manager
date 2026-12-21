@@ -448,7 +448,8 @@ public sealed class RemainingReviewTests : IDisposable
     public void Wiring_StoppedChangesAndBatchDelete()
     {
         string workspace = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
-        string combinations = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
+        // OV-25: the combination restore's steps are in CombinationRestoreService.
+        string combinations = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WinUI3", "Services", "Combinations", "CombinationRestoreService.cs"));
         foreach (string source in new[] { combinations })
         {
             Assert.Contains("DiscardInstallTransaction(", source, StringComparison.Ordinal);
@@ -604,12 +605,16 @@ public sealed class RemainingReviewTests : IDisposable
     public void Wiring_TakeOverRecheckAndRecordSaves()
     {
         string workspace = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
-        string combinations = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
+        string page = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
+        // OV-25: the preview notes the external folders and the take-over passes them; the page asks in between.
+        string combinations = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WinUI3", "Services", "Combinations", "CombinationRestoreService.cs"));
         string library = ToggleServiceSource();
-        int seen = combinations.IndexOf("previewedExternal = await Task.Run", StringComparison.Ordinal);
-        int dialog = combinations.IndexOf("CombinationRestoreDialog.ConfirmAsync(", StringComparison.Ordinal);
-        int adopt = combinations.IndexOf("AdoptCopies(repository, unowned, previewedExternal, presetSources)", StringComparison.Ordinal);
-        int refused = combinations.IndexOf("takeOver.Refused.Count > 0", StringComparison.Ordinal);
+        Assert.Contains("previewedExternal = await Task.Run", ExternalReviewBackupTests.Method(combinations, "public async Task<CombinationRestorePlan> PrepareAsync("), StringComparison.Ordinal);
+        Assert.Contains("AdoptCopies(repository, unowned, previewedExternal, presetSources)", ExternalReviewBackupTests.Method(combinations, "public CopyTakeOverResult TakeOver("), StringComparison.Ordinal);
+        int seen = page.IndexOf("CombinationRestore.PrepareAsync(", StringComparison.Ordinal);
+        int dialog = page.IndexOf("CombinationRestoreDialog.ConfirmAsync(", StringComparison.Ordinal);
+        int adopt = page.IndexOf("CombinationRestore.TakeOver(plan)", StringComparison.Ordinal);
+        int refused = page.IndexOf("takeOver.Refused.Count > 0", StringComparison.Ordinal);
         Assert.True(seen > 0 && seen < dialog && dialog < adopt && adopt < refused);
         // The check is in the take-over itself, before any record changes.
         string ownership = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WinUI3", "Services", "Install", "InstallService.CopyOwnership.cs"));
@@ -721,7 +726,7 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("keepFolders: changed", undo, StringComparison.Ordinal);
         string library = Read("Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
         string service = Read("Services", "Install", "ModToggleService.cs");
-        string combinations = Read("Pages", "Workspace", "WorkspacePage.Combinations.cs");
+        string combinations = Read("Services", "Combinations", "CombinationRestoreService.cs");
         Assert.Contains("clearLastTransaction: true, afterFailure: true", service, StringComparison.Ordinal);
         Assert.Contains("clearLastTransaction: true, afterFailure: true", combinations, StringComparison.Ordinal);
         Assert.DoesNotContain("afterFailure", Read("MainWindow.UpdatesHost.cs"), StringComparison.Ordinal);
@@ -781,10 +786,13 @@ public sealed class RemainingReviewTests : IDisposable
 
         // 5: after a combination restore or a single deploy in copy mode, the records are saved strictly, kept aside
         // as review marks when that fails, and the result says so instead of a plain success.
+        // OV-25: the service saves the records before it returns; the page shows the note it returns.
         string restore = combinations[combinations.IndexOf("if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction, left);", StringComparison.Ordinal)..];
         Assert.True(restore.IndexOf("SaveRecordsOrMarkForReview(repository, affected)", StringComparison.Ordinal)
-            is > 0 and var strict && strict < restore.IndexOf("CombinationPresets.RestoredModsParameters", StringComparison.Ordinal));
-        Assert.Contains("CopyReview.RestoredButRecordsNotSaved", restore[..restore.IndexOf("catch (Exception ex)", StringComparison.Ordinal)], StringComparison.Ordinal);
+            is > 0 and var strict && strict < restore.IndexOf("RecordsNotSavedNote(recordsSaved, affected)", StringComparison.Ordinal));
+        string shown = Read("Pages", "Workspace", "WorkspacePage.Combinations.cs");
+        shown = shown[shown.IndexOf("string recordsNote = outcome.RecordsNote;", StringComparison.Ordinal)..];
+        Assert.Contains("CopyReview.RestoredButRecordsNotSaved", shown[..shown.IndexOf("catch (Exception ex)", StringComparison.Ordinal)], StringComparison.Ordinal);
         Assert.True(run.IndexOf("steps.CommitAsync(backup, left)", StringComparison.Ordinal) is > 0 and var commit
             && commit < run.IndexOf("steps.AfterCommitAsync()", StringComparison.Ordinal));
         Assert.Contains("SaveRecordsOrMarkForReview(repository, recordFolders)", Method(service, "AfterCommitAsync").ToString(), StringComparison.Ordinal);

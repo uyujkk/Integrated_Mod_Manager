@@ -93,7 +93,7 @@ public sealed class ExternalReviewPresetTests : IDisposable
         Assert.Contains(among, item => item.Candidate == "First" && item.Summary.InstalledModName == "Second" && item.Summary.Kind == ModIniConflictKind.ResourceHash);
         Assert.Contains(among, item => item.Candidate == "First" && item.Summary.Kind == ModIniConflictKind.Shortcut && item.Summary.Example == "F6");
         Assert.DoesNotContain(among, item => item.Summary.InstalledModName == "Third" || item.Candidate == "Third");
-        string combinations = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace", "WorkspacePage.Combinations.cs"));
+        string combinations = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Combinations", "CombinationRestoreService.cs"));
         Assert.Contains("DetectModFileConflictsAmong(deployment.InstallSources)", combinations, StringComparison.Ordinal);
         Assert.Contains("DetectModIniConflictsAmongSafely(deployment.InstallSources)", combinations, StringComparison.Ordinal);
     }

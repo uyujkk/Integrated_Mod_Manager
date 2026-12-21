@@ -107,7 +107,7 @@ public sealed class ExternalReviewDeploymentTests : IDisposable
     [Fact]
     public void CombinationTakeOver_PassesThePresetsMods()
     {
-        string combinations = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace", "WorkspacePage.Combinations.cs"));
+        string combinations = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Combinations", "CombinationRestoreService.cs"));
         Assert.Contains("AdoptCopies(repository, unowned, previewedExternal, presetSources)", combinations, StringComparison.Ordinal);
         string ownership = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Install", "InstallService.CopyOwnership.cs"));
         Assert.Contains("CopyDeploymentLedger.SourceForTakeOver(repository.SourcePath, deployed, chosenSources)", ownership, StringComparison.Ordinal);

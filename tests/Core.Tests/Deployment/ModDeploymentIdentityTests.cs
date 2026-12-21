@@ -108,7 +108,7 @@ public sealed class ModDeploymentIdentityTests : IDisposable
     [Fact]
     public void CombinationRestore_WritesTheOldRecordsBackOnlyAfterAFullRollback()
     {
-        MethodDeclarationSyntax restore = MethodCalling("WorkspacePage.Combinations.cs", "RollbackInstallTransactionAsync");
+        MethodDeclarationSyntax restore = MethodCalling(Path.Combine("..", "..", "Services", "Combinations", "CombinationRestoreService.cs"), "RollbackInstallTransactionAsync");
         InvocationExpressionSyntax writeBack = Assert.Single(Invocations(restore, "RestoreCopyRecords"));
         Assert.Contains("repository", Assert.Single(Invocations(restore, "RestoreCopyRecordsExcept")).ArgumentList.ToString(), StringComparison.Ordinal);
         IfStatementSyntax guard = writeBack.Ancestors().OfType<IfStatementSyntax>().First();
