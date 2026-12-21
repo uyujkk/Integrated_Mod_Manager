@@ -10,7 +10,8 @@ namespace IntegratedModManager.UI.Tests;
 // stops the change; disabling never removes a repository folder or a folder IMM did not make. OV-16: in a character
 // that allows one Mod, enabling another replaces the one enabled, in both modes, and leaves folders IMM did not make.
 // OV-18: restoring a character's original look disables all its Mods IMM put there, in one change. OV-17: previous and
-// next go round the character's Mods and switch to each, skipping one whose folder is gone.
+// next go round the character's Mods and switch to each, skipping one whose folder is gone. OV-19: the last change can
+// be undone, but never over a folder changed since.
 public sealed class OverlayToggleTests
 {
     private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
@@ -386,6 +387,74 @@ public sealed class OverlayToggleTests
         Directory.Delete(Path.Combine(repository, "TestCharacter", "TestModB"), recursive: true);
         Step(previous, "TestModA");
         Assert.True(Directory.Exists(Path.Combine(repository, "TestCharacter", "TestModA")));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
+    public void Overlay_UndoesTheLastSwitch_ButNotOverAFolderChangedSince()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            shell["Repositories"]![0]!["UseDirectoryLinks"] = false;
+            string loader = Path.Combine(session.TestData, "Loader", "Mods");
+            foreach (string folder in Directory.GetDirectories(loader)) Directory.Delete(folder, recursive: true);
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repository = Path.Combine(app.TestData, "ModRepository");
+        string repositoryBefore = Files(repository);
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 2, "two Mods");
+        AutomationElement next = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModNext"), "next");
+        AutomationElement undo = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayUndoLast"), "undo");
+        bool Only(string name) => Directory.Exists(Path.Combine(loader, name)) && Directory.GetDirectories(loader).Length == 1;
+
+        void SwitchToB()
+        {
+            WaitUntil(() => next.IsEnabled, "next");
+            AppSession.Invoke(next);
+            WaitUntil(() => Only("TestModB") && Toggle(overlay).IsEnabled, "TestModB alone", state: () => State(app, overlay));
+        }
+
+        string[] CheckUndo()
+        {
+            WaitUntil(() => undo.IsEnabled, "undo");
+            AppSession.Invoke(undo);
+            string[] lines = [];
+            WaitUntil(() => (lines = Lines(overlay)).Length > 1 && !lines[0].StartsWith(app.Text("Overlay.ToggleChecking"), StringComparison.Ordinal),
+                "the undo check", state: () => State(app, overlay));
+            return lines;
+        }
+
+        Browse(app, overlay, "TestModA");
+        Click(app, overlay, app.Text("Overlay.EnableMod"));
+        WaitUntil(() => Only("TestModA"), "TestModA copied");
+        string copyA = Files(Path.Combine(loader, "TestModA"));
+        SwitchToB();
+
+        // The check says what it undoes; going on puts TestModA's copy and its record back.
+        string[] check = CheckUndo();
+        Assert.Equal(app.Text("Overlay.UndoCheckTitle"), check[0]);
+        Assert.StartsWith(app.Text("Overlay.UndoWill").Split("{0}")[0], check[1], StringComparison.Ordinal);
+        Assert.Contains("TestModB", check[1], StringComparison.Ordinal);
+        Assert.Equal(app.Text("Overlay.UndoConfirm"), AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModConfirm"), "confirm").Name);
+        string[] done = Confirm(app, overlay);
+        Assert.StartsWith(app.Text("Overlay.UndoDone").Split("{0}")[0], done[0], StringComparison.Ordinal);
+        WaitUntil(() => Only("TestModA"), "TestModA back alone");
+        Assert.Equal(copyA, Files(Path.Combine(loader, "TestModA")));
+        app.WaitForSaved(shell => shell["CopyDeployments"]!.AsArray() is var records
+                && records.Any(record => (string?)record!["SourceRelativePath"] == @"TestCharacter\TestModA")
+                && records.All(record => (string?)record!["SourceRelativePath"] != @"TestCharacter\TestModB"),
+            "TestModA recorded again, TestModB not");
+
+        // Switched again and TestModB edited by hand: the overlay refuses, says why, and changes nothing.
+        SwitchToB();
+        File.AppendAllText(Path.Combine(loader, "TestModB", "mod.ini"), "; my edit\n");
+        string[] refused = CheckUndo();
+        Assert.Contains(app.Text("Overlay.UndoChangedSince").Replace("{0}", "TestModB"), refused);
+        Assert.Null(Find(overlay, "OverlayModConfirm"));
+        Assert.True(Only("TestModB"), "nothing undone");
+        Assert.EndsWith("; my edit\n", File.ReadAllText(Path.Combine(loader, "TestModB", "mod.ini")), StringComparison.Ordinal);
+        Assert.Equal(repositoryBefore, Files(repository));
         app.AssertNoErrors();
     }
 }

@@ -28,7 +28,7 @@ internal sealed record OverlayCombinationPreset(string Id, string Name, string? 
 /// (OV-17); the Enable button still shows it first.
 /// </param>
 internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
-    bool Restores = false, bool OnlyReplaces = false);
+    bool Restores = false, bool OnlyReplaces = false, bool Undoes = false);
 
 internal interface IShortcutOverlayActions
 {
@@ -139,6 +139,12 @@ internal interface IShortcutOverlayActions
     /// toggle check with <see cref="RunModToggleAsync"/>. Writes nothing.
     /// </summary>
     Task<OverlayModToggleCheck> CheckRestoreOriginalAsync(string character);
+
+    /// <summary>
+    /// What undoing the last change would put back, or why the overlay cannot undo it (OV-19), run like a toggle check
+    /// with <see cref="RunModToggleAsync"/>. Writes nothing.
+    /// </summary>
+    Task<OverlayModToggleCheck> CheckUndoLastAsync();
 
     /// <summary>
     /// Runs a check the user agreed to (OV-15) through the shared deploy service: one change per loader folder, checked
