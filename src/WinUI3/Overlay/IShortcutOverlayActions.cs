@@ -23,8 +23,12 @@ internal sealed record OverlayCombinationPreset(string Id, string Name, string? 
 /// <param name="Plan">The plan to run, passed back unchanged.</param>
 /// <param name="Replaces">Enabling it disables the character's other enabled Mods in the same change (OV-16).</param>
 /// <param name="Restores">It restores a character's original look, disabling all its Mods IMM put there (OV-18).</param>
+/// <param name="OnlyReplaces">
+/// Its only line names the Mods a replace disables: nothing else to know, so stepping to the next Mod runs it at once
+/// (OV-17); the Enable button still shows it first.
+/// </param>
 internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
-    bool Restores = false);
+    bool Restores = false, bool OnlyReplaces = false);
 
 internal interface IShortcutOverlayActions
 {
@@ -123,6 +127,12 @@ internal interface IShortcutOverlayActions
     /// then says Replace. Read from what the overlay already knows; nothing is read from disk.
     /// </summary>
     bool ReplacesOnEnable(ShortcutModOption option);
+
+    /// <summary>
+    /// The Mod's character allows only one Mod, so stepping to it with previous or next switches to it (OV-17); in a
+    /// character that allows several, stepping only browses.
+    /// </summary>
+    bool SwitchesOnStep(ShortcutModOption option);
 
     /// <summary>
     /// What restoring <paramref name="character"/>'s original look would disable and what stays (OV-18), run like a

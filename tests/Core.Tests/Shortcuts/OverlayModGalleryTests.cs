@@ -54,4 +54,42 @@ public sealed class OverlayModGalleryTests
         }
         finally { Directory.Delete(folder, recursive: true); }
     }
+
+    // OV-17: previous and next go round the shown list and skip Mods whose folder is gone.
+    [Fact]
+    public void StepGoesRoundTheListBothWays()
+    {
+        string[] shown = ["A", "B", "C"];
+        Assert.Equal(1, OverlayModGallery.Step(shown, 0, 1, _ => true));
+        Assert.Equal(0, OverlayModGallery.Step(shown, 2, 1, _ => true));
+        Assert.Equal(2, OverlayModGallery.Step(shown, 0, -1, _ => true));
+        Assert.Equal(1, OverlayModGallery.Step(shown, 2, -1, _ => true));
+    }
+
+    [Fact]
+    public void StepSkipsModsThatAreGone()
+    {
+        string[] shown = ["A", "B", "C"];
+        Assert.Equal(2, OverlayModGallery.Step(shown, 0, 1, mod => mod != "B"));
+        Assert.Equal(0, OverlayModGallery.Step(shown, 2, -1, mod => mod != "B"));
+        Assert.Equal(-1, OverlayModGallery.Step(shown, 0, 1, mod => mod == "A"));
+    }
+
+    [Fact]
+    public void AnEmptyListOrASingleMod_NeverStepsToTheSameMod()
+    {
+        Assert.Equal(-1, OverlayModGallery.Step(Array.Empty<string>(), -1, 1, _ => true));
+        Assert.Equal(-1, OverlayModGallery.Step(["A"], 0, 1, _ => true));
+        Assert.Equal(-1, OverlayModGallery.Step(["A"], 0, -1, _ => true));
+    }
+
+    [Fact]
+    public void WithNoCurrentMod_ItStartsAtTheFirstOrTheLast()
+    {
+        string[] shown = ["A", "B", "C"];
+        Assert.Equal(0, OverlayModGallery.Step(shown, -1, 1, _ => true));
+        Assert.Equal(2, OverlayModGallery.Step(shown, -1, -1, _ => true));
+        Assert.Equal(0, OverlayModGallery.Step(["A"], -1, 1, _ => true));
+        Assert.Equal(1, OverlayModGallery.Step(shown, -1, 1, mod => mod != "A"));
+    }
 }

@@ -9,7 +9,8 @@ namespace IntegratedModManager.UI.Tests;
 // in copy and in link mode. The check comes first; cancelling writes nothing; a folder changed while the check is shown
 // stops the change; disabling never removes a repository folder or a folder IMM did not make. OV-16: in a character
 // that allows one Mod, enabling another replaces the one enabled, in both modes, and leaves folders IMM did not make.
-// OV-18: restoring a character's original look disables all its Mods IMM put there, in one change.
+// OV-18: restoring a character's original look disables all its Mods IMM put there, in one change. OV-17: previous and
+// next go round the character's Mods and switch to each, skipping one whose folder is gone.
 public sealed class OverlayToggleTests
 {
     private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
@@ -336,6 +337,55 @@ public sealed class OverlayToggleTests
             "the copies' records gone");
         Assert.Equal(othersBefore, string.Join("#", new[] { "TestModX", "Coat" }.Select(name => Files(Path.Combine(loader, name)))));
         Assert.Equal(repositoryBefore, Files(repository));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
+    public void Overlay_PreviousAndNext_GoRoundTheCharactersMods_AndSwitchToEach()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
+            string loader = Path.Combine(session.TestData, "Loader", "Mods");
+            foreach (string folder in Directory.GetDirectories(loader)) Directory.Delete(folder, recursive: true);
+            WriteMod(session, "TestModC", "[TextureOverrideC]\nhash = 9abc1234\n");
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repository = Path.Combine(app.TestData, "ModRepository");
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 3, "three Mods");
+        AutomationElement next = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModNext"), "next");
+        AutomationElement previous = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModPrevious"), "previous");
+        string Position() => Find(overlay, "OverlayModPosition")?.Name ?? string.Empty;
+        string Position2(int index) => app.Text("Overlay.ModPosition").Replace("{0}", index.ToString()).Replace("{1}", "3");
+
+        // Only the Mod stepped to is linked, at once: a switch with nothing else to know.
+        void Step(AutomationElement button, string expected)
+        {
+            WaitUntil(() => button.IsEnabled, "the step button", state: () => State(app, overlay));
+            AppSession.Invoke(button);
+            WaitUntil(() => IsLink(Path.Combine(loader, expected))
+                    && Directory.GetDirectories(loader).Length == 1 && Toggle(overlay).IsEnabled && button.IsEnabled,
+                expected + " alone linked", state: () => State(app, overlay) + "; loader: " + string.Join(",", Directory.GetDirectories(loader).Select(Path.GetFileName)));
+            Assert.Null(Find(overlay, "OverlayModConfirm"));
+        }
+
+        Browse(app, overlay, "TestModA");
+        WaitUntil(() => Position() == Position2(1), "position 1/3", state: () => Position());
+        Click(app, overlay, app.Text("Overlay.EnableMod"));
+        WaitUntil(() => IsLink(Path.Combine(loader, "TestModA")), "TestModA linked");
+
+        Step(next, "TestModB");
+        WaitUntil(() => Position() == Position2(2), "position 2/3", state: () => Position());
+        Step(next, "TestModC");
+        // From the last back round to the first, and back again.
+        Step(next, "TestModA");
+        Step(previous, "TestModC");
+
+        // TestModB's folder goes: stepping back from TestModC skips it.
+        Directory.Delete(Path.Combine(repository, "TestCharacter", "TestModB"), recursive: true);
+        Step(previous, "TestModA");
+        Assert.True(Directory.Exists(Path.Combine(repository, "TestCharacter", "TestModA")));
         app.AssertNoErrors();
     }
 }
