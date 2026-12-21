@@ -1,5 +1,6 @@
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace ModFolderCopier.WinUI;
 
@@ -77,6 +78,18 @@ internal interface IShortcutOverlayActions
     Task RememberCharacterAsync();
 
     Image? CreatePresetPreviewImage(string? previewFile, double width, double height);
+
+    /// <summary>A Mod's picture for the Mods page (OV-04), decoded small; null when it has none or it cannot be read.</summary>
+    Task<ImageSource?> LoadModPictureAsync(string modPath, int decodeWidth);
+
+    /// <summary>Opens a Mod's folder in Explorer.</summary>
+    void OpenModFolder(string modPath);
+
+    /// <summary>
+    /// The Mods page's search box needs the keyboard: the overlay takes it while the box is used and gives it back to
+    /// the game afterwards. Clicking keys never takes it.
+    /// </summary>
+    void SetTextInput(bool active);
 
     /// <summary>Runs an action the way the window runs clicks: errors are reported, never thrown.</summary>
     Task RunAsync(string operation, Func<Task> action);

@@ -1,5 +1,6 @@
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace ModFolderCopier.WinUI;
 
@@ -57,6 +58,31 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
     ModPersistentSlot? IShortcutOverlayActions.CurrentSlot(ModPersistentSlot[] slots) => SlotService.CurrentPersistentSlot(slots);
 
     string? IShortcutOverlayActions.ModRelativePath(string? modPath) => SlotService.TryGetCurrentModRelativePath(_services.Repositories.Selected, modPath);
+
+    async Task<ImageSource?> IShortcutOverlayActions.LoadModPictureAsync(string modPath, int decodeWidth)
+    {
+        try
+        {
+            string? picture = await Task.Run(() => OverlayModGallery.FindPicture(modPath, MainWindow.ImageExtensions) is { } found
+                && new FileInfo(found).Length <= ImageService.MaxImageBytes ? found : null);
+            return picture is null ? null : await ImageService.LoadLocalBitmapAsync(picture, decodeWidth);
+        }
+        // A damaged, locked or vanished picture is the Mod's, not the app's: the row shows the placeholder.
+        catch (Exception exception) when (exception is System.Runtime.InteropServices.COMException or IOException
+            or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    void IShortcutOverlayActions.OpenModFolder(string modPath) => _services.Dialogs.OpenDirectory(modPath, T("Common.ModFolder"));
+
+    void IShortcutOverlayActions.SetTextInput(bool active)
+    {
+        if (_overlay.Window is not { } overlay) return;
+        overlay.SetKeyboardInputEnabled(active);
+        if (!active && _shortcuts.SelectedTarget is ShortcutTarget target) ShortcutInputService.FocusTarget(target);
+    }
 
     Task IShortcutOverlayActions.SwitchSlotAsync(string slotId, string modPath) => _services.Slots.SwitchSlotFromOverlayAsync(slotId, modPath);
 
