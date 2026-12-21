@@ -42,6 +42,29 @@ public static class OverlayModGallery
     }
 
     /// <summary>
+    /// The Mod after (<paramref name="step"/> 1) or before (-1) <paramref name="current"/> in the shown list, going round
+    /// from the last to the first and back (OV-17), skipping Mods that are not <paramref name="usable"/> (their folder
+    /// is gone). -1 when there is nowhere else to go: an empty list, a single Mod, or no other usable one, so stepping
+    /// never deploys the same Mod again. With no current Mod (-1) it starts at the first or the last usable one.
+    /// </summary>
+    public static int Step<T>(IReadOnlyList<T> shown, int current, int step, Func<T, bool> usable)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        ArgumentNullException.ThrowIfNull(usable);
+        if (step is not (1 or -1)) throw new ArgumentOutOfRangeException(nameof(step));
+        int count = shown.Count;
+        if (count < 2 && current >= 0 || count == 0) return -1;
+        int start = current >= 0 && current < count ? current : step > 0 ? -1 : count;
+        for (int moved = 1; moved <= count; moved++)
+        {
+            int index = ((start + step * moved) % count + count) % count;
+            if (index == current) return -1;
+            if (usable(shown[index])) return index;
+        }
+        return -1;
+    }
+
+    /// <summary>
     /// The picture of a Mod folder, as the repository page finds it (a preview or cover in the folder itself, never a
     /// texture its INI files use), or null when there is none or the folder is gone.
     /// </summary>

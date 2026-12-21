@@ -119,6 +119,11 @@ internal sealed partial class ShortcutOverlayController
     private Button? _galleryToggle;
     // OV-18: restoring the shown character's original look; its check and result use the same panel.
     private Button? _galleryRestore;
+    // OV-17: previous and next Mod of the list shown, and where the browsed one is in it.
+    private Button? _galleryPrevious;
+    private Button? _galleryNext;
+    private TextBlock? _galleryPosition;
+    private IReadOnlyList<ShortcutModOption> _galleryShown = [];
     private StackPanel? _galleryCheck;
     private bool _modToggleBusy;
     private string? _modToggleFor;
@@ -225,6 +230,16 @@ internal sealed partial class ShortcutOverlayController
         details.Children.Add(open);
         page.Children.Add(details);
 
+        var stepping = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        _galleryPrevious = StepButton("‹ " + T("Overlay.PreviousMod"), "OverlayModPrevious", -1);
+        _galleryPosition = new TextBlock { FontSize = 12, Foreground = TextBrush, Opacity = .85, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetAutomationId(_galleryPosition, "OverlayModPosition");
+        _galleryNext = StepButton(T("Overlay.NextMod") + " ›", "OverlayModNext", 1);
+        stepping.Children.Add(_galleryPrevious);
+        stepping.Children.Add(_galleryPosition);
+        stepping.Children.Add(_galleryNext);
+        page.Children.Add(stepping);
+
         // What the toggle would do, shown before it runs when there is anything to know, and its result.
         _galleryCheck = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(_galleryCheck, "OverlayModCheck");
@@ -277,7 +292,7 @@ internal sealed partial class ShortcutOverlayController
         if (_galleryCharacter is null || !characters.Contains(_galleryCharacter, StringComparer.OrdinalIgnoreCase))
             _galleryCharacter = characters.FirstOrDefault();
         bool searching = _gallerySearch.Trim().Length > 0;
-        IReadOnlyList<ShortcutModOption> shown = OverlayModGallery.Select(all, option => option.Label, _galleryCharacter, _gallerySearch);
+        IReadOnlyList<ShortcutModOption> shown = _galleryShown = OverlayModGallery.Select(all, option => option.Label, _galleryCharacter, _gallerySearch);
         bool[] enabled = shown.Select(_actions.IsModDeployed).ToArray();
         bool currentEnabled = current is not null && _actions.IsModDeployed(current);
         bool currentReplaces = current is not null && _actions.ReplacesOnEnable(current);
@@ -339,6 +354,56 @@ internal sealed partial class ShortcutOverlayController
         // One request at a time from here; the deploy service also refuses a second change to the loader folder.
         _galleryToggle.IsEnabled = current is not null && !_modToggleBusy;
         if (_galleryRestore is not null) _galleryRestore.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
+        UpdateStepping();
+    }
+
+    private Button StepButton(string text, string id, int step)
+    {
+        var button = new Button
+        {
+            Content = text, Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12, IsEnabled = false
+        };
+        AutomationProperties.SetAutomationId(button, id);
+        AutomationProperties.SetName(button, text);
+        AutomationProperties.SetHelpText(button, T("Overlay.StepHint"));
+        ToolTipService.SetToolTip(button, T("Overlay.StepHint"));
+        button.Click += async (_, _) => await StepModAsync(step);
+        return button;
+    }
+
+    private static int IndexIn(IReadOnlyList<ShortcutModOption> shown, ShortcutModOption? current)
+    {
+        if (current is null) return -1;
+        for (int index = 0; index < shown.Count; index++)
+            if (string.Equals(shown[index].Path, current.Path, StringComparison.OrdinalIgnoreCase)) return index;
+        return -1;
+    }
+
+    private static bool StillThere(ShortcutModOption option) => Directory.Exists(option.Path);
+
+    // Where the browsed Mod is in the list, and whether there is another Mod to step to; ignored while a change runs.
+    private void UpdateStepping()
+    {
+        if (_galleryPrevious is null || _galleryNext is null || _galleryPosition is null) return;
+        IReadOnlyList<ShortcutModOption> shown = _galleryShown;
+        int index = IndexIn(shown, _galleryCurrent);
+        _galleryPosition.Text = shown.Count == 0 ? string.Empty : T("Overlay.ModPosition", index >= 0 ? (index + 1).ToString() : "–", shown.Count);
+        _galleryPrevious.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, -1, StillThere) >= 0;
+        _galleryNext.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, 1, StillThere) >= 0;
+    }
+
+    // OV-17: browse the previous or next Mod; in a character that allows one Mod, switch to it as well.
+    private async Task StepModAsync(int step)
+    {
+        if (_modToggleBusy) return;
+        IReadOnlyList<ShortcutModOption> shown = _galleryShown;
+        int index = OverlayModGallery.Step(shown, IndexIn(shown, _galleryCurrent), step, StillThere);
+        if (index < 0) return;
+        ShortcutModOption next = shown[index];
+        if (!ReferenceEquals(_shortcuts.SelectedMod, next)) _shortcuts.SelectedMod = next;
+        if (_actions.IsModDeployed(next) || !_actions.SwitchesOnStep(next)) return;
+        await BeginModToggleAsync(next, stepping: true);
     }
 
     private static string? RestoreKey(string? character) => character is null ? null : "original-look:" + character;
@@ -366,17 +431,18 @@ internal sealed partial class ShortcutOverlayController
 
     // OV-14: the check comes first. With nothing to know it runs at once; otherwise the user reads it and goes on or
     // cancels, and cancelling writes nothing.
-    private async Task BeginModToggleAsync()
+    // Stepping (OV-17) runs a replace with nothing else to know at once.
+    private async Task BeginModToggleAsync(ShortcutModOption? target = null, bool stepping = false)
     {
-        if (_galleryCurrent is not { } current || _modToggleBusy) return;
+        if ((target ?? _galleryCurrent) is not { } current || _modToggleBusy) return;
         SetModToggleBusy(true);
         try
         {
             ShowModCheck(current.Path, [T("Overlay.ToggleChecking")], null);
             OverlayModToggleCheck check = await _actions.CheckModToggleAsync(current.Path);
             // The browsed Mod changed while reading: this check is for another one.
-            if (!string.Equals(_galleryCurrent?.Path, current.Path, StringComparison.OrdinalIgnoreCase)) return;
-            if (check.CanRun && check.Lines.Count == 0)
+            if (!string.Equals((_shortcuts.SelectedMod ?? _galleryCurrent)?.Path, current.Path, StringComparison.OrdinalIgnoreCase)) return;
+            if (check.CanRun && (check.Lines.Count == 0 || stepping && check.OnlyReplaces))
             {
                 await RunModToggleAsync(current.Path, OverlayModGallery.NameOf(Path.GetFileName(current.Path)), check);
                 return;

@@ -40,8 +40,13 @@ internal sealed partial class ShortcutPanelService
             lines.AddRange(found.Take(OverlayConflictLines).Select(line => "• " + line));
             if (found.Count > OverlayConflictLines) lines.Add(T("Overlay.ToggleMore", found.Count - OverlayConflictLines));
         }
-        return new(enable, title, lines, true, plan, replaces);
+        return new(enable, title, lines, true, plan, replaces, OnlyReplaces: replaces && lines.Count == 1);
     }
+
+    bool IShortcutOverlayActions.SwitchesOnStep(ShortcutModOption option)
+        => _services.Repositories.Selected is { } repository
+            && ModDeploymentLayout.CharacterFolder(repository.SourcePath, option.Path) is not null
+            && !ModToggleService.AllowsMultipleMods(repository, option.Path);
 
     bool IShortcutOverlayActions.ReplacesOnEnable(ShortcutModOption option)
     {
