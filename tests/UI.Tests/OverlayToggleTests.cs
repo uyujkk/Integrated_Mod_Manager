@@ -7,7 +7,8 @@ namespace IntegratedModManager.UI.Tests;
 
 // OV-14 and OV-15: enabling and disabling a Mod from the overlay's Mods page, through the main window's deploy service,
 // in copy and in link mode. The check comes first; cancelling writes nothing; a folder changed while the check is shown
-// stops the change; disabling never removes a repository folder or a folder IMM did not make.
+// stops the change; disabling never removes a repository folder or a folder IMM did not make. OV-16: in a character
+// that allows one Mod, enabling another replaces the one enabled, in both modes, and leaves folders IMM did not make.
 public sealed class OverlayToggleTests
 {
     private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
@@ -96,6 +97,8 @@ public sealed class OverlayToggleTests
         using AppSession app = AppSession.Configured((shell, session) =>
         {
             OverlaySamples.Apply(shell, session);
+            // TestModA and TestModB are both enabled: the character allows several Mods, so this is enabling, not a replace.
+            shell["Repositories"]![0]!["AllowMultipleModsPerCharacter"] = true;
             // TestModC uses TestModA's keys, so enabling it shows the conflicts first. TestModD has a folder of its name
             // in the loader that IMM did not make (other content, no record).
             sourceC = WriteMod(session, "TestModC", File.ReadAllText(Path.Combine(session.TestData, "ModRepository", "TestCharacter", "TestModA", "mod.ini")));
@@ -177,8 +180,10 @@ public sealed class OverlayToggleTests
         // TestModB replaces the character's link; a folder put at its target while the check is shown stops the change
         // before anything is written.
         Browse(app, overlay, "TestModB");
-        string[] check = Click(app, overlay, app.Text("Overlay.EnableMod"));
+        string[] check = Click(app, overlay, app.Text("Overlay.ReplaceMod"));
+        Assert.Equal(app.Text("Overlay.ToggleCheckReplace").Replace("{0}", "TestModB"), check[0]);
         Assert.Contains(app.Text("Overlay.ToggleReplacesSiblings").Replace("{0}", "TestModA"), check);
+        Assert.Equal(app.Text("Overlay.ToggleConfirmReplace"), AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModConfirm"), "confirm").Name);
         string intruder = Path.Combine(loader, "TestModB");
         Directory.CreateDirectory(intruder);
         File.WriteAllText(Path.Combine(intruder, "note.txt"), "made meanwhile");
@@ -189,7 +194,7 @@ public sealed class OverlayToggleTests
 
         // Checked again without it: TestModA's link goes and TestModB's comes.
         Directory.Delete(intruder, recursive: true);
-        Click(app, overlay, app.Text("Overlay.EnableMod"));
+        Click(app, overlay, app.Text("Overlay.ReplaceMod"));
         Confirm(app, overlay);
         Assert.True(IsLink(Path.Combine(loader, "TestModB")), "TestModB linked");
         Assert.False(Directory.Exists(Path.Combine(loader, "TestModA")), "TestModA's link replaced");
@@ -197,6 +202,66 @@ public sealed class OverlayToggleTests
         // Disabling removes only the link; the repository keeps every file.
         Click(app, overlay, app.Text("Overlay.DisableMod"));
         WaitUntil(() => !Directory.Exists(Path.Combine(loader, "TestModB")), "TestModB's link removed");
+        Assert.Equal(repositoryBefore, Files(repository));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
+    public void Overlay_ReplacesTheCharactersCopy_AndLeavesWeaponsOtherCharactersAndForeignFolders()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            shell["Repositories"]![0]!["UseDirectoryLinks"] = false;
+            string loader = Path.Combine(session.TestData, "Loader", "Mods");
+            foreach (string folder in Directory.GetDirectories(loader)) Directory.Delete(folder, recursive: true);
+            // TestModX has a folder of its name in the loader that IMM did not make; a weapon of another folder and
+            // another character's Mod are enabled by hand.
+            WriteMod(session, "TestModX", "[TextureOverrideX]\nhash = 5678abcd\n");
+            string foreign = Path.Combine(loader, "TestModX");
+            Directory.CreateDirectory(foreign);
+            File.WriteAllText(Path.Combine(foreign, "mod.ini"), "; put here by hand\n");
+            foreach (string other in new[] { "Sword", "Coat" })
+            {
+                string deployed = Path.Combine(loader, other);
+                Directory.CreateDirectory(deployed);
+                File.WriteAllText(Path.Combine(deployed, "mod.ini"), "; " + other + "\n");
+            }
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repository = Path.Combine(app.TestData, "ModRepository");
+        string repositoryBefore = Files(repository);
+        string othersBefore = string.Join("#", new[] { "TestModX", "Sword", "Coat" }.Select(name => Files(Path.Combine(loader, name))));
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 3, "three Mods");
+
+        // Nothing of the character enabled: enabling TestModA replaces nothing, and the folder IMM did not make is named
+        // first, since it may still change how the character looks.
+        Browse(app, overlay, "TestModA");
+        string[] first = Click(app, overlay, app.Text("Overlay.EnableMod"));
+        Assert.Equal(app.Text("Overlay.ToggleCheckEnable").Replace("{0}", "TestModA"), first[0]);
+        Assert.Contains(app.Text("Overlay.ToggleKeepsSiblings").Replace("{0}", "TestModX"), first);
+        Confirm(app, overlay);
+        WaitUntil(() => Directory.Exists(Path.Combine(loader, "TestModA")), "TestModA copied");
+        app.WaitForSaved(shell => shell["CopyDeployments"]!.AsArray().Any(record => (string?)record!["SourceRelativePath"] == @"TestCharacter\TestModA"),
+            "TestModA's copy recorded");
+
+        // TestModB replaces it: the button says so, the check names what goes and what stays, and one change does both.
+        Browse(app, overlay, "TestModB");
+        string[] check = Click(app, overlay, app.Text("Overlay.ReplaceMod"));
+        Assert.Equal(app.Text("Overlay.ToggleCheckReplace").Replace("{0}", "TestModB"), check[0]);
+        Assert.Contains(app.Text("Overlay.ToggleReplacesSiblings").Replace("{0}", "TestModA"), check);
+        Assert.Contains(app.Text("Overlay.ToggleKeepsSiblings").Replace("{0}", "TestModX"), check);
+        Assert.True(Directory.Exists(Path.Combine(loader, "TestModA")), "nothing changes before the confirmation");
+        Confirm(app, overlay);
+
+        Assert.False(Directory.Exists(Path.Combine(loader, "TestModA")), "TestModA's copy replaced");
+        Assert.Equal(Files(Path.Combine(repository, "TestCharacter", "TestModB")), Files(Path.Combine(loader, "TestModB")));
+        app.WaitForSaved(shell => shell["CopyDeployments"]!.AsArray() is var records
+                && records.Any(record => (string?)record!["SourceRelativePath"] == @"TestCharacter\TestModB")
+                && records.All(record => (string?)record!["SourceRelativePath"] != @"TestCharacter\TestModA"),
+            "TestModB recorded, TestModA's record gone");
+        WaitUntil(() => Row(overlay, "TestModB").HelpText.EndsWith(app.Text("Overlay.ModStateEnabled"), StringComparison.Ordinal), "TestModB enabled");
+        Assert.Equal(othersBefore, string.Join("#", new[] { "TestModX", "Sword", "Coat" }.Select(name => Files(Path.Combine(loader, name)))));
         Assert.Equal(repositoryBefore, Files(repository));
         app.AssertNoErrors();
     }
