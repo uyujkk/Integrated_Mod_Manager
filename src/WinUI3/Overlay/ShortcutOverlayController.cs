@@ -78,7 +78,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private ScrollViewer? _slotScroll;
     private TextBlock? _slotHeader;
     private Border? _slotHeaderLabel;
-    private Button? _frameButton, _galleryButton;
+    private Button? _frameButton, _galleryButton, _slotSwitchOnButton;
     private Grid? _slotActions;
     private string _slotSignature = string.Empty;
     // Automatic contrast: the user's colour comes back as soon as the condition ends.
@@ -1026,7 +1026,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
 
     private void AddSlotSection(StackPanel panel)
     {
-        _slotHeader = new TextBlock { FontSize = 12, Foreground = TextBrush, Opacity = .8 };
+        _slotHeader = new TextBlock { FontSize = 12, Foreground = TextBrush, Opacity = .8, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(_slotHeader, "OverlaySlotHeader");
         _slotList = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         _slotScroll = new ScrollViewer
         {
@@ -1036,6 +1037,13 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         };
         _slotHeaderLabel = Label(_slotHeader);
         panel.Children.Add(_slotHeaderLabel);
+        // With slots saved and hot switching off, one click turns it on: the same setting as on the Shortcuts page,
+        // saved with the others. Turning it on only lists the slots; nothing is written or sent until one is clicked.
+        _slotSwitchOnButton = ActionButton(T("Overlay.TurnOnSlotSwitching"), () => _shortcuts.OverlaySlotSwitchEnabled = true);
+        _slotSwitchOnButton.Foreground = TextBrush;
+        _slotSwitchOnButton.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetAutomationId(_slotSwitchOnButton, "OverlaySlotSwitchOnButton");
+        panel.Children.Add(_slotSwitchOnButton);
         panel.Children.Add(_slotScroll);
         _galleryButton = ActionButton(T("PresetPreview.PickByPicture"), () => _ = _actions.RunAsync("Overlay slot gallery", _actions.ShowSlotGalleryAsync));
         _frameButton = ActionButton(T("PresetPreview.FrameCharacter"), () => _ = _actions.RunAsync("Frame slot preview", _actions.FrameCurrentSlotPictureAsync));
@@ -1063,11 +1071,12 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private void UpdateSlotSection()
     {
         if (_slotList is null || _slotHeader is null || _slotScroll is null) return;
-        ModPersistentSlot[] slots = _actions.OverlaySlots(out string? modPath);
+        bool switching = _shortcuts.OverlaySlotSwitchEnabled, compactSlots = _shortcuts.OverlayCompactSlots;
+        ModPersistentSlot[] saved = _actions.SavedSlots(out string? modPath);
+        ModPersistentSlot[] slots = switching ? saved : [];
         string? relative = _actions.ModRelativePath(modPath);
         ModPersistentSlot? current = _actions.CurrentSlot(slots);
-        bool switching = _shortcuts.OverlaySlotSwitchEnabled, compactSlots = _shortcuts.OverlayCompactSlots;
-        string signature = $"{switching}|{compactSlots}|{relative}|{current?.Id}|" + string.Join(",", slots.Select(slot => slot.Id + slot.Name + slot.PreviewFile));
+        string signature = $"{switching}|{compactSlots}|{relative}|{current?.Id}|{saved.Length}|" + string.Join(",", slots.Select(slot => slot.Id + slot.Name + slot.PreviewFile));
         if (signature == _slotSignature)
         {
             // The window may be newer than the section (built before the window opened): give it the width again.
@@ -1077,13 +1086,19 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotSignature = signature;
         CurrentSlotId = current?.Id;
 
-        Visibility visibility = switching ? Visibility.Visible : Visibility.Collapsed;
-        _slotHeaderLabel!.Visibility = visibility;
-        _slotScroll.Visibility = visibility;
-        _slotActions!.Visibility = visibility;
+        // Three cases say what to do next (OV-02): no Mod chosen, no slots saved for it, or slots saved with switching
+        // off. With switching off and no Mod chosen there is nothing to say.
+        bool listed = switching && slots.Length > 0;
+        _slotHeaderLabel!.Visibility = switching || relative is not null ? Visibility.Visible : Visibility.Collapsed;
+        _slotSwitchOnButton!.Visibility = !switching && relative is not null && saved.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _slotScroll.Visibility = listed ? Visibility.Visible : Visibility.Collapsed;
+        _slotActions!.Visibility = listed ? Visibility.Visible : Visibility.Collapsed;
         _galleryButton!.IsEnabled = slots.Length > 0;
         _frameButton!.IsEnabled = current is not null;
-        _slotHeader.Text = slots.Length == 0 ? T("HotReload.NoSlotsForThisMod") : T("HotReload.StateSlotsHotSwitch");
+        _slotHeader.Text = relative is null ? T("Overlay.SlotsChooseAMod")
+            : saved.Length == 0 ? T("Overlay.SlotsSaveOneFirst", T("ShortcutPanel.SavePreset"), T("ShortcutPanel.SaveSingleModPreset"))
+            : !switching ? T("Overlay.SlotsSwitchingOff", saved.Length)
+            : T("HotReload.StateSlotsHotSwitch");
         _slotList.Children.Clear();
         bool anyPreview = false;
         foreach (ModPersistentSlot slot in slots)

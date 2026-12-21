@@ -51,6 +51,9 @@ internal interface IShortcutOverlayActions
     /// <summary>The state slots of the overlay's Mod (none unless hot switching is on), and that Mod's folder.</summary>
     ModPersistentSlot[] OverlaySlots(out string? modPath);
 
+    /// <summary>The state slots saved for the overlay's Mod, whether or not hot switching is on, and that Mod's folder.</summary>
+    ModPersistentSlot[] SavedSlots(out string? modPath);
+
     /// <summary>The slot whose values the game has now, if known.</summary>
     ModPersistentSlot? CurrentSlot(ModPersistentSlot[] slots);
 

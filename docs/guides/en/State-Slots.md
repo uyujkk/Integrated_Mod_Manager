@@ -47,6 +47,7 @@ While the game runs, the loader writes its in-memory values back to `d3dx_user.i
 - Choose the game window and turn input on in the Shortcuts page first; Endfield needs the manager to run as administrator.
 - In the main window, check "The game is running: send F10 to the game window after writing" when restoring a slot or snapshot.
 - With "Switch state slots in the overlay" on (Shortcuts page), the overlay lists the current Mod's slots and switches with one click.
+- With it off, the overlay shows how many slots the Mod has and a **Turn on slot switching** button; turning it on only lists them, and nothing is written or sent until you click one.
 - It relies on the loader saving and then reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 doesn't arrive, the written values are overwritten when the game exits, and the status line says so.
 
 ## Data and backups

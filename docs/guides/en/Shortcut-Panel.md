@@ -45,6 +45,7 @@ The page is one column of cards. At the top are the Mod, the target game window 
   - If F10 can't be sent before saving (no window chosen, input off, or not enough permission), you can cancel to set it up, or explicitly read the existing file, which may hold old values.
   - **Hot switching state slots (off by default)**:
     - Turn on "Switch state slots in the overlay" in the **In-game overlay** module, and the overlay lists the current Mod's state slots; ● marks the current one.
+    - The overlay says what is missing: with no Mod chosen, choose one; with no slots for the Mod, save one with **Save preset ▾ → Save single-Mod preset**; with slots saved and switching off, **Turn on slot switching** turns on the same setting in one click. Turning it on only lists the slots: nothing is written and F10 is not sent until you click one.
     - Clicking a slot writes its values into `d3dx_user.ini` and sends **F10** to the chosen game window.
     - For a few seconds around F10 the manager keeps `d3dx_user.ini` read-only, so the loader's reload cannot overwrite it with the old in-memory values.
     - It needs the game window chosen and sending on. The file is backed up before writing; the result is behind the overlay's status icon, and a failure is shown in full.
