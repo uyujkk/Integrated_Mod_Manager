@@ -115,6 +115,11 @@ internal sealed partial class ShortcutOverlayController
     private TextBox? _gallerySearchBox;
     private TextBlock? _galleryDetails;
     private Button? _galleryOpenFolder;
+    // OV-14 and OV-15: enabling or disabling the browsed Mod, the check shown first, and the result.
+    private Button? _galleryToggle;
+    private StackPanel? _galleryCheck;
+    private bool _modToggleBusy;
+    private string? _modToggleFor;
     private string? _galleryCharacter;
     private string? _galleryFollowedMod;
     private string _gallerySearch = string.Empty;
@@ -176,6 +181,7 @@ internal sealed partial class ShortcutOverlayController
         var details = new Grid { ColumnSpacing = 6 };
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _galleryDetails = new TextBlock
         {
             FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, Opacity = .85, VerticalAlignment = VerticalAlignment.Center
@@ -188,13 +194,28 @@ internal sealed partial class ShortcutOverlayController
             Padding = new Thickness(8, 2, 8, 3), FontSize = 12
         };
         AutomationProperties.SetAutomationId(open, "OverlayModOpenFolder");
-        Grid.SetColumn(open, 1);
+        Grid.SetColumn(open, 2);
+        var toggle = _galleryToggle = new Button
+        {
+            Content = T("Overlay.EnableMod"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12
+        };
+        AutomationProperties.SetAutomationId(toggle, "OverlayModToggle");
+        Grid.SetColumn(toggle, 1);
+        toggle.Click += async (_, _) => await BeginModToggleAsync();
+        details.Children.Add(toggle);
         open.Click += (_, _) =>
         {
             if (_galleryCurrent is { } current) _actions.OpenModFolder(current.Path);
         };
         details.Children.Add(open);
         page.Children.Add(details);
+
+        // What the toggle would do, shown before it runs when there is anything to know, and its result.
+        _galleryCheck = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetAutomationId(_galleryCheck, "OverlayModCheck");
+        page.Children.Add(_galleryCheck);
+        _modToggleFor = null;
 
         _modsPanel = new StackPanel { Spacing = 4 };
         page.Children.Add(_modsPanel);
@@ -270,6 +291,9 @@ internal sealed partial class ShortcutOverlayController
         _galleryDetails.Text = current is null ? T("Overlay.ModsChooseOne")
             : T("Overlay.ModShownDetail", current.Label, currentEnabled ? T("Overlay.ModStateEnabled") : T("Overlay.ModStateNotEnabled"));
         _galleryOpenFolder.IsEnabled = current is not null;
+        UpdateModToggleButton(current, currentEnabled);
+        // A check or result belongs to the Mod it was made for.
+        if (!string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)) HideModCheck();
 
         int generation = ++_galleryGeneration;
         _modsPanel.Children.Clear();
@@ -287,6 +311,125 @@ internal sealed partial class ShortcutOverlayController
         }
         for (int index = 0; index < shown.Count; index++)
             _modsPanel.Children.Add(ModRow(shown[index], ReferenceEquals(shown[index], current), enabled[index], searching, generation));
+        QueueFit();
+    }
+
+    private void UpdateModToggleButton(ShortcutModOption? current, bool enabled)
+    {
+        if (_galleryToggle is null) return;
+        string text = T(enabled ? "Overlay.DisableMod" : "Overlay.EnableMod");
+        _galleryToggle.Content = text;
+        AutomationProperties.SetName(_galleryToggle, text);
+        // One request at a time from here; the deploy service also refuses a second change to the loader folder.
+        _galleryToggle.IsEnabled = current is not null && !_modToggleBusy;
+    }
+
+    // OV-14: the check comes first. With nothing to know it runs at once; otherwise the user reads it and goes on or
+    // cancels, and cancelling writes nothing.
+    private async Task BeginModToggleAsync()
+    {
+        if (_galleryCurrent is not { } current || _modToggleBusy) return;
+        SetModToggleBusy(true);
+        try
+        {
+            ShowModCheck(current.Path, [T("Overlay.ToggleChecking")], null);
+            OverlayModToggleCheck check = await _actions.CheckModToggleAsync(current.Path);
+            // The browsed Mod changed while reading: this check is for another one.
+            if (!string.Equals(_galleryCurrent?.Path, current.Path, StringComparison.OrdinalIgnoreCase)) return;
+            if (check.CanRun && check.Lines.Count == 0)
+            {
+                await RunModToggleAsync(current.Path, check);
+                return;
+            }
+            ShowModCheck(current.Path, [check.Title, .. check.Lines], check);
+        }
+        catch (Exception exception)
+        {
+            HideModCheck();
+            _actions.ReportFailure("Overlay Mod toggle", exception);
+        }
+        finally { SetModToggleBusy(false); }
+    }
+
+    private async Task RunModToggleAsync(string modPath, OverlayModToggleCheck check)
+    {
+        string message;
+        SetModToggleBusy(true);
+        try
+        {
+            ShowModCheck(modPath, [T("Overlay.ToggleRunning", OverlayModGallery.NameOf(Path.GetFileName(modPath)))], null);
+            message = await _actions.RunModToggleAsync(check);
+        }
+        finally { SetModToggleBusy(false); }
+        // The result stays until it is closed or another Mod is browsed.
+        ShowModCheck(modPath, [message], null);
+    }
+
+    private void SetModToggleBusy(bool busy)
+    {
+        _modToggleBusy = busy;
+        UpdateModToggleButton(_galleryCurrent, _galleryCurrent is { } current && _actions.IsModDeployed(current));
+    }
+
+    // The check's lines and, when it can run here, its buttons; a check that cannot shows only Close.
+    private void ShowModCheck(string modPath, IReadOnlyList<string> lines, OverlayModToggleCheck? check)
+    {
+        if (_galleryCheck is null) return;
+        _modToggleFor = modPath;
+        _galleryCheck.Children.Clear();
+        var text = new StackPanel { Spacing = 2 };
+        foreach (string line in lines.Where(line => line.Length > 0))
+        {
+            var block = new TextBlock { Text = line, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush };
+            AutomationProperties.SetAutomationId(block, "OverlayModCheckLine");
+            text.Children.Add(block);
+        }
+        var backing = new Border
+        {
+            Child = text, Background = ElementBrush, CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
+            Padding = new Thickness(10, 6, 10, 6)
+        };
+        _galleryCheck.Children.Add(backing);
+        bool asks = check is not null;
+        if (asks || lines.Count > 0 && !_modToggleBusy)
+        {
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+            if (check is { CanRun: true })
+            {
+                var confirm = new Button
+                {
+                    Content = T(check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
+                    Style = (Style)Application.Current.Resources["AccentButtonStyle"], AllowFocusOnInteraction = false,
+                    Padding = new Thickness(10, 2, 10, 3), FontSize = 12
+                };
+                AutomationProperties.SetAutomationId(confirm, "OverlayModConfirm");
+                confirm.Click += async (_, _) => await RunModToggleAsync(modPath, check);
+                buttons.Children.Add(confirm);
+            }
+            var close = new Button
+            {
+                Content = T(check is { CanRun: true } ? "Overlay.ToggleCancel" : "Overlay.ToggleClose"), Style = SecondaryButton, Foreground = TextBrush,
+                AllowFocusOnInteraction = false, Padding = new Thickness(10, 2, 10, 3), FontSize = 12
+            };
+            AutomationProperties.SetAutomationId(close, "OverlayModCancel");
+            close.Click += (_, _) =>
+            {
+                if (check is { CanRun: true }) ShowModCheck(modPath, [T("Overlay.ToggleCancelled")], null);
+                else HideModCheck();
+            };
+            buttons.Children.Add(close);
+            _galleryCheck.Children.Add(buttons);
+        }
+        _galleryCheck.Visibility = Visibility.Visible;
+        QueueFit();
+    }
+
+    private void HideModCheck()
+    {
+        _modToggleFor = null;
+        if (_galleryCheck is null) return;
+        _galleryCheck.Children.Clear();
+        _galleryCheck.Visibility = Visibility.Collapsed;
         QueueFit();
     }
 

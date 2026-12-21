@@ -1,0 +1,203 @@
+using System.Diagnostics;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+
+namespace IntegratedModManager.UI.Tests;
+
+// OV-14 and OV-15: enabling and disabling a Mod from the overlay's Mods page, through the main window's deploy service,
+// in copy and in link mode. The check comes first; cancelling writes nothing; a folder changed while the check is shown
+// stops the change; disabling never removes a repository folder or a folder IMM did not make.
+public sealed class OverlayToggleTests
+{
+    private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (watch.ElapsedMilliseconds > seconds * 1000) throw new TimeoutException(what + (state is null ? string.Empty : " — " + state()));
+            Thread.Sleep(100);
+        }
+    }
+
+    // What the Mods page shows, for a timeout's message.
+    private static string State(AppSession app, Window overlay)
+    {
+        AutomationElement? toggle = Find(overlay, "OverlayModToggle");
+        return $"toggle: {toggle?.Name} enabled={toggle?.IsEnabled}; lines: {string.Join(" / ", Lines(overlay))}; errors: {string.Join(" / ", app.Errors())}";
+    }
+
+    private static Window OpenModsPage(AppSession app)
+    {
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
+        Window? overlay = null;
+        WaitUntil(() => (overlay = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay");
+        Thread.Sleep(1200);
+        AppSession.ShowOverlayPage(overlay!, "OverlayModsTab");
+        return overlay!;
+    }
+
+    private static string WriteMod(AppSession session, string name, string ini)
+    {
+        string path = Path.Combine(session.TestData, "ModRepository", "TestCharacter", name);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "mod.ini"), ini);
+        return path;
+    }
+
+    private static AutomationElement Row(Window overlay, string name)
+        => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName(name)), name);
+
+    private static void Browse(AppSession app, Window overlay, string name)
+    {
+        AppSession.Invoke(Row(overlay, name));
+        WaitUntil(() => Row(overlay, name).HelpText.StartsWith(app.Text("Overlay.ModStateBrowsing"), StringComparison.Ordinal), name + " browsed");
+    }
+
+    private static string[] Lines(Window overlay)
+        => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModCheckLine")).Select(line => line.Name).ToArray();
+
+    private static AutomationElement? Find(Window overlay, string id) => overlay.FindFirstDescendant(cf => cf.ByAutomationId(id));
+
+    private static AutomationElement Toggle(Window overlay) => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModToggle"), "toggle");
+
+    // Clicks Enable or Disable and waits until the check or the result is shown.
+    private static string[] Click(AppSession app, Window overlay, string expected)
+    {
+        AutomationElement toggle = Toggle(overlay);
+        WaitUntil(() => toggle.IsEnabled && (expected.Length == 0 || toggle.Name == expected), "the " + expected + " button", state: () => State(app, overlay));
+        AppSession.Invoke(toggle);
+        string[] lines = [];
+        WaitUntil(() => (lines = Lines(overlay)).Length > 0 && !lines[0].StartsWith(app.Text("Overlay.ToggleChecking"), StringComparison.Ordinal)
+            && !lines[0].StartsWith(Running(app), StringComparison.Ordinal) && Toggle(overlay).IsEnabled, "the check or its result", state: () => State(app, overlay));
+        return lines;
+    }
+
+    private static string[] Confirm(AppSession app, Window overlay)
+    {
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModConfirm"), "confirm"));
+        string[] lines = [];
+        WaitUntil(() => Find(overlay, "OverlayModConfirm") is null && (lines = Lines(overlay)).Length > 0
+            && !lines[0].StartsWith(Running(app), StringComparison.Ordinal) && Toggle(overlay).IsEnabled, "the result", state: () => State(app, overlay));
+        return lines;
+    }
+
+    private static string Running(AppSession app) => app.Text("Overlay.ToggleRunning").Split("{0}")[0];
+
+    private static string Files(string folder) => string.Join("|", Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+        .Order(StringComparer.Ordinal).Select(file => Path.GetRelativePath(folder, file) + "=" + File.ReadAllText(file)));
+
+    private static bool IsLink(string path) => Directory.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+
+    [Fact]
+    public void Overlay_EnablesAndDisablesInCopyMode_AfterTheCheck()
+    {
+        string sourceC = string.Empty, sourceD = string.Empty;
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            // TestModC uses TestModA's keys, so enabling it shows the conflicts first. TestModD has a folder of its name
+            // in the loader that IMM did not make (other content, no record).
+            sourceC = WriteMod(session, "TestModC", File.ReadAllText(Path.Combine(session.TestData, "ModRepository", "TestCharacter", "TestModA", "mod.ini")));
+            sourceD = WriteMod(session, "TestModD", "[TextureOverrideD]\nhash = 1234abcd\n");
+            string foreign = Path.Combine(session.TestData, "Loader", "Mods", "TestModD");
+            Directory.CreateDirectory(foreign);
+            File.WriteAllText(Path.Combine(foreign, "mod.ini"), "; put here by hand\n");
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repositoryBefore = Files(Path.Combine(app.TestData, "ModRepository"));
+        string foreignBefore = Files(Path.Combine(loader, "TestModD"));
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 4, "four Mods");
+
+        // Enabling TestModC: the conflicts first; cancelling writes nothing.
+        Browse(app, overlay, "TestModC");
+        string[] check = Click(app, overlay, app.Text("Overlay.EnableMod"));
+        Assert.Equal(app.Text("Overlay.ToggleCheckEnable").Replace("{0}", "TestModC"), check[0]);
+        Assert.True(check.Length > 1, "the conflicts are listed");
+        Assert.NotNull(Find(overlay, "OverlayModConfirm"));
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCancel"), "cancel"));
+        WaitUntil(() => Lines(overlay).SequenceEqual([app.Text("Overlay.ToggleCancelled")]), "cancelled");
+        Assert.False(Directory.Exists(Path.Combine(loader, "TestModC")));
+
+        // Going on copies it in and records the copy; the gallery shows it enabled.
+        Click(app, overlay, app.Text("Overlay.EnableMod"));
+        Confirm(app, overlay);
+        Assert.Equal(Files(sourceC), Files(Path.Combine(loader, "TestModC")));
+        Assert.False(IsLink(Path.Combine(loader, "TestModC")));
+        app.WaitForSaved(shell => shell["CopyDeployments"]!.AsArray().Any(record => (string?)record!["SourceRelativePath"] == @"TestCharacter\TestModC"),
+            "TestModC's copy recorded");
+        WaitUntil(() => Row(overlay, "TestModC").HelpText.EndsWith(app.Text("Overlay.ModStateEnabled"), StringComparison.Ordinal), "TestModC enabled");
+
+        // Disabling IMM's own copy needs no check: the copy goes, the repository folder stays.
+        string[] removed = Click(app, overlay, app.Text("Overlay.DisableMod"));
+        Assert.Null(Find(overlay, "OverlayModConfirm"));
+        Assert.Single(removed);
+        WaitUntil(() => !Directory.Exists(Path.Combine(loader, "TestModC")), "TestModC's copy removed");
+        WaitUntil(() => Row(overlay, "TestModC").HelpText.EndsWith(app.Text("Overlay.ModStateNotEnabled"), StringComparison.Ordinal), "TestModC not enabled");
+
+        // A folder IMM did not make is left to the main window, whichever way the gallery counts it: only Close, and
+        // nothing changes.
+        Browse(app, overlay, "TestModD");
+        string[] external = Click(app, overlay, string.Empty);
+        Assert.Contains(app.Text("Overlay.ToggleExternalFolder").Replace("{0}", Path.Combine(loader, "TestModD")), external);
+        Assert.Null(Find(overlay, "OverlayModConfirm"));
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCancel"), "close"));
+        WaitUntil(() => Lines(overlay).Length == 0, "the check closed");
+
+        Assert.Equal(foreignBefore, Files(Path.Combine(loader, "TestModD")));
+        Assert.Equal(repositoryBefore, Files(Path.Combine(app.TestData, "ModRepository")));
+        Assert.True(Directory.Exists(sourceD));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
+    public void Overlay_EnablesAndDisablesInLinkMode_AndStopsWhenTheTargetChangesDuringTheCheck()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
+            // An empty loader folder: nothing enabled yet.
+            string loader = Path.Combine(session.TestData, "Loader", "Mods");
+            foreach (string folder in Directory.GetDirectories(loader)) Directory.Delete(folder, recursive: true);
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repository = Path.Combine(app.TestData, "ModRepository");
+        string repositoryBefore = Files(repository);
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 2, "two Mods");
+
+        // Nothing to know: TestModA is linked at once.
+        Browse(app, overlay, "TestModA");
+        Click(app, overlay, app.Text("Overlay.EnableMod"));
+        WaitUntil(() => IsLink(Path.Combine(loader, "TestModA")), "TestModA linked");
+        Assert.Equal(Path.Combine(repository, "TestCharacter", "TestModA"),
+            Directory.ResolveLinkTarget(Path.Combine(loader, "TestModA"), returnFinalTarget: false)!.FullName.TrimEnd('\\'));
+
+        // TestModB replaces the character's link; a folder put at its target while the check is shown stops the change
+        // before anything is written.
+        Browse(app, overlay, "TestModB");
+        string[] check = Click(app, overlay, app.Text("Overlay.EnableMod"));
+        Assert.Contains(app.Text("Overlay.ToggleReplacesSiblings").Replace("{0}", "TestModA"), check);
+        string intruder = Path.Combine(loader, "TestModB");
+        Directory.CreateDirectory(intruder);
+        File.WriteAllText(Path.Combine(intruder, "note.txt"), "made meanwhile");
+        string[] stopped = Confirm(app, overlay);
+        Assert.StartsWith(app.Text("LocalLibrary.StoppedBeforeAnyChange"), stopped[0], StringComparison.Ordinal);
+        Assert.True(IsLink(Path.Combine(loader, "TestModA")), "TestModA's link stays");
+        Assert.Equal("made meanwhile", File.ReadAllText(Path.Combine(intruder, "note.txt")));
+
+        // Checked again without it: TestModA's link goes and TestModB's comes.
+        Directory.Delete(intruder, recursive: true);
+        Click(app, overlay, app.Text("Overlay.EnableMod"));
+        Confirm(app, overlay);
+        Assert.True(IsLink(Path.Combine(loader, "TestModB")), "TestModB linked");
+        Assert.False(Directory.Exists(Path.Combine(loader, "TestModA")), "TestModA's link replaced");
+
+        // Disabling removes only the link; the repository keeps every file.
+        Click(app, overlay, app.Text("Overlay.DisableMod"));
+        WaitUntil(() => !Directory.Exists(Path.Combine(loader, "TestModB")), "TestModB's link removed");
+        Assert.Equal(repositoryBefore, Files(repository));
+        app.AssertNoErrors();
+    }
+}

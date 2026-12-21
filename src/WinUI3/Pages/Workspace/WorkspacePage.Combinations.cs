@@ -20,6 +20,7 @@ public sealed partial class WorkspacePage
         ApplyConfigurationProfileButton.Click += OnApplyConfigurationProfileClicked;
         DeleteConfigurationProfileButton.Click += OnDeleteConfigurationProfileClicked;
         _services.Combinations.BusyChanged += OnCombinationBusyChanged;
+        _services.ModToggle.DeployedElsewhere += OnModDeployedElsewhere;
     }
 
     private bool _isApplyingConfigurationProfileSelection;

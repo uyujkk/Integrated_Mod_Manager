@@ -188,31 +188,8 @@ internal sealed partial class InstallService(AppServices services)
         IReadOnlyList<(string? Candidate, ModIniConflictSummary Summary)> iniConflicts)
     {
         var sections = new List<string>();
-        AddSection(
-            T("IniConflicts.OverrideTheSameGameResourcesWhen"),
-            iniConflicts.Where(item => item.Summary.Kind == ModIniConflictKind.ResourceHash)
-                .Select(item => DescribeIniConflict(item.Candidate, item.Summary))
-                .ToList());
-        AddSection(
-            T("IniConflicts.UseTheSameShortcutOnePress"),
-            iniConflicts.Where(item => item.Summary.Kind == ModIniConflictKind.Shortcut)
-                .Select(item => DescribeIniConflict(item.Candidate, item.Summary))
-                .ToList());
-        AddSection(
-            T("IniConflicts.ContainMatchingRelativeFilePathsMay"),
-            fileConflicts);
-
-        return T("IniConflicts.ThePreInstallCheckFoundThese")
-            + Environment.NewLine + Environment.NewLine
-            + string.Join(Environment.NewLine + Environment.NewLine, sections);
-
-        void AddSection(string title, IReadOnlyList<string> lines)
+        foreach ((string title, IReadOnlyList<string> lines) in ConflictSections(fileConflicts, iniConflicts))
         {
-            if (lines.Count == 0)
-            {
-                return;
-            }
-
             string body = string.Join(Environment.NewLine, lines.Take(ConflictLinesPerGroup).Select(line => "• " + line));
             if (lines.Count > ConflictLinesPerGroup)
             {
@@ -221,6 +198,32 @@ internal sealed partial class InstallService(AppServices services)
             }
 
             sections.Add(title + Environment.NewLine + body);
+        }
+
+        return T("IniConflicts.ThePreInstallCheckFoundThese")
+            + Environment.NewLine + Environment.NewLine
+            + string.Join(Environment.NewLine + Environment.NewLine, sections);
+    }
+
+    /// <summary>
+    /// The pre-install check's findings by kind, each with its heading: shared game resources, shared shortcut keys,
+    /// shared file paths. Empty kinds are left out. The install dialog and the overlay (OV-14) show the same lines.
+    /// </summary>
+    public IReadOnlyList<(string Title, IReadOnlyList<string> Lines)> ConflictSections(
+        IReadOnlyList<string> fileConflicts,
+        IReadOnlyList<(string? Candidate, ModIniConflictSummary Summary)> iniConflicts)
+    {
+        var sections = new List<(string, IReadOnlyList<string>)>();
+        Add(T("IniConflicts.OverrideTheSameGameResourcesWhen"),
+            iniConflicts.Where(item => item.Summary.Kind == ModIniConflictKind.ResourceHash).Select(item => DescribeIniConflict(item.Candidate, item.Summary)).ToList());
+        Add(T("IniConflicts.UseTheSameShortcutOnePress"),
+            iniConflicts.Where(item => item.Summary.Kind == ModIniConflictKind.Shortcut).Select(item => DescribeIniConflict(item.Candidate, item.Summary)).ToList());
+        Add(T("IniConflicts.ContainMatchingRelativeFilePathsMay"), fileConflicts);
+        return sections;
+
+        void Add(string title, IReadOnlyList<string> lines)
+        {
+            if (lines.Count > 0) sections.Add((title, lines));
         }
     }
 
