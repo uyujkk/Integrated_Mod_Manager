@@ -577,10 +577,11 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         Grid.SetRow(pages, 1);
         // Mods: the Mods of a character as a gallery, to choose which one the overlay shows (OV-04).
         AddPage(pages, OverlayPage.Mods, BuildModsPage(), "OverlayModsScroll");
-        // Presets: the state slots, where a switch stands, and saving a preset.
+        // Presets: the state slots, where a switch stands, the repository's combination presets (OV-26) and saving a preset.
         var presets = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
         AddSlotSection(presets);
         AddHotApplyBar(presets);
+        AddCombinationSection(presets);
         var savePreset = _savePresetButton = new DropDownButton
         {
             Content = T("ShortcutPanel.SavePreset"), Foreground = TextBrush, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -715,6 +716,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         UpdateStatus();
         UpdateHotApply();
         UpdateModsPage(_shortcuts.ModOptions as ShortcutModOption[] ?? [], current);
+        UpdateCombinationSection();
         // Status-only updates never enumerate bindings or rebuild slots.
         if (!bindingsChanged) return;
         UpdateSlotSection();

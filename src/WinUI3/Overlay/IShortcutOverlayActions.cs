@@ -1,3 +1,4 @@
+using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -9,6 +10,9 @@ namespace ModFolderCopier.WinUI;
 /// and lays out; everything that reaches the game, the loader files or the presets stays behind this interface,
 /// implemented by ShortcutPanelService (by the window until stage J finish, step 8b), so moving the overlay changed none of it.
 /// </summary>
+/// <summary>A combination preset as the overlay's Presets page shows it.</summary>
+internal sealed record OverlayCombinationPreset(string Id, string Name, string? PreviewFile, IReadOnlyList<string> Mods, CombinationPresetPreview Preview);
+
 internal interface IShortcutOverlayActions
 {
     /// <summary>The app is closing; the overlay does nothing more.</summary>
@@ -66,6 +70,12 @@ internal interface IShortcutOverlayActions
 
     /// <summary>Sends F10 again for the last switch whose key did not go out, without writing again (OV-08).</summary>
     Task RetryReloadAsync();
+
+    /// <summary>
+    /// The selected repository's combination presets, each compared with the Mods the game has enabled (OV-26). Only
+    /// reads; applying them is not offered in the overlay yet.
+    /// </summary>
+    IReadOnlyList<OverlayCombinationPreset> CombinationPresets();
 
     Task ShowSlotGalleryAsync();
 
