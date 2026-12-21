@@ -76,6 +76,21 @@ public sealed class SameCharacterReplacementTests : IDisposable
     }
 
     [Fact]
+    public void ForTheOriginalLook_EveryDeployedModOfTheCharacterIsTaken()
+    {
+        string a = Mod("Hero", "OutfitA"), b = Mod("Hero", "OutfitB");
+        string weapon = Mod("Hero Weapons", "Sword");
+        DirectoryLinkDeployment.CreateJunction(Deployed(a), a);
+        Copy(b);
+        Copy(weapon);
+
+        SameCharacterReplacement found = SameCharacterReplacement.FindAll(Path.Combine(Repository, "Hero"), Repository, Loader, (_, _) => true);
+
+        Assert.Equal(new[] { Deployed(a), Deployed(b) }.Order(StringComparer.OrdinalIgnoreCase), found.Replace);
+        Assert.Throws<InvalidOperationException>(() => SameCharacterReplacement.FindAll(Repository, Repository, Loader, (_, _) => true));
+    }
+
+    [Fact]
     public void NothingDeployed_ReplacesNothing()
     {
         string b = Mod("Hero", "OutfitB");

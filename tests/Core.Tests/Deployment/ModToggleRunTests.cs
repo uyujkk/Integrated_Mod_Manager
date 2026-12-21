@@ -182,6 +182,48 @@ public sealed class ModToggleRunTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingSeveralFolders_RemovesEachAndForgetsTheirRecords()
+    {
+        string red = Mod("Hero", "Red"), blue = Mod("Hero", "Blue"), coat = Mod("Friend", "Coat");
+        var steps = new TestSteps(this, red, links: false);
+        foreach (string mod in new[] { red, blue, coat })
+            Assert.True((await ModToggleRun.RunAsync(Install(mod), new TestSteps(this, mod, links: false, steps.Records))).Succeeded);
+        string coatBefore = State(Deployed(coat));
+        var removeSteps = new TestSteps(this, red, links: false, steps.Records);
+
+        ModToggleResult result = await ModToggleRun.RunAsync(new ModToggleRequest(ModToggleKind.Remove, Deployed(red), [Deployed(blue)]), removeSteps);
+
+        Assert.True(result.Succeeded);
+        Assert.False(Directory.Exists(Deployed(red)));
+        Assert.False(Directory.Exists(Deployed(blue)));
+        Assert.Equal(coatBefore, State(Deployed(coat)));
+        Assert.Equal([Deployed(coat)], removeSteps.Records.Select(record => record.DeployedPath));
+    }
+
+    [Fact]
+    public async Task RemovingSeveralFolders_WhenTheSecondChangedAfterTheBackup_PutsTheFirstBack()
+    {
+        string red = Mod("Hero", "Red"), blue = Mod("Hero", "Blue");
+        var steps = new TestSteps(this, red, links: false);
+        foreach (string mod in new[] { red, blue })
+            Assert.True((await ModToggleRun.RunAsync(Install(mod), new TestSteps(this, mod, links: false, steps.Records))).Succeeded);
+        string redBefore = State(Deployed(red));
+        var removeSteps = new TestSteps(this, red, links: false, steps.Records)
+        {
+            AfterBackup = () => File.WriteAllText(Path.Combine(Deployed(blue), "mod.ini"), "Edited by the user")
+        };
+
+        ModToggleResult result = await ModToggleRun.RunAsync(new ModToggleRequest(ModToggleKind.Remove, Deployed(red), [Deployed(blue)]), removeSteps);
+
+        Assert.Equal(ModToggleStage.RemoveOld, result.FailedStage);
+        Assert.Equal([Deployed(red)], result.Touched);
+        Assert.True(removeSteps.RolledBack);
+        Assert.Equal(redBefore, State(Deployed(red)));
+        Assert.Equal("Edited by the user", File.ReadAllText(Path.Combine(Deployed(blue), "mod.ini")));
+        Assert.Equal(2, removeSteps.Records.Count);
+    }
+
+    [Fact]
     public async Task LinkInstall_FailingAfterTheLinkIsPlaced_RemovesOnlyThatLink()
     {
         string old = Mod("Hero", "Blue");

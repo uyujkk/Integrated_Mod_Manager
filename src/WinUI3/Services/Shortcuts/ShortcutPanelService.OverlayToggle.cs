@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Shortcuts;
 
 namespace ModFolderCopier.WinUI;
 
@@ -52,8 +53,45 @@ internal sealed partial class ShortcutPanelService
             && string.Equals(ModDeploymentLayout.CharacterFolder(repository.SourcePath, other.Path), character, StringComparison.OrdinalIgnoreCase));
     }
 
+    async Task<OverlayModToggleCheck> IShortcutOverlayActions.CheckRestoreOriginalAsync(string character)
+    {
+        string title = T("Overlay.RestoreCheckTitle", character);
+        // The character's folder, from the Mods the overlay lists under that name.
+        string? folder = _shortcuts.ModOptions
+            .Where(option => string.Equals(OverlayModGallery.CharacterOf(option.Label), character, StringComparison.OrdinalIgnoreCase))
+            .Select(option => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(option.Path)))
+            .FirstOrDefault(path => path is not null);
+        if (folder is null) return new(false, title, [T("Overlay.RestoreNothing", character)], false, null, Restores: true);
+        RestoreOriginalCheck check = await _services.ModToggle.CheckRestoreOriginalAsync(folder);
+        if (check.Plan is not { } plan) return new(false, title, [check.Refused ?? string.Empty], false, null, Restores: true);
+
+        string separator = T("Common.ListSeparator");
+        var lines = new List<string>();
+        if (plan.Remove.Count > 0) lines.Add(T("Overlay.RestoreWillDisable", string.Join(separator, plan.Remove.Select(Path.GetFileName))));
+        else lines.Add(T("Overlay.RestoreNothing", character));
+        if (plan.Kept.Count > 0) lines.Add(T("Overlay.ToggleKeepsSiblings", string.Join(separator, plan.Kept.Select(Path.GetFileName))));
+        if (plan.SharedWith.Count > 0) lines.Add(T("Overlay.RestoreShared", string.Join(separator, plan.SharedWith)));
+        return new(false, title, lines, plan.Remove.Count > 0, plan, Restores: true);
+    }
+
     async Task<string> IShortcutOverlayActions.RunModToggleAsync(OverlayModToggleCheck check)
     {
+        if (check.Plan is RestoreOriginalPlan restore)
+        {
+            string? browsed = _shortcuts.SelectedMod?.Path;
+            ModToggleOutcome restored = await _services.ModToggle.RunRestoreOriginalAsync(restore);
+            if (_services.IsClosing) return restored.Message ?? string.Empty;
+            // The overlay keeps showing the Mod it showed, now disabled, rather than none.
+            if (browsed is not null && _shortcuts.SelectedMod is null
+                && _shortcuts.ModOptions.FirstOrDefault(option => string.Equals(option.Path, browsed, StringComparison.OrdinalIgnoreCase)) is { } kept)
+            {
+                _shortcuts.SelectedMod = kept;
+                await LoadShortcutSelectionAsync();
+            }
+            _shortcuts.StatusText = restored.Message ?? string.Empty;
+            RefreshShortcutOverlay();
+            return restored.Message ?? string.Empty;
+        }
         if (check.Plan is not ModTogglePlan plan) return string.Empty;
         ModToggleOutcome outcome = await _services.ModToggle.RunCheckedAsync(plan);
         string text = outcome.Message ?? string.Empty;
