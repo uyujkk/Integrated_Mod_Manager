@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Layout;
+using IntegratedModManager.Core.Presets;
 
 namespace ModFolderCopier.WinUI;
 
@@ -22,6 +23,7 @@ public sealed partial class ShortcutPageViewModel
     private bool _overlayAutoContrast;
     private bool _overlaySlotSwitchEnabled;
     private bool _overlayCompactSlots;
+    private HotApplyStatus? _hotApply;
     private bool _capturePresetPreviews;
     private bool _keepMenuStateVariables;
     private bool _characterFollowEnabled;
@@ -54,6 +56,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>The overlay's slots are text only, without their pictures.</summary>
     public bool OverlayCompactSlots { get => _overlayCompactSlots; set => SetProperty(ref _overlayCompactSlots, value); }
+
+    /// <summary>Where the last slot switch from the overlay stands (OV-08); null once dismissed.</summary>
+    public HotApplyStatus? HotApply { get => _hotApply; set => SetProperty(ref _hotApply, value); }
 
     /// <summary>Presets saved from the overlay get a game screenshot; the user agreed to the privacy notice.</summary>
     public bool CapturePresetPreviews { get => _capturePresetPreviews; set => SetProperty(ref _capturePresetPreviews, value); }

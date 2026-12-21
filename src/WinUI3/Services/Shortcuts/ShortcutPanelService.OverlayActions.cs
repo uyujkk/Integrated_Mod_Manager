@@ -60,6 +60,8 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     Task IShortcutOverlayActions.SwitchSlotAsync(string slotId, string modPath) => _services.Slots.SwitchSlotFromOverlayAsync(slotId, modPath);
 
+    Task IShortcutOverlayActions.RetryReloadAsync() => _services.Slots.RetryOverlayReloadAsync();
+
     Task IShortcutOverlayActions.ShowSlotGalleryAsync() => ShowOverlaySlotGalleryAsync();
 
     Task IShortcutOverlayActions.FrameCurrentSlotPictureAsync() => FrameCurrentSlotPreviewAsync();

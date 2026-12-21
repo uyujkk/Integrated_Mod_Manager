@@ -247,9 +247,25 @@ internal sealed partial class SlotService(AppServices services)
     // Applied only when the key went out and the file kept the expected bytes throughout (review finding 17).
     internal async Task<(string Text, bool Applied)> HotReloadLoaderWithResultAsync(string userIni, Action? keySent, byte[]? expected)
     {
+        LoaderHotReloadResult? result = await HotReloadLoaderResultAsync(userIni, keySent, expected);
+        return result is null ? (T("HotReload.NotArmed"), false)
+            : (ReloadText(result), HotApplyStatus.FromReload(string.Empty, result).Stage == HotApplyStage.CheckInGame);
+    }
+
+    private string ReloadText(LoaderHotReloadResult result) => result switch
+    {
+        { Overwritten: true } => T("HotReload.OverwrittenBeforeReload"),
+        { ReloadSent: false } => T("HotReload.KeyNotSent", result.SendError ?? string.Empty),
+        { FileKept: false } => T("HotReload.FileOverwritten"),
+        _ => T("HotReload.ReloadSent")
+    };
+
+    // Null when no game window is armed: nothing was sent.
+    private async Task<LoaderHotReloadResult?> HotReloadLoaderResultAsync(string userIni, Action? keySent, byte[]? expected)
+    {
         if (!CanHotReloadLoader || _shortcuts.SelectedTarget is not ShortcutTarget target)
         {
-            return (T("HotReload.NotArmed"), false);
+            return null;
         }
 
         var plan = new ShortcutKeyPlan([LoaderReloadKey], []);
@@ -262,13 +278,7 @@ internal sealed partial class SlotService(AppServices services)
                 keySent?.Invoke();
             },
             LoaderHotReload.DefaultHold, expected: expected);
-        return result switch
-        {
-            { Overwritten: true } => (T("HotReload.OverwrittenBeforeReload"), false),
-            { ReloadSent: false } => (T("HotReload.KeyNotSent", result.SendError ?? string.Empty), false),
-            { FileKept: false } => (T("HotReload.FileOverwritten"), false),
-            _ => (T("HotReload.ReloadSent"), true)
-        };
+        return result;
     }
 
     // The checkbox restore dialogs show next to "I have fully closed the game".
@@ -318,6 +328,9 @@ internal sealed partial class SlotService(AppServices services)
 
         IsRestoring = true;
         _shortcuts.SendInProgress = true;
+        _reloadRetry = null;
+        // Each stage shows in the overlay (OV-08): preparing, written, F10 sent, then "check in game" or why it stopped.
+        _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.Preparing, slot.Name);
         try
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -327,35 +340,108 @@ internal sealed partial class SlotService(AppServices services)
             ModPersistentRuntimeRestorePlan plan = await Task.Run(() => ModPersistentPresetEngine.PlanRuntimeRestore(modPath, deployedName, userIni, values));
             slot.Values = [.. values];
             await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan));
-            long written = clock.ElapsedMilliseconds;
-            // The file stays read-only for a few seconds after the key, so report the switch as soon as the key is out.
-            (string text, bool applied) = await HotReloadLoaderWithResultAsync(userIni, () =>
-            {
-                TraceStartupStage($"Slot switch: values written {written} ms, reload key sent {clock.ElapsedMilliseconds} ms");
-                _shortcuts.StatusText = $"{slot.Name} · " + T("HotReload.Applying");
-                _overlay.InvalidateSlots();
-                RefreshShortcutOverlay(bindingsChanged: true);
-            }, plan.Edit.UpdatedBytes);
-            _shortcuts.StatusText = $"{slot.Name} · " + text;
-            // Shown as the active slot only once the loader read its values (review finding 17).
-            if (applied) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
-            SaveShellConfig();
+            _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.Written, slot.Name);
+            TraceStartupStage($"Slot switch: values written {clock.ElapsedMilliseconds} ms");
+            await ReloadWrittenSlotAsync(slot, userIni, plan.Edit.UpdatedBytes);
         }
         catch (Exception ex)
         {
-            LogApplicationIssue("Overlay slot switch", ex);
-            _shortcuts.ReportError(T("HotReload.SwitchFailed", slot.Name) + ex.Message);
+            ReportOverlaySwitchFailure(slot, ex);
         }
         finally
         {
-            IsRestoring = false;
-            _shortcuts.SendInProgress = false;
+            EndOverlaySwitch();
+        }
+    }
+
+    // The values of the last overlay switch whose F10 did not go out: sending it again finishes that switch.
+    private (string SlotId, string UserIni, byte[] Expected)? _reloadRetry;
+
+    /// <summary>
+    /// Sends F10 again for the last overlay switch whose key did not go out (OV-08). Nothing is deployed or written:
+    /// the values are still in d3dx_user.ini, and if the loader saved over them meanwhile no key is sent.
+    /// </summary>
+    internal async Task RetryOverlayReloadAsync()
+    {
+        if (_savingOverlaySinglePreset || _applyingCombinationProfile) return;
+        if (_reloadRetry is not { } retry || _shortcuts.HotApply is not { CanRetryReload: true }) return;
+        if (IsRestoring || _shortcuts.SendInProgress)
+        {
+            _shortcuts.StatusText = T("HotReload.StillApplying");
+            return;
+        }
+        if (Items.FirstOrDefault(item => item.Id == retry.SlotId) is not { } slot)
+        {
+            _reloadRetry = null;
+            _shortcuts.HotApply = null;
+            return;
+        }
+        if (!CanHotReloadLoader)
+        {
+            // The values stay written and the retry stays offered.
+            _shortcuts.StatusText = T("HotReload.NotArmed");
+            RefreshShortcutOverlay(bindingsChanged: true);
+            return;
+        }
+
+        IsRestoring = true;
+        _shortcuts.SendInProgress = true;
+        _reloadRetry = null;
+        _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.Written, slot.Name);
+        try
+        {
+            await ReloadWrittenSlotAsync(slot, retry.UserIni, retry.Expected);
+        }
+        catch (Exception ex)
+        {
+            ReportOverlaySwitchFailure(slot, ex);
+        }
+        finally
+        {
+            EndOverlaySwitch();
+        }
+    }
+
+    // F10 for values already written; the file stays read-only for a few seconds after the key, so the overlay shows
+    // "sent" as soon as the key is out.
+    private async Task ReloadWrittenSlotAsync(ModPersistentSlot slot, string userIni, byte[] expected)
+    {
+        LoaderHotReloadResult? result = await HotReloadLoaderResultAsync(userIni, () =>
+        {
+            _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.ReloadSent, slot.Name);
+            _shortcuts.StatusText = $"{slot.Name} · " + T("HotReload.Applying");
             _overlay.InvalidateSlots();
-            if (!_services.IsClosing)
-            {
-                RefreshShortcutOverlay(bindingsChanged: true);
-                RefreshPersistentSlotControls();
-            }
+            RefreshShortcutOverlay(bindingsChanged: true);
+        }, expected);
+        // Disarmed between the check and the key: the values are written, only F10 is missing.
+        HotApplyStatus status = result is null
+            ? new HotApplyStatus(HotApplyStage.Failed, slot.Name, HotApplyFailure.KeyNotSent, T("HotReload.NotArmed"))
+            : HotApplyStatus.FromReload(slot.Name, result);
+        _shortcuts.StatusText = $"{slot.Name} · " + (result is null ? T("HotReload.KeyNotSent", T("HotReload.NotArmed")) : ReloadText(result));
+        _shortcuts.HotApply = status;
+        if (status.CanRetryReload) _reloadRetry = (slot.Id, userIni, expected);
+        // Shown as the active slot only once the loader read its values (review finding 17).
+        if (status.Stage == HotApplyStage.CheckInGame) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
+        SaveShellConfig();
+    }
+
+    // The overlay shows the failure in its apply bar (OV-08); the page and the status icon get the same text.
+    private void ReportOverlaySwitchFailure(ModPersistentSlot slot, Exception ex)
+    {
+        LogApplicationIssue("Overlay slot switch", ex);
+        _shortcuts.StatusText = T("HotReload.SwitchFailed", slot.Name) + ex.Message;
+        _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.Failed, slot.Name, HotApplyFailure.Error, ex.Message);
+    }
+
+    private void EndOverlaySwitch()
+    {
+        IsRestoring = false;
+        _shortcuts.SendInProgress = false;
+        _overlay.InvalidateSlots();
+        if (!_services.IsClosing)
+        {
+            RefreshShortcutOverlay(bindingsChanged: true);
+            RefreshPersistentSlotControls();
         }
     }
 

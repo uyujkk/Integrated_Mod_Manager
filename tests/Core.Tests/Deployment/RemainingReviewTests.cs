@@ -236,10 +236,12 @@ public sealed class RemainingReviewTests : IDisposable
         // 11: an added Mod gets a state in a preset with loader values.
         Assert.Contains("PersistentStates.Add(", Method(Read("Pages", "Workspace", "WorkspacePage.BatchModActions.cs"), "AddModsToPresetAsync").ToString(), StringComparison.Ordinal);
 
-        // 17: the overlay switch passes what it wrote, and marks the slot active only when the loader read it.
-        string swap = Method(Read("Services", "Slots", "SlotService.cs"), "SwitchSlotFromOverlayAsync").ToString();
-        Assert.Contains("plan.Edit.UpdatedBytes", swap, StringComparison.Ordinal);
-        Assert.Contains("if (applied) slot.ActivatedAtUtc", swap, StringComparison.Ordinal);
+        // 17: the overlay switch passes what it wrote, and marks the slot active only when the loader read it (since
+        // OV-08 in the reload step, which a retry of F10 shares).
+        string slots = Read("Services", "Slots", "SlotService.cs");
+        string swap = Method(slots, "SwitchSlotFromOverlayAsync").ToString();
+        Assert.Contains("ReloadWrittenSlotAsync(slot, userIni, plan.Edit.UpdatedBytes)", swap, StringComparison.Ordinal);
+        Assert.Contains("if (status.Stage == HotApplyStage.CheckInGame) slot.ActivatedAtUtc", Method(slots, "ReloadWrittenSlotAsync").ToString(), StringComparison.Ordinal);
 
         // 20: a link out of the repository is removed on its own, never through a backup that refuses it.
         string library = Read("Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
