@@ -13,6 +13,16 @@ namespace ModFolderCopier.WinUI;
 /// <summary>A combination preset as the overlay's Presets page shows it.</summary>
 internal sealed record OverlayCombinationPreset(string Id, string Name, string? PreviewFile, IReadOnlyList<string> Mods, CombinationPresetPreview Preview);
 
+/// <summary>
+/// What enabling or disabling a Mod from the overlay would do (OV-14), read without writing anything.
+/// </summary>
+/// <param name="Enable">The Mod is not enabled, so the action enables it.</param>
+/// <param name="Title">The heading of the check.</param>
+/// <param name="Lines">What the user should know first: links of the same character it replaces, conflicts, or why it cannot run here.</param>
+/// <param name="CanRun">The overlay may run it; otherwise only the main window can (a folder IMM did not make) or nothing can.</param>
+/// <param name="Plan">The plan to run, passed back unchanged.</param>
+internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan);
+
 internal interface IShortcutOverlayActions
 {
     /// <summary>The app is closing; the overlay does nothing more.</summary>
@@ -97,6 +107,19 @@ internal interface IShortcutOverlayActions
 
     /// <summary>A Mod's picture for the Mods page (OV-04), decoded small; null when it has none or it cannot be read.</summary>
     Task<ImageSource?> LoadModPictureAsync(string modPath, int decodeWidth);
+
+    /// <summary>
+    /// Reads what enabling or disabling the Mod would do, with the main window's checks (OV-14): its links of the same
+    /// character, shared files and INI sections, and folders IMM did not make, which only the main window handles.
+    /// Writes nothing.
+    /// </summary>
+    Task<OverlayModToggleCheck> CheckModToggleAsync(string modPath);
+
+    /// <summary>
+    /// Runs a check the user agreed to (OV-15) through the shared deploy service: one change per loader folder, checked
+    /// again before any write. Returns the message to show.
+    /// </summary>
+    Task<string> RunModToggleAsync(OverlayModToggleCheck check);
 
     /// <summary>Opens a Mod's folder in Explorer.</summary>
     void OpenModFolder(string modPath);

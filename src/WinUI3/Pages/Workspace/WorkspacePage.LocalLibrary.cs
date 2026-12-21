@@ -901,6 +901,19 @@ public sealed partial class WorkspacePage
         SelectSecondLevelByPath(item.Path);
     }
 
+    // A Mod enabled or disabled from the overlay or a shortcut (OV-15): the lists show it, unless the page is busy with
+    // its own change, which reads them again when it ends.
+    private async void OnModDeployedElsewhere(object? sender, string modPath)
+    {
+        try
+        {
+            if (IsWorkspaceBusy) return;
+            await RefreshListsAsync();
+            SelectSecondLevelByPath(_services.Workspace.CurrentModPath ?? modPath);
+        }
+        catch (Exception ex) { _host.LogApplicationIssue("Refresh after an overlay toggle", ex); }
+    }
+
     void IModToggleView.SetBusy(bool busy) => SetBusyState(busy);
 
     void IModToggleView.ShowProgress(int percent, string message) => UpdateProgress(percent, message);

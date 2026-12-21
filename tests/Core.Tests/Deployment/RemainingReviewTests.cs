@@ -728,21 +728,24 @@ public sealed class RemainingReviewTests : IDisposable
         // 2: what the user agreed to is checked again after the backup, and a copy never goes into an existing folder.
         // The checks live in the body the single-flight wrapper runs (external review P2-10).
         // OV-12: the plan and questions are the shared deploy service's, the order of the change Core's ModToggleRun.
+        // OV-14: what is at the target is read without asking (InspectAsync), then asked about, then run.
         string toggle = Method(service, "ToggleOnceAsync").ToString();
-        int seen = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath));", StringComparison.Ordinal);
+        Assert.Contains("ModInstallTransactions.StateOf(targetPath));", Method(service, "InspectAsync").ToString(), StringComparison.Ordinal);
+        int seen = toggle.IndexOf("await InspectAsync(", StringComparison.Ordinal);
         int asked = toggle.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
-        int runs = toggle.IndexOf("ModToggleRun.RunAsync(request, steps)", StringComparison.Ordinal);
+        int runs = toggle.IndexOf("await RunPlanAsync(plan, repository, view)", StringComparison.Ordinal);
         Assert.True(seen > 0 && seen < asked && asked < runs);
+        Assert.Contains("ModToggleRun.RunAsync(request, steps)", Method(service, "RunPlanAsync").ToString(), StringComparison.Ordinal);
         string run = Method(ToggleRunSource(), "RunAsync").ToString();
         int backup = run.IndexOf("steps.BackUpAsync()", StringComparison.Ordinal);
         int recheck = run.IndexOf("steps.CheckStillAgreedAsync()", StringComparison.Ordinal);
         int change = run.IndexOf("steps.RemoveAsBackedUpAsync(backup, request.TargetPath)", StringComparison.Ordinal);
         Assert.True(backup > 0 && backup < recheck && recheck < change);
         string again = Method(service, "CheckStillAgreedAsync").ToString();
-        Assert.Contains("ModInstallTransactions.StateOf(targetPath) == seenTarget", again, StringComparison.Ordinal);
-        Assert.Contains("IsStillSelected(repositoryId, repositorySource, targetDir)", again, StringComparison.Ordinal);
+        Assert.Contains("ModInstallTransactions.StateOf(plan.TargetPath) == plan.SeenTarget", again, StringComparison.Ordinal);
+        Assert.Contains("IsStillSelected(plan.RepositoryId, plan.RepositorySource, plan.TargetDir)", again, StringComparison.Ordinal);
         Assert.Contains("CreateInstallTransactionAsync(", Method(service, "BackUpAsync").ToString(), StringComparison.Ordinal);
-        Assert.Contains("IsInRepository(modPath, repository)", toggle, StringComparison.Ordinal);
+        Assert.Contains("IsInRepository(modPath, repository)", Method(service, "Validate").ToString(), StringComparison.Ordinal);
         string copy = Method(service, "CopyDirectoryWithProgressAsync").ToString();
         Assert.Contains("Directory.Move(targetPath, fullTarget)", copy, StringComparison.Ordinal);
         Assert.Contains("overwrite: false", copy, StringComparison.Ordinal);

@@ -16,7 +16,35 @@ internal interface IModToggleView
 /// <param name="Ran">It changed or tried to change the loader folder: the lists are read again.</param>
 /// <param name="Result">The change itself, when it got that far.</param>
 /// <param name="BusyWith">Another change to the same loader folder was running, so this one did not start (OV-13).</param>
-internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null, DeploymentContext? BusyWith = null);
+/// <param name="Message">What to tell the user: the status after a change, why it stopped, or why it did not start.</param>
+internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null, DeploymentContext? BusyWith = null, string? Message = null);
+
+/// <summary>
+/// What enabling or disabling one Mod would do, read without asking anything or writing anything (OV-14): what is at
+/// the Mod's folder in the loader now, the character's links it would replace, and the files and INI sections it
+/// shares with Mods already enabled. The change itself checks again that the folders are still as seen here.
+/// </summary>
+internal sealed record ModTogglePlan(
+    string ModPath, string ModName, string TargetDir, string TargetPath, string RepositoryId, string RepositorySource,
+    bool TargetExists, string SeenTarget, bool ExternalFolder, bool ForeignLink, string? ForeignLinkTo, bool ForeignLinkOutside,
+    IReadOnlyList<string> SiblingLinks, IReadOnlyDictionary<string, string> SeenSiblings,
+    IReadOnlyList<string> FileConflicts, IReadOnlyList<ModIniConflictSummary> IniConflicts, string? Problem)
+{
+    /// <summary>Removing the deployed folder, or putting the Mod there.</summary>
+    public ModToggleKind Kind => TargetExists ? ModToggleKind.Remove : ModToggleKind.Install;
+
+    /// <summary>
+    /// A folder the manager did not make, or a link to somewhere else, has the Mod's name: only the main window may
+    /// remove it, after its own question. The overlay never takes it over by default.
+    /// </summary>
+    public bool NeedsMainWindow => ExternalFolder || ForeignLink;
+
+    /// <summary>The Mod shares files or INI sections with Mods already enabled.</summary>
+    public bool HasConflicts => FileConflicts.Count > 0 || IniConflicts.Count > 0;
+}
+
+/// <summary>A plan, or why there is none (no loader folder, another repository, overlapping folders).</summary>
+internal sealed record ModToggleCheck(ModTogglePlan? Plan, string? Refused);
 
 /// <summary>
 /// Enables or disables one Mod of the selected repository (OV-12): moved from the workspace page so the main window,
@@ -37,6 +65,12 @@ internal sealed class ModToggleService(AppServices services)
         => services.Dialogs.DangerConfirmAsync(title, content, primaryText);
 
     private void ShowAppNotification(string message) => services.Status.Notify(message);
+
+    /// <summary>
+    /// A Mod was enabled or disabled from somewhere other than the repository page (the overlay, a shortcut): the page
+    /// reads its lists again. The argument is the Mod's folder.
+    /// </summary>
+    public event EventHandler<string>? DeployedElsewhere;
 
     /// <summary>
     /// Enables <paramref name="modPath"/> in <paramref name="targetRoot"/> when it is not deployed there, or disables it
@@ -60,40 +94,9 @@ internal sealed class ModToggleService(AppServices services)
 
     private async Task<ModToggleOutcome> ToggleOnceAsync(string modPath, string modName, string targetRoot, IModToggleView? view)
     {
-        if (services.OnlineDownloads.HasDownloadInto(modPath))
+        if (Validate(modPath, targetRoot, out Refusal? refusal) is not var (repository, targetDir, targetPath))
         {
-            await ShowMessageAsync(T("LocalLibrary.DownloadStillRunning", Path.GetFileName(Path.TrimEndingDirectorySeparator(modPath))),
-                T("LocalLibrary.CannotContinue"));
-            return new(false);
-        }
-        string targetDir = targetRoot.Trim();
-        if (string.IsNullOrWhiteSpace(targetDir) || !Directory.Exists(targetDir))
-        {
-            await ShowMessageAsync(T("LocalLibrary.ChooseAValidTargetFolderFirst"), T("LocalLibrary.TargetFolderNotSet"));
-            return new(false);
-        }
-
-        string targetPath = ModDeploymentLayout.DeployedPath(targetDir, modPath);
-        WorkspaceRepository? repository = services.Repositories.Selected;
-        if (repository is null)
-        {
-            await ShowMessageAsync(T("Common.SelectARepositoryFirst"), T("LocalLibrary.CannotContinue"));
-            return new(false);
-        }
-        // A Mod of the repository switched away from is never deployed into this one (PR #200 re-check).
-        if (!IsInRepository(modPath, repository))
-        {
-            await ShowMessageAsync(T("LocalLibrary.ModNotInSelectedRepository", modPath), T("LocalLibrary.CannotContinue"));
-            return new(false);
-        }
-        repository.TargetPath = targetDir;
-        string repositoryId = repository.Id, repositorySource = repository.SourcePath;
-
-        // Issue #105: a loader folder inside the repository (or the other way round, or the same folder through a
-        // link) would make this Mod's deployed folder its own source; stop before any backup, copy or delete.
-        if (FindDeploymentOverlap(repository.SourcePath, targetDir, modPath, targetPath) is (string source, string target))
-        {
-            await ShowMessageAsync(T("LocalLibrary.PathsOverlap", source, target), T("LocalLibrary.CannotContinue"));
+            await ShowMessageAsync(refusal!.Message, refusal.Title);
             return new(false);
         }
 
@@ -102,38 +105,152 @@ internal sealed class ModToggleService(AppServices services)
             return new(false);
         }
 
-        bool targetExists = Directory.Exists(targetPath);
-        // What the user is asked about below; it must still be there when the change starts (PR #200 re-check).
-        string seenTarget = await Task.Run(() => ModInstallTransactions.StateOf(targetPath));
+        ModTogglePlan plan = await InspectAsync(repository, modPath, modName, targetDir, targetPath);
         // Issue #107: a copied folder with this Mod's name that the manager did not make is the user's; say so first.
+        if (plan.ExternalFolder
+            && !await ShowDangerConfirmAsync(T("LocalLibrary.RemoveExternalFolder", targetPath), T("LocalLibrary.ExternalFolder"), T("Dialogs.Remove")))
+            return new(false);
+        // Issue #154: a link with this Mod's name that points somewhere else is not ours; removing it only removes the
+        // link, but say so first.
+        if (plan.ForeignLink)
+        {
+            // A backup refuses a link out of the repository, so such a link is removed on its own, without one, and
+            // the message says it cannot be undone (review finding 20). The folder it points to is never touched.
+            string question = T("LocalLibrary.RemoveForeignLink", targetPath, plan.ForeignLinkTo ?? "?")
+                + (plan.ForeignLinkOutside ? "\n" + T("LocalLibrary.ForeignLinkRemovedWithoutBackup") : string.Empty);
+            if (!await ShowDangerConfirmAsync(question, T("LocalLibrary.ForeignLink"), T("Dialogs.Remove"))) return new(false);
+            if (plan.ForeignLinkOutside)
+            {
+                await RemoveForeignLinkAsync(modName, targetPath, plan.ForeignLinkTo, view);
+                return new(true);
+            }
+        }
+        if (plan.Problem is { } problem)
+        {
+            await ShowMessageAsync(problem, T("LocalLibrary.CannotContinue"));
+            return new(false);
+        }
+        if (plan.HasConflicts && !await services.Install.ConfirmInstallConflictsAsync(plan.FileConflicts,
+                plan.IniConflicts.Select(summary => ((string?)null, summary)).ToArray()))
+        {
+            return new(false);
+        }
+
+        ModToggleOutcome outcome = await RunPlanAsync(plan, repository, view);
+        if (outcome.Result?.Error is not null) await ShowMessageAsync(outcome.Message!, T("LocalLibrary.Error"));
+        return outcome;
+    }
+
+    /// <summary>
+    /// What enabling or disabling <paramref name="modPath"/> in the selected repository's loader folder would do, for
+    /// the overlay (OV-14): nothing is asked and nothing is written, broken links are left alone. Run it with
+    /// <see cref="RunCheckedAsync"/>.
+    /// </summary>
+    public async Task<ModToggleCheck> CheckAsync(string modPath, string modName)
+    {
+        string targetRoot = services.Repositories.Selected?.TargetPath ?? string.Empty;
+        if (Validate(modPath, targetRoot, out Refusal? refusal) is not var (repository, targetDir, targetPath)) return new(null, refusal!.Message);
+        ModTogglePlan plan = await InspectAsync(repository, modPath, modName, targetDir, targetPath);
+        return new(plan, plan.Problem);
+    }
+
+    /// <summary>
+    /// Runs a plan the user agreed to in the overlay (OV-14, OV-15). It takes the loader folder like any toggle (OV-13);
+    /// the change checks again that the repository, the Mod and every folder it changes are still as planned, and
+    /// stops before any write when one is not. Nothing is asked: the result is the message to show.
+    /// </summary>
+    public async Task<ModToggleOutcome> RunCheckedAsync(ModTogglePlan plan)
+    {
+        if (plan.NeedsMainWindow || plan.Problem is not null) throw new InvalidOperationException("The plan needs the main window.");
+        var context = new DeploymentContext("toggle", plan.RepositoryId, plan.TargetDir, plan.ModPath,
+            ModDeploymentLayout.CharacterFolder(plan.RepositorySource, plan.ModPath) is { } folder ? Path.GetFileName(folder) : null);
+        if (services.DeploymentGate.TryEnter(context) is not { } lease)
+            return new(false, BusyWith: services.DeploymentGate.Holder(plan.TargetDir), Message: T("Overlay.ToggleBusy"));
+        using (lease)
+        {
+            // The plan's own repository, never the one selected now: a switch meanwhile stops the change at its check.
+            WorkspaceRepository? repository = services.Repositories.Items.FirstOrDefault(item => string.Equals(item.Id, plan.RepositoryId, StringComparison.Ordinal));
+            if (repository is null || services.OnlineDownloads.HasDownloadInto(plan.ModPath))
+                return new(false, Message: T("Overlay.ToggleContextChanged"));
+            ModToggleOutcome outcome = await RunPlanAsync(plan, repository, view: null);
+            DeployedElsewhere?.Invoke(this, plan.ModPath);
+            return outcome;
+        }
+    }
+
+    // Why a toggle cannot start, before anything is asked or read from the loader folder.
+    private sealed record Refusal(string Message, string Title);
+
+    // The checks that need no question: no download into the Mod, a loader folder, the selected repository holding the
+    // Mod, and no overlap between them. The repository's loader folder becomes the one given.
+    private (WorkspaceRepository Repository, string TargetDir, string TargetPath)? Validate(string modPath, string targetRoot, out Refusal? refusal)
+    {
+        refusal = null;
+        if (services.OnlineDownloads.HasDownloadInto(modPath))
+        {
+            refusal = new(T("LocalLibrary.DownloadStillRunning", Path.GetFileName(Path.TrimEndingDirectorySeparator(modPath))), T("LocalLibrary.CannotContinue"));
+            return null;
+        }
+        string targetDir = targetRoot.Trim();
+        if (string.IsNullOrWhiteSpace(targetDir) || !Directory.Exists(targetDir))
+        {
+            refusal = new(T("LocalLibrary.ChooseAValidTargetFolderFirst"), T("LocalLibrary.TargetFolderNotSet"));
+            return null;
+        }
+
+        string targetPath = ModDeploymentLayout.DeployedPath(targetDir, modPath);
+        WorkspaceRepository? repository = services.Repositories.Selected;
+        if (repository is null)
+        {
+            refusal = new(T("Common.SelectARepositoryFirst"), T("LocalLibrary.CannotContinue"));
+            return null;
+        }
+        // A Mod of the repository switched away from is never deployed into this one (PR #200 re-check).
+        if (!IsInRepository(modPath, repository))
+        {
+            refusal = new(T("LocalLibrary.ModNotInSelectedRepository", modPath), T("LocalLibrary.CannotContinue"));
+            return null;
+        }
+        repository.TargetPath = targetDir;
+
+        // Issue #105: a loader folder inside the repository (or the other way round, or the same folder through a
+        // link) would make this Mod's deployed folder its own source; stop before any backup, copy or delete.
+        if (FindDeploymentOverlap(repository.SourcePath, targetDir, modPath, targetPath) is (string source, string target))
+        {
+            refusal = new(T("LocalLibrary.PathsOverlap", source, target), T("LocalLibrary.CannotContinue"));
+            return null;
+        }
+        return (repository, targetDir, targetPath);
+    }
+
+    // Reads what the change would meet; asks nothing and writes nothing but the copy records' own bookkeeping.
+    private async Task<ModTogglePlan> InspectAsync(WorkspaceRepository repository, string modPath, string modName, string targetDir, string targetPath)
+    {
+        bool targetExists = Directory.Exists(targetPath);
+        // What the user is asked about; it must still be there when the change starts (PR #200 re-check).
+        string seenTarget = await Task.Run(() => ModInstallTransactions.StateOf(targetPath));
+        bool external = false, foreign = false, outside = false;
+        string? pointsTo = null;
         if (targetExists && !DirectoryLinkDeployment.IsDirectoryLink(targetPath))
         {
             bool owned = await Task.Run(() => services.Install.OwnsCopy(repository)(modPath, targetPath));
             services.Install.SaveCopyRecordsIfChanged();
-            if (!owned && !await ShowDangerConfirmAsync(T("LocalLibrary.RemoveExternalFolder", targetPath), T("LocalLibrary.ExternalFolder"), T("Dialogs.Remove")))
-                return new(false);
+            external = !owned;
         }
-        // Issue #154: a link with this Mod's name that points somewhere else is not ours; removing it only removes the
-        // link, but say so first.
         else if (targetExists && !DirectoryLinkDeployment.PointsTo(targetPath, modPath))
         {
-            string? pointsTo = DirectoryLinkDeployment.TryGetStoredTarget(targetPath);
-            // A backup refuses a link out of the repository, so such a link is removed on its own, without one, and
-            // the message says it cannot be undone (review finding 20). The folder it points to is never touched.
-            bool outside = pointsTo is null || !DirectoryLinkDeployment.IsInsideRepository(pointsTo, repository.SourcePath);
-            string question = T("LocalLibrary.RemoveForeignLink", targetPath, pointsTo ?? "?")
-                + (outside ? "\n" + T("LocalLibrary.ForeignLinkRemovedWithoutBackup") : string.Empty);
-            if (!await ShowDangerConfirmAsync(question, T("LocalLibrary.ForeignLink"), T("Dialogs.Remove"))) return new(false);
-            if (outside)
-            {
-                await RemoveForeignLinkAsync(modName, targetPath, pointsTo, view);
-                return new(true);
-            }
+            foreign = true;
+            pointsTo = DirectoryLinkDeployment.TryGetStoredTarget(targetPath);
+            outside = pointsTo is null || !DirectoryLinkDeployment.IsInsideRepository(pointsTo, repository.SourcePath);
         }
+
         IReadOnlyList<string> siblingLinksToReplace = Array.Empty<string>();
         // What each sibling link was when the user was asked: it must still be that when the change starts, and each is
         // removed only as its backup holds it (external review P2-11).
         IReadOnlyDictionary<string, string> seenSiblings = new Dictionary<string, string>();
+        IReadOnlyList<string> conflicts = [];
+        IReadOnlyList<ModIniConflictSummary> iniConflicts = [];
+        string? problem = null;
         try
         {
             if (!targetExists && repository.UseDirectoryLinks && !AllowsMultipleMods(repository, modPath))
@@ -149,32 +266,30 @@ internal sealed class ModToggleService(AppServices services)
             if (!targetExists && services.ShellSettings.EnableConflictDetection)
             {
                 string[] ignoredTargets = [targetPath, .. siblingLinksToReplace];
-                List<string> conflicts = await Task.Run(() => services.Install.DetectModFileConflicts(modPath, targetDir, ignoredTargets));
-                (string? Candidate, ModIniConflictSummary Summary)[] iniConflicts = (await Task.Run(() =>
-                        services.Install.DetectModIniConflictsSafely(modPath, targetDir, ignoredTargets)))
-                    .Select(summary => ((string?)null, summary)).ToArray();
-                if ((conflicts.Count > 0 || iniConflicts.Length > 0) && !await services.Install.ConfirmInstallConflictsAsync(conflicts, iniConflicts))
-                {
-                    return new(false);
-                }
+                conflicts = await Task.Run(() => services.Install.DetectModFileConflicts(modPath, targetDir, ignoredTargets));
+                iniConflicts = await Task.Run(() => services.Install.DetectModIniConflictsSafely(modPath, targetDir, ignoredTargets));
             }
         }
         catch (Exception ex)
         {
             AppLog.LogApplicationIssue("Mod deployment planning", ex);
-            await ShowMessageAsync(T("LocalLibrary.CouldNotInspectTheSelectedMod") + ex.Message, T("LocalLibrary.CannotContinue"));
-            return new(false);
+            problem = T("LocalLibrary.CouldNotInspectTheSelectedMod") + ex.Message;
         }
 
-        var request = new ModToggleRequest(targetExists ? ModToggleKind.Remove : ModToggleKind.Install, targetPath, siblingLinksToReplace);
-        var steps = new AppSteps(this, repository, modPath, modName, targetDir, targetPath, seenTarget, seenSiblings,
-            repositoryId, repositorySource, request, view);
+        return new(modPath, modName, targetDir, targetPath, repository.Id, repository.SourcePath, targetExists, seenTarget,
+            external, foreign, pointsTo, outside, siblingLinksToReplace, seenSiblings, conflicts, iniConflicts, problem);
+    }
+
+    private async Task<ModToggleOutcome> RunPlanAsync(ModTogglePlan plan, WorkspaceRepository repository, IModToggleView? view)
+    {
+        var request = new ModToggleRequest(plan.Kind, plan.TargetPath, plan.SiblingLinks);
+        var steps = new AppSteps(this, repository, plan, request, view);
         view?.SetBusy(true);
         try
         {
             ModToggleResult result = await ModToggleRun.RunAsync(request, steps);
-            if (result.Error is { } error) await ReportFailureAsync(result, error, repository, targetPath);
-            return new(true, result);
+            string message = result.Error is { } error ? FailureText(result, error, repository, plan.TargetPath) : services.Workspace.Status;
+            return new(true, result, Message: message);
         }
         finally
         {
@@ -182,7 +297,7 @@ internal sealed class ModToggleService(AppServices services)
         }
     }
 
-    private async Task ReportFailureAsync(ModToggleResult result, Exception error, WorkspaceRepository repository, string targetPath)
+    private string FailureText(ModToggleResult result, Exception error, WorkspaceRepository repository, string targetPath)
     {
         Exception ex = error;
         if (result.BackupKept)
@@ -197,12 +312,10 @@ internal sealed class ModToggleService(AppServices services)
                 + (services.Install.RecordsNotSavedNote(saved, [targetPath]) is { Length: > 0 } note ? "\n" + note : string.Empty), ex);
         }
 
-        await ShowMessageAsync(
-            T(result.Committed ? "LocalLibrary.DoneButAfterwardsFailed"
+        return T(result.Committed ? "LocalLibrary.DoneButAfterwardsFailed"
                 : result.SetAside ? "LocalLibrary.StoppedWithTheFolderSetAside"
                 : result.Touched.Count == 0 ? "LocalLibrary.StoppedBeforeAnyChange"
-                : "LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message,
-            T("LocalLibrary.Error"));
+                : "LocalLibrary.OperationFailedTheAppAttemptedTo") + ex.Message;
     }
 
     // Only the link goes, and only the one the user agreed to remove: right before, it must still be a link to the same
@@ -371,9 +484,7 @@ internal sealed class ModToggleService(AppServices services)
 
     // The app's side of each step: its backups, records, messages and progress.
     private sealed class AppSteps(
-        ModToggleService owner, WorkspaceRepository repository, string modPath, string modName, string targetDir, string targetPath,
-        string seenTarget, IReadOnlyDictionary<string, string> seenSiblings, string repositoryId, string repositorySource,
-        ModToggleRequest request, IModToggleView? view) : IModToggleSteps
+        ModToggleService owner, WorkspaceRepository repository, ModTogglePlan plan, ModToggleRequest request, IModToggleView? view) : IModToggleSteps
     {
         private readonly AppServices _services = owner.Services;
         private readonly HashSet<string> _recordsBefore = owner.Services.Install.CopyRecordsFingerprint();
@@ -384,21 +495,21 @@ internal sealed class ModToggleService(AppServices services)
 
         public Task<string> BackUpAsync() => _services.Install.CreateInstallTransactionAsync(
             request.Kind == ModToggleKind.Remove
-                ? T("LocalLibrary.RemoveMod", modName)
+                ? T("LocalLibrary.RemoveMod", plan.ModName)
                 : request.SiblingLinks.Count > 0
-                    ? T("LocalLibrary.SwitchSameCharacterMod", modName)
-                    : T("LocalLibrary.InstallMod", modName),
+                    ? T("LocalLibrary.SwitchSameCharacterMod", plan.ModName)
+                    : T("LocalLibrary.InstallMod", plan.ModName),
             repository,
-            [targetPath, .. request.SiblingLinks]);
+            [plan.TargetPath, .. request.SiblingLinks]);
 
         // The dialogs and the backup took time: the repository, the Mod and what is at the target must still be what
         // the user agreed to, or the backup is undone and nothing else changes (PR #200 re-check).
         public async Task CheckStillAgreedAsync()
         {
-            if (!owner.IsStillSelected(repositoryId, repositorySource, targetDir)
-                || !await Task.Run(() => Directory.Exists(modPath) && ModInstallTransactions.StateOf(targetPath) == seenTarget))
-                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", targetPath));
-            if (await Task.Run(() => seenSiblings.FirstOrDefault(pair => ModInstallTransactions.StateOf(pair.Key) != pair.Value).Key) is { } changedSibling)
+            if (!owner.IsStillSelected(plan.RepositoryId, plan.RepositorySource, plan.TargetDir)
+                || !await Task.Run(() => Directory.Exists(plan.ModPath) && ModInstallTransactions.StateOf(plan.TargetPath) == plan.SeenTarget))
+                throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", plan.TargetPath));
+            if (await Task.Run(() => plan.SeenSiblings.FirstOrDefault(pair => ModInstallTransactions.StateOf(pair.Key) != pair.Value).Key) is { } changedSibling)
                 throw new IOException(T("LocalLibrary.TargetChangedAfterConfirmation", changedSibling));
         }
 
@@ -421,27 +532,27 @@ internal sealed class ModToggleService(AppServices services)
             _services.Install.CopyLedger(repository).Forget(target);
             _services.Configuration.SaveShell();
             Progress(100, T("LocalLibrary.RemovalComplete"));
-            _services.Workspace.Status = modName + T("LocalLibrary.WasRemovedFromTheTargetFolder");
-            owner.ShowAppNotification(T("LocalLibrary.RemovedFromTarget", modName));
+            _services.Workspace.Status = plan.ModName + T("LocalLibrary.WasRemovedFromTheTargetFolder");
+            owner.ShowAppNotification(T("LocalLibrary.RemovedFromTarget", plan.ModName));
         }
 
         public async Task DeployAsync(Action<string> placed)
         {
             var progress = new Progress<ProgressInfo>(info => Progress(info.Percent, info.Message));
-            await owner.DeployAsync(modPath, targetPath, repository, progress, placed);
+            await owner.DeployAsync(plan.ModPath, plan.TargetPath, repository, progress, placed);
             IReadOnlyList<string> siblings = request.SiblingLinks;
             string replacedNames = string.Join(T("Common.ListSeparator"), siblings.Select(Path.GetFileName));
             _services.Workspace.Status = repository.UseDirectoryLinks
                 ? siblings.Count > 0
-                    ? T("LocalLibrary.DisconnectedAndLinked", replacedNames, modName)
-                    : modName + T("LocalLibrary.WasLinkedIntoTheTargetFolder")
-                : modName + T("LocalLibrary.WasCopiedToTheTargetFolder");
+                    ? T("LocalLibrary.DisconnectedAndLinked", replacedNames, plan.ModName)
+                    : plan.ModName + T("LocalLibrary.WasLinkedIntoTheTargetFolder")
+                : plan.ModName + T("LocalLibrary.WasCopiedToTheTargetFolder");
             owner.ShowAppNotification(
                 repository.UseDirectoryLinks
                     ? siblings.Count > 0
-                        ? T("LocalLibrary.SwitchedSameCharacterLink", replacedNames, modName)
-                        : T("LocalLibrary.LinkedIntoTarget", modName)
-                    : T("LocalLibrary.CopiedToTarget", modName));
+                        ? T("LocalLibrary.SwitchedSameCharacterLink", replacedNames, plan.ModName)
+                        : T("LocalLibrary.LinkedIntoTarget", plan.ModName)
+                    : T("LocalLibrary.CopiedToTarget", plan.ModName));
         }
 
         public Task CommitAsync(string backup, IReadOnlyDictionary<string, string> left)
@@ -452,11 +563,11 @@ internal sealed class ModToggleService(AppServices services)
         // removing a copy, or replacing it with a link, ends its records too.
         public async Task AfterCommitAsync()
         {
-            string[] recordFolders = [targetPath, .. request.SiblingLinks];
+            string[] recordFolders = [plan.TargetPath, .. request.SiblingLinks];
             if (_services.Install.CopyRecordsChangedSince(_recordsBefore)
                 && _services.Install.RecordsNotSavedNote(_services.Install.SaveRecordsOrMarkForReview(repository, recordFolders), recordFolders) is { Length: > 0 } recordsNote)
                 await owner.ShowMessageAsync(recordsNote, T("CopyReview.RestoredButRecordsNotSaved"));
-            await _services.ShortcutPanel.RefreshDeployedModsAsync(request.Kind == ModToggleKind.Remove ? null : modPath);
+            await _services.ShortcutPanel.RefreshDeployedModsAsync(request.Kind == ModToggleKind.Remove ? null : plan.ModPath);
         }
 
         public void Discard(string backup) => _services.Install.DiscardInstallTransaction(backup);

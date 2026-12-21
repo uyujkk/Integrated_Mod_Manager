@@ -149,7 +149,7 @@ public sealed class ExternalReviewDeploymentTests : IDisposable
         string shell = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "MainWindow.Shell.cs"));
         Assert.Contains("e.Key == VirtualKey.Enter && !e.KeyStatus.WasKeyDown", shell, StringComparison.Ordinal);
         // P2-11: the sibling links are checked against what the user saw and removed only as backed up.
-        Assert.Contains("seenSiblings.FirstOrDefault(pair => ModInstallTransactions.StateOf(pair.Key) != pair.Value)", library, StringComparison.Ordinal);
+        Assert.Contains("plan.SeenSiblings.FirstOrDefault(pair => ModInstallTransactions.StateOf(pair.Key) != pair.Value)", library, StringComparison.Ordinal);
         Assert.Contains("ModInstallTransactions.RemoveAsBackedUp(backup, target)", library, StringComparison.Ordinal);
         Assert.DoesNotContain("DirectoryLinkDeployment.RemoveLink(", library[..library.IndexOf("private async Task RemoveForeignLinkAsync", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
