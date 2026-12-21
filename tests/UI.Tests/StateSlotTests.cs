@@ -189,6 +189,8 @@ public sealed class StateSlotTests
         Window? overlay = null;
         WaitUntil(() => (overlay = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay");
         Thread.Sleep(1200);
+        // The slots are on the Presets page (OV-03).
+        AppSession.ShowOverlayPage(overlay!, "OverlayPresetsTab");
         return overlay!;
     }
 

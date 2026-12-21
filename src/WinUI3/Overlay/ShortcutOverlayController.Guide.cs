@@ -34,6 +34,7 @@ internal sealed partial class ShortcutOverlayController
             new(() => _modPicker, FeatureRank.Core, T("OverlayGuide.ModTitle"), T("OverlayGuide.ModText")),
             new(() => _targetPicker, FeatureRank.Core, T("OverlayGuide.WindowTitle"), T("OverlayGuide.WindowText")),
             new(() => _sendSwitch, FeatureRank.Core, T("OverlayGuide.SendTitle"), T("OverlayGuide.SendText")),
+            new(() => _pageBar, FeatureRank.Core, T("OverlayGuide.PagesTitle"), T("OverlayGuide.PagesText")),
             new(() => _scroll, FeatureRank.Core, T("OverlayGuide.KeysTitle"), T("OverlayGuide.KeysText")),
             new(() => _followSwitch, FeatureRank.Common, T("OverlayGuide.FollowTitle"), T("OverlayGuide.FollowText")),
             new(() => _savePresetButton, FeatureRank.Common, T("OverlayGuide.SaveTitle"), T("OverlayGuide.SaveText")),

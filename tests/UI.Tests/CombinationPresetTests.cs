@@ -275,6 +275,7 @@ public sealed class CombinationPresetTests
         Window? overlay = null;
         WaitUntil(() => (overlay = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay");
         Thread.Sleep(1200);
+        AppSession.ShowOverlayPage(overlay!, "OverlayPresetsTab");
         AutomationElement save = AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlaySavePresetButton"), "save preset");
         save.Patterns.ExpandCollapse.Pattern.Expand();
         AppSession.Invoke(AppSession.FindIn(overlay!, cf => cf.ByName(app.Text("Overlay.SaveCombinationPreset")), "save combination", TimeSpan.FromSeconds(5)));
