@@ -61,7 +61,7 @@ internal sealed record ModToggleCheck(ModTogglePlan? Plan, string? Refused);
 /// a failure undoes are in Core (<see cref="ModToggleRun"/>); this service plans the change, asks the user, and gives
 /// Core the steps that touch the app's records.
 /// </summary>
-internal sealed class ModToggleService(AppServices services)
+internal sealed partial class ModToggleService(AppServices services)
 {
     internal AppServices Services => services;
 

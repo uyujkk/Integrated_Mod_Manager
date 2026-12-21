@@ -29,7 +29,11 @@ public enum ModToggleStage
 /// <summary>One enable or disable, after the user agreed to it.</summary>
 /// <param name="Kind">Remove or install.</param>
 /// <param name="TargetPath">The Mod's deployed folder.</param>
-/// <param name="SiblingLinks">The character's other links an install replaces (empty for a remove).</param>
+/// <param name="SiblingLinks">
+/// For an install, the character's other deployed folders it replaces (links, or the manager's copies, OV-16). For a
+/// remove, more folders removed in the same change after the target (a character's original look, OV-18): a failure
+/// on any of them puts back those already removed.
+/// </param>
 public sealed record ModToggleRequest(ModToggleKind Kind, string TargetPath, IReadOnlyList<string> SiblingLinks);
 
 /// <summary>What a toggle changed and where it stopped.</summary>
@@ -117,17 +121,20 @@ public static class ModToggleRun
             if (request.Kind == ModToggleKind.Remove)
             {
                 // Only what the backup holds is removed; a folder changed since stays.
-                TargetRemoval removal = await steps.RemoveAsBackedUpAsync(backup, request.TargetPath);
-                if (!removal.Removed)
+                foreach (string target in (string[])[request.TargetPath, .. request.SiblingLinks])
                 {
-                    notAsBackedUp = removal.NotAsBackedUp;
-                    setAside = removal.LeftAside;
-                    throw steps.NotRemoved(request.TargetPath, removal);
+                    TargetRemoval removal = await steps.RemoveAsBackedUpAsync(backup, target);
+                    if (!removal.Removed)
+                    {
+                        notAsBackedUp = removal.NotAsBackedUp;
+                        setAside = removal.LeftAside;
+                        throw steps.NotRemoved(target, removal);
+                    }
+                    touched.Add(target);
+                    left[target] = ModInstallTransactions.AbsentState;
+                    if (removal.LeftAt is { } leftover) steps.LeftBehind(target, leftover);
+                    steps.Removed(target);
                 }
-                touched.Add(request.TargetPath);
-                left[request.TargetPath] = ModInstallTransactions.AbsentState;
-                if (removal.LeftAt is { } leftover) steps.LeftBehind(request.TargetPath, leftover);
-                steps.Removed(request.TargetPath);
             }
             else
             {

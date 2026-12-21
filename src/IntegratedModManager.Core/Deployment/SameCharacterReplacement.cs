@@ -22,9 +22,28 @@ public sealed record SameCharacterReplacement(IReadOnlyList<string> Replace, IRe
         ArgumentNullException.ThrowIfNull(ownsCopy);
 
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceModPath));
-        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot));
         string characterDirectory = Path.GetDirectoryName(source)
             ?? throw new InvalidOperationException("The Mod source does not have a character folder.");
+        return Collect(characterDirectory, repositoryRoot, loaderRoot, ownsCopy, source);
+    }
+
+    /// <summary>
+    /// Every Mod of the character the manager deployed, for restoring its original look (OV-18): the same rules as
+    /// <see cref="Find"/>, with no Mod left out.
+    /// </summary>
+    public static SameCharacterReplacement FindAll(string characterDirectory, string repositoryRoot, string loaderRoot, Func<string, string, bool> ownsCopy)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(characterDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(loaderRoot);
+        ArgumentNullException.ThrowIfNull(ownsCopy);
+        return Collect(Path.TrimEndingDirectorySeparator(Path.GetFullPath(characterDirectory)), repositoryRoot, loaderRoot, ownsCopy, excluded: null);
+    }
+
+    private static SameCharacterReplacement Collect(string characterDirectory, string repositoryRoot, string loaderRoot,
+        Func<string, string, bool> ownsCopy, string? excluded)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot));
         // Only a first-level character folder is a group: a Mod directly in the repository has none, and the whole
         // repository is never one (a replace never empties the loader folder).
         if (!string.Equals(Path.GetDirectoryName(characterDirectory), root, StringComparison.OrdinalIgnoreCase))
@@ -35,7 +54,7 @@ public sealed record SameCharacterReplacement(IReadOnlyList<string> Replace, IRe
         foreach (string sibling in Directory.EnumerateDirectories(characterDirectory))
         {
             string siblingSource = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sibling));
-            if (string.Equals(siblingSource, source, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(siblingSource, excluded, StringComparison.OrdinalIgnoreCase)) continue;
             string deployed = Path.GetFullPath(ModDeploymentLayout.DeployedPath(loaderRoot, siblingSource));
             if (DirectoryLinkDeployment.IsDirectoryLink(deployed))
             {

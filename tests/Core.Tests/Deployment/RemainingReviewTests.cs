@@ -468,8 +468,10 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("onlyTargets: touched, expectedStates: left", service, StringComparison.Ordinal);
         Assert.Contains("steps.DeployAsync(placed: state =>", run, StringComparison.Ordinal);
         Assert.DoesNotContain("touched.AddRange(", run, StringComparison.Ordinal);
-        int removedAt = run.IndexOf("await steps.RemoveAsBackedUpAsync(backup, request.TargetPath)", StringComparison.Ordinal);
-        Assert.True(removedAt > 0 && run.IndexOf("touched.Add(request.TargetPath)", removedAt, StringComparison.Ordinal) > removedAt);
+        // A remove takes the target, then any further folders of the same change (OV-18), each counted once it is gone.
+        Assert.Contains("foreach (string target in (string[])[request.TargetPath, .. request.SiblingLinks])", run, StringComparison.Ordinal);
+        int removedAt = run.IndexOf("await steps.RemoveAsBackedUpAsync(backup, target)", StringComparison.Ordinal);
+        Assert.True(removedAt > 0 && run.IndexOf("touched.Add(target)", removedAt, StringComparison.Ordinal) > removedAt);
         Assert.Contains("!committed && touched.Count == 0", run, StringComparison.Ordinal);
         Assert.True(run.IndexOf("committed = true;", StringComparison.Ordinal) > run.IndexOf("await steps.CommitAsync(backup, left);", StringComparison.Ordinal));
 
@@ -739,7 +741,7 @@ public sealed class RemainingReviewTests : IDisposable
         string run = Method(ToggleRunSource(), "RunAsync").ToString();
         int backup = run.IndexOf("steps.BackUpAsync()", StringComparison.Ordinal);
         int recheck = run.IndexOf("steps.CheckStillAgreedAsync()", StringComparison.Ordinal);
-        int change = run.IndexOf("steps.RemoveAsBackedUpAsync(backup, request.TargetPath)", StringComparison.Ordinal);
+        int change = run.IndexOf("steps.RemoveAsBackedUpAsync(backup, target)", StringComparison.Ordinal);
         Assert.True(backup > 0 && backup < recheck && recheck < change);
         string again = Method(service, "CheckStillAgreedAsync").ToString();
         Assert.Contains("ModInstallTransactions.StateOf(plan.TargetPath) == plan.SeenTarget", again, StringComparison.Ordinal);

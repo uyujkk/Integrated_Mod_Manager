@@ -22,7 +22,9 @@ internal sealed record OverlayCombinationPreset(string Id, string Name, string? 
 /// <param name="CanRun">The overlay may run it; otherwise only the main window can (a folder IMM did not make) or nothing can.</param>
 /// <param name="Plan">The plan to run, passed back unchanged.</param>
 /// <param name="Replaces">Enabling it disables the character's other enabled Mods in the same change (OV-16).</param>
-internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false);
+/// <param name="Restores">It restores a character's original look, disabling all its Mods IMM put there (OV-18).</param>
+internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
+    bool Restores = false);
 
 internal interface IShortcutOverlayActions
 {
@@ -121,6 +123,12 @@ internal interface IShortcutOverlayActions
     /// then says Replace. Read from what the overlay already knows; nothing is read from disk.
     /// </summary>
     bool ReplacesOnEnable(ShortcutModOption option);
+
+    /// <summary>
+    /// What restoring <paramref name="character"/>'s original look would disable and what stays (OV-18), run like a
+    /// toggle check with <see cref="RunModToggleAsync"/>. Writes nothing.
+    /// </summary>
+    Task<OverlayModToggleCheck> CheckRestoreOriginalAsync(string character);
 
     /// <summary>
     /// Runs a check the user agreed to (OV-15) through the shared deploy service: one change per loader folder, checked

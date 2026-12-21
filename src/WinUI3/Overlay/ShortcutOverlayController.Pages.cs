@@ -117,6 +117,8 @@ internal sealed partial class ShortcutOverlayController
     private Button? _galleryOpenFolder;
     // OV-14 and OV-15: enabling or disabling the browsed Mod, the check shown first, and the result.
     private Button? _galleryToggle;
+    // OV-18: restoring the shown character's original look; its check and result use the same panel.
+    private Button? _galleryRestore;
     private StackPanel? _galleryCheck;
     private bool _modToggleBusy;
     private string? _modToggleFor;
@@ -138,6 +140,7 @@ internal sealed partial class ShortcutOverlayController
         var filters = new Grid { ColumnSpacing = 6 };
         filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var character = _galleryCharacterBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Foreground = TextBrush };
         AutomationProperties.SetAutomationId(character, "OverlayModCharacterPicker");
         AutomationProperties.SetName(character, T("Overlay.ModCharacterPicker"));
@@ -175,6 +178,17 @@ internal sealed partial class ShortcutOverlayController
             RenderGallery();
         };
         filters.Children.Add(search);
+        var restore = _galleryRestore = new Button
+        {
+            Content = T("Overlay.RestoreOriginal"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12, VerticalAlignment = VerticalAlignment.Stretch
+        };
+        AutomationProperties.SetAutomationId(restore, "OverlayRestoreOriginal");
+        AutomationProperties.SetHelpText(restore, T("Overlay.RestoreOriginalHint"));
+        ToolTipService.SetToolTip(restore, T("Overlay.RestoreOriginalHint"));
+        Grid.SetColumn(restore, 2);
+        restore.Click += async (_, _) => await BeginRestoreOriginalAsync();
+        filters.Children.Add(restore);
         page.Children.Add(filters);
 
         // The Mod being browsed, whether it is enabled, and its folder.
@@ -293,8 +307,9 @@ internal sealed partial class ShortcutOverlayController
             : T("Overlay.ModShownDetail", current.Label, currentEnabled ? T("Overlay.ModStateEnabled") : T("Overlay.ModStateNotEnabled"));
         _galleryOpenFolder.IsEnabled = current is not null;
         UpdateModToggleButton(current, currentEnabled);
-        // A check or result belongs to the Mod it was made for.
-        if (!string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)) HideModCheck();
+        // A check or result belongs to the Mod it was made for, or to the character whose look it restores.
+        if (_modToggleFor is not null && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(RestoreKey(_galleryCharacter), _modToggleFor, StringComparison.OrdinalIgnoreCase)) HideModCheck();
 
         int generation = ++_galleryGeneration;
         _modsPanel.Children.Clear();
@@ -323,6 +338,30 @@ internal sealed partial class ShortcutOverlayController
         AutomationProperties.SetName(_galleryToggle, text);
         // One request at a time from here; the deploy service also refuses a second change to the loader folder.
         _galleryToggle.IsEnabled = current is not null && !_modToggleBusy;
+        if (_galleryRestore is not null) _galleryRestore.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
+    }
+
+    private static string? RestoreKey(string? character) => character is null ? null : "original-look:" + character;
+
+    // OV-18: what restoring the shown character's look would disable is always shown first.
+    private async Task BeginRestoreOriginalAsync()
+    {
+        if (_galleryCharacter is not { } character || _modToggleBusy) return;
+        string key = RestoreKey(character)!;
+        SetModToggleBusy(true);
+        try
+        {
+            ShowModCheck(key, [T("Overlay.ToggleChecking")], null);
+            OverlayModToggleCheck check = await _actions.CheckRestoreOriginalAsync(character);
+            if (!string.Equals(_galleryCharacter, character, StringComparison.OrdinalIgnoreCase)) return;
+            ShowModCheck(key, [check.Title, .. check.Lines], check, character);
+        }
+        catch (Exception exception)
+        {
+            HideModCheck();
+            _actions.ReportFailure("Overlay original look", exception);
+        }
+        finally { SetModToggleBusy(false); }
     }
 
     // OV-14: the check comes first. With nothing to know it runs at once; otherwise the user reads it and goes on or
@@ -339,7 +378,7 @@ internal sealed partial class ShortcutOverlayController
             if (!string.Equals(_galleryCurrent?.Path, current.Path, StringComparison.OrdinalIgnoreCase)) return;
             if (check.CanRun && check.Lines.Count == 0)
             {
-                await RunModToggleAsync(current.Path, check);
+                await RunModToggleAsync(current.Path, OverlayModGallery.NameOf(Path.GetFileName(current.Path)), check);
                 return;
             }
             ShowModCheck(current.Path, [check.Title, .. check.Lines], check);
@@ -352,18 +391,18 @@ internal sealed partial class ShortcutOverlayController
         finally { SetModToggleBusy(false); }
     }
 
-    private async Task RunModToggleAsync(string modPath, OverlayModToggleCheck check)
+    private async Task RunModToggleAsync(string key, string name, OverlayModToggleCheck check)
     {
         string message;
         SetModToggleBusy(true);
         try
         {
-            ShowModCheck(modPath, [T("Overlay.ToggleRunning", OverlayModGallery.NameOf(Path.GetFileName(modPath)))], null);
+            ShowModCheck(key, [T("Overlay.ToggleRunning", name)], null);
             message = await _actions.RunModToggleAsync(check);
         }
         finally { SetModToggleBusy(false); }
-        // The result stays until it is closed or another Mod is browsed.
-        ShowModCheck(modPath, [message], null);
+        // The result stays until it is closed or another Mod or character is shown.
+        ShowModCheck(key, [message], null);
     }
 
     private void SetModToggleBusy(bool busy)
@@ -372,11 +411,14 @@ internal sealed partial class ShortcutOverlayController
         UpdateModToggleButton(_galleryCurrent, _galleryCurrent is { } current && _actions.IsModDeployed(current));
     }
 
-    // The check's lines and, when it can run here, its buttons; a check that cannot shows only Close.
-    private void ShowModCheck(string modPath, IReadOnlyList<string> lines, OverlayModToggleCheck? check)
+    // The check's lines and, when it can run here, its buttons; a check that cannot shows only Close. The key is the
+    // Mod's folder, or the character for a restore (OV-18).
+    private void ShowModCheck(string key, IReadOnlyList<string> lines, OverlayModToggleCheck? check, string? name = null)
     {
         if (_galleryCheck is null) return;
-        _modToggleFor = modPath;
+        string modPath = key;
+        name ??= OverlayModGallery.NameOf(Path.GetFileName(key));
+        _modToggleFor = key;
         _galleryCheck.Children.Clear();
         var text = new StackPanel { Spacing = 2 };
         foreach (string line in lines.Where(line => line.Length > 0))
@@ -399,12 +441,13 @@ internal sealed partial class ShortcutOverlayController
             {
                 var confirm = new Button
                 {
-                    Content = T(check.Replaces ? "Overlay.ToggleConfirmReplace" : check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
+                    Content = T(check.Restores ? "Overlay.RestoreConfirm" : check.Replaces ? "Overlay.ToggleConfirmReplace"
+                        : check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
                     Style = (Style)Application.Current.Resources["AccentButtonStyle"], AllowFocusOnInteraction = false,
                     Padding = new Thickness(10, 2, 10, 3), FontSize = 12
                 };
                 AutomationProperties.SetAutomationId(confirm, "OverlayModConfirm");
-                confirm.Click += async (_, _) => await RunModToggleAsync(modPath, check);
+                confirm.Click += async (_, _) => await RunModToggleAsync(modPath, name, check);
                 buttons.Children.Add(confirm);
             }
             var close = new Button

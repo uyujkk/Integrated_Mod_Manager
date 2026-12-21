@@ -9,6 +9,7 @@ namespace IntegratedModManager.UI.Tests;
 // in copy and in link mode. The check comes first; cancelling writes nothing; a folder changed while the check is shown
 // stops the change; disabling never removes a repository folder or a folder IMM did not make. OV-16: in a character
 // that allows one Mod, enabling another replaces the one enabled, in both modes, and leaves folders IMM did not make.
+// OV-18: restoring a character's original look disables all its Mods IMM put there, in one change.
 public sealed class OverlayToggleTests
 {
     private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
@@ -262,6 +263,78 @@ public sealed class OverlayToggleTests
             "TestModB recorded, TestModA's record gone");
         WaitUntil(() => Row(overlay, "TestModB").HelpText.EndsWith(app.Text("Overlay.ModStateEnabled"), StringComparison.Ordinal), "TestModB enabled");
         Assert.Equal(othersBefore, string.Join("#", new[] { "TestModX", "Sword", "Coat" }.Select(name => Files(Path.Combine(loader, name)))));
+        Assert.Equal(repositoryBefore, Files(repository));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
+    public void Overlay_RestoresTheCharactersOriginalLook_AfterListingWhatGoesAndWhatStays()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            // TestModA and TestModB are IMM's copies (the character allows several Mods). TestModX has a folder of its
+            // name that IMM did not make. Coat, another character's Mod, uses one of TestModA's game resources.
+            OverlaySamples.Apply(shell, session);
+            shell["Repositories"]![0]!["AllowMultipleModsPerCharacter"] = true;
+            string loader = Path.Combine(session.TestData, "Loader", "Mods");
+            const string shared = "\n[TextureOverrideShared]\nhash = 0badf00d\n";
+            File.AppendAllText(Path.Combine(loader, "TestModA", "mod.ini"), shared);
+            WriteMod(session, "TestModX", "[TextureOverrideX]\nhash = 5678abcd\n");
+            string foreign = Path.Combine(loader, "TestModX");
+            Directory.CreateDirectory(foreign);
+            File.WriteAllText(Path.Combine(foreign, "mod.ini"), "; put here by hand\n");
+            string coat = Path.Combine(loader, "Coat");
+            Directory.CreateDirectory(coat);
+            File.WriteAllText(Path.Combine(coat, "mod.ini"), shared);
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repository = Path.Combine(app.TestData, "ModRepository");
+        string repositoryBefore = Files(repository);
+        string othersBefore = string.Join("#", new[] { "TestModX", "Coat" }.Select(name => Files(Path.Combine(loader, name))));
+        string separator = app.Text("Common.ListSeparator");
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 3, "three Mods");
+        AutomationElement restore = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayRestoreOriginal"), "original look");
+
+        string[] Check()
+        {
+            WaitUntil(() => restore.IsEnabled, "the original look button");
+            AppSession.Invoke(restore);
+            string[] lines = [];
+            WaitUntil(() => (lines = Lines(overlay)).Length > 1 && Find(overlay, "OverlayModConfirm") is not null, "the restore check",
+                state: () => State(app, overlay));
+            return lines;
+        }
+
+        // The check lists what goes, what stays and what shares its resources; cancelling writes nothing.
+        string[] check = Check();
+        Assert.Equal(app.Text("Overlay.RestoreCheckTitle").Replace("{0}", "TestCharacter"), check[0]);
+        Assert.Contains(app.Text("Overlay.RestoreWillDisable").Replace("{0}", "TestModA" + separator + "TestModB"), check);
+        Assert.Contains(app.Text("Overlay.ToggleKeepsSiblings").Replace("{0}", "TestModX"), check);
+        Assert.Contains(app.Text("Overlay.RestoreShared").Replace("{0}", "Coat"), check);
+        Assert.Equal(app.Text("Overlay.RestoreConfirm"), AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModConfirm"), "confirm").Name);
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCancel"), "cancel"));
+        WaitUntil(() => Lines(overlay).SequenceEqual([app.Text("Overlay.ToggleCancelled")]), "cancelled");
+        Assert.True(Directory.Exists(Path.Combine(loader, "TestModA")) && Directory.Exists(Path.Combine(loader, "TestModB")), "nothing disabled");
+
+        // TestModB changed while the check was shown: nothing is disabled, TestModA included.
+        Check();
+        File.AppendAllText(Path.Combine(loader, "TestModB", "mod.ini"), "; edited meanwhile\n");
+        string[] stopped = Confirm(app, overlay);
+        Assert.StartsWith(app.Text("LocalLibrary.StoppedBeforeAnyChange"), stopped[0], StringComparison.Ordinal);
+        Assert.True(Directory.Exists(Path.Combine(loader, "TestModA")), "TestModA stays");
+        Assert.EndsWith("; edited meanwhile\n", File.ReadAllText(Path.Combine(loader, "TestModB", "mod.ini")), StringComparison.Ordinal);
+
+        // Checked again: both of IMM's copies go in one change, their records with them; everything else stays.
+        Check();
+        string[] done = Confirm(app, overlay);
+        Assert.Equal(app.Text("Overlay.RestoreDone").Replace("{0}", "TestCharacter").Replace("{1}", "TestModA" + separator + "TestModB"), done[0]);
+        Assert.False(Directory.Exists(Path.Combine(loader, "TestModA")), "TestModA disabled");
+        Assert.False(Directory.Exists(Path.Combine(loader, "TestModB")), "TestModB disabled");
+        app.WaitForSaved(shell => shell["CopyDeployments"]!.AsArray().All(record =>
+                (string?)record!["SourceRelativePath"] is not (@"TestCharacter\TestModA" or @"TestCharacter\TestModB")),
+            "the copies' records gone");
+        Assert.Equal(othersBefore, string.Join("#", new[] { "TestModX", "Coat" }.Select(name => Files(Path.Combine(loader, name)))));
         Assert.Equal(repositoryBefore, Files(repository));
         app.AssertNoErrors();
     }
