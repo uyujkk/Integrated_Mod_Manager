@@ -134,10 +134,10 @@ public sealed class ShortcutActionTests
 
         AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
         AutomationElement[] mods = overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem"));
-        Assert.Equal(["● " + ModA, ModB], mods.Select(mod => mod.Name).ToArray());
+        Assert.Equal(["TestModA", "TestModB"], mods.Select(mod => mod.Name).ToArray());
         AppSession.Invoke(mods[1]);
         WaitUntil(() => ChosenMod() == ModB, "TestModB chosen on the Mods page");
-        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName(ModA)), "TestModA"));
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName("TestModA")), "TestModA"));
         WaitUntil(() => ChosenMod() == ModA, "TestModA chosen again");
         AssertArmed();
         Assert.Equal(deployments, app.ReadSaved()["CopyDeployments"]!.ToJsonString());
@@ -157,6 +157,68 @@ public sealed class ShortcutActionTests
         string seen = string.Empty;
         WaitUntil(() => (seen = StatusText(overlay)).StartsWith("H · ", StringComparison.Ordinal), "the send report");
         Assert.DoesNotContain("error:", seen, StringComparison.Ordinal);
+        app.AssertNoErrors();
+    }
+
+    // A 1x1 PNG: a Mod picture the app can decode.
+    private const string OnePixelPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    [Fact]
+    public void Overlay_ModsPageBrowsesACharactersModsWithPicturesWithoutDeploying()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            // TestModA has a picture, TestModB a damaged one; a second character (after TestCharacter, so the overlay still
+            // opens on TestModA) has a Mod of the same name, not enabled and without a picture, so TestCharacter's
+            // picture must never turn up on it.
+            string repository = Path.Combine(session.TestData, "ModRepository"), own = Path.Combine(repository, "TestCharacter");
+            File.WriteAllBytes(Path.Combine(own, "TestModA", "preview.png"), Convert.FromBase64String(OnePixelPng));
+            File.WriteAllBytes(Path.Combine(own, "TestModB", "preview.png"), [1, 2, 3, 4]);
+            string other = Path.Combine(repository, "WinterCharacter", "TestModA");
+            Directory.CreateDirectory(other);
+            File.Copy(Path.Combine(own, "TestModA", "mod.ini"), Path.Combine(other, "mod.ini"));
+        }).Start();
+        Window overlay = OpenOverlay(app);
+        string deployments = app.ReadSaved()["CopyDeployments"]!.ToJsonString();
+        string[] Names() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Select(row => row.Name).ToArray();
+        AutomationElement Row(string name) => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName(name)), name);
+        bool HasPicture(string name) => Row(name).FindFirstDescendant(cf => cf.ByAutomationId("OverlayModPicture")) is not null;
+        ComboBox Characters() => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCharacterPicker"), "character picker").AsComboBox();
+        string Details() => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModDetails"), "details").Name;
+        string ChosenMod() => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModPicker"), "Mod picker").AsComboBox().SelectedItem?.Name ?? string.Empty;
+
+        // The page opens on the shown Mod's character; switching character at once leaves no late picture behind.
+        AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
+        string[] seen = [];
+        try { WaitUntil(() => (seen = Names()).SequenceEqual(["TestModA", "TestModB"]), "TestCharacter's Mods"); }
+        catch (TimeoutException) { throw new TimeoutException($"Rows: {string.Join(", ", seen)}; Mod: {ChosenMod()}; character: {Characters().SelectedItem?.Name}; details: {Details()}"); }
+        Assert.Equal("TestCharacter", Characters().SelectedItem?.Name);
+        Characters().Select("WinterCharacter");
+        WaitUntil(() => Names().SequenceEqual(["TestModA"]), "WinterCharacter's Mods");
+        Thread.Sleep(1500);
+        Assert.False(HasPicture("TestModA"), "TestCharacter's picture showed on WinterCharacter's TestModA");
+        Assert.Equal(app.Text("Overlay.ModStateNotEnabled"), Row("TestModA").HelpText);
+
+        // Back on TestCharacter: the picture, the placeholder for the damaged one, and browsing apart from enabled.
+        Characters().Select("TestCharacter");
+        WaitUntil(() => Names().SequenceEqual(["TestModA", "TestModB"]) && HasPicture("TestModA"), "TestModA's picture");
+        Assert.False(HasPicture("TestModB"), "a damaged picture is shown as the placeholder");
+        Assert.Equal(app.Text("Overlay.ModStateBrowsing") + " · " + app.Text("Overlay.ModStateEnabled"), Row("TestModA").HelpText);
+        Assert.Equal(app.Text("Overlay.ModStateEnabled"), Row("TestModB").HelpText);
+
+        // A search finds a Mod by name under every character; choosing one only browses it.
+        AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModSearch"), "search box").Patterns.Value.Pattern.SetValue("moda");
+        WaitUntil(() => Names().SequenceEqual(["TestCharacter · TestModA", "WinterCharacter · TestModA"]), "TestModA of both characters");
+        AppSession.Invoke(Row("WinterCharacter · TestModA"));
+        WaitUntil(() => ChosenMod().Contains(@"WinterCharacter\TestModA", StringComparison.Ordinal), "WinterCharacter's TestModA browsed");
+        WaitUntil(() => Details().Contains(app.Text("Overlay.ModStateNotEnabled"), StringComparison.Ordinal), "the details saying it is not enabled");
+        Assert.True(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModOpenFolder"), "open folder").IsEnabled);
+        Assert.Equal(deployments, app.ReadSaved()["CopyDeployments"]!.ToJsonString());
+
+        // Clearing the search shows the browsed Mod's character.
+        AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModSearch"), "search box").Patterns.Value.Pattern.SetValue(string.Empty);
+        WaitUntil(() => Names().SequenceEqual(["TestModA"]) && Characters().SelectedItem?.Name == "WinterCharacter", "WinterCharacter followed");
         app.AssertNoErrors();
     }
 

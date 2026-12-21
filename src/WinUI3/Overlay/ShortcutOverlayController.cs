@@ -189,7 +189,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                     Window = null; _shortcuts.OverlayVisible = false; _clickThrough = false;
                     _guideLayer = null; _guideIndex = -1;
                     _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
-                    _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null;
+                    _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
                 };
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
             }
@@ -251,7 +251,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         ShortcutOverlayWindow? old = Window;
         Window = null; _shortcuts.OverlayVisible = false;
         _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
-        _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null;
+        _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
         old?.Close();
         _bindingControls.Clear();
         if (visible) Open();
@@ -575,10 +575,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         // ---- The pages (OV-03), one at a time, each scrolling on its own.
         var pages = new Grid();
         Grid.SetRow(pages, 1);
-        // Mods: every Mod of the repository, to choose which one the overlay shows.
-        _modsPanel = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
-        _modsSignature = string.Empty;
-        AddPage(pages, OverlayPage.Mods, _modsPanel, "OverlayModsScroll");
+        // Mods: the Mods of a character as a gallery, to choose which one the overlay shows (OV-04).
+        AddPage(pages, OverlayPage.Mods, BuildModsPage(), "OverlayModsScroll");
         // Presets: the state slots, where a switch stands, and saving a preset.
         var presets = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
         AddSlotSection(presets);

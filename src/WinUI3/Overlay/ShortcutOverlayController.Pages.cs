@@ -1,7 +1,10 @@
+using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace ModFolderCopier.WinUI;
 
@@ -78,6 +81,7 @@ internal sealed partial class ShortcutOverlayController
         foreach ((OverlayPage key, ScrollViewer scroll) in _pages)
             scroll.Visibility = key == page ? Visibility.Visible : Visibility.Collapsed;
         SelectPageItem();
+        if (page != OverlayPage.Mods) EndGallerySearch();
         ApplyPictureWidth();
         // A page that was collapsed has no extent until the next layout; scroll it back after that.
         if (_pages.TryGetValue(page, out ScrollViewer? shown) && _pageOffsets.TryGetValue(page, out double offset) && offset > 0)
@@ -102,47 +106,259 @@ internal sealed partial class ShortcutOverlayController
     // What the shown page holds: the window is as tall as the controls, this and the footer (QueueFit).
     private FrameworkElement? ShownPageContent => _pages.TryGetValue(_page, out ScrollViewer? scroll) ? scroll.Content as FrameworkElement : null;
 
-    // The Mods page: every Mod of the repository, the one the overlay shows marked. Choosing one only shows its keys and
-    // slots, like the Shortcuts page; nothing is deployed. A Mod that is not enabled says so.
+    // ---- The Mods page (OV-04): the Mods of one character as a gallery, or every Mod whose name matches a search. A Mod
+    // chosen here is only browsed: the overlay shows its keys and slots, like choosing it on the Shortcuts page, and
+    // nothing is deployed. Each row says whether the Mod is enabled in the game, so browsing and enabled stay apart.
+
+    private const int ModPictureWidth = 72, ModPictureHeight = 44;
+    private ComboBox? _galleryCharacterBox;
+    private TextBox? _gallerySearchBox;
+    private TextBlock? _galleryDetails;
+    private Button? _galleryOpenFolder;
+    private string? _galleryCharacter;
+    private string? _galleryFollowedMod;
+    private string _gallerySearch = string.Empty;
+    private string _galleryCharacters = string.Empty;
+    private bool _gallerySearchTyping;
+    private ShortcutModOption[] _galleryAll = [];
+    private ShortcutModOption? _galleryCurrent;
+    // Bumped whenever the rows are rebuilt: a picture that arrives late for an older list is dropped.
+    private int _galleryGeneration;
+    // Pictures already read, by Mod folder (null: none or unreadable), until the overlay is built again.
+    private readonly Dictionary<string, ImageSource?> _modPictures = new(StringComparer.OrdinalIgnoreCase);
+
+    private StackPanel BuildModsPage()
+    {
+        var page = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
+        var filters = new Grid { ColumnSpacing = 6 };
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var character = _galleryCharacterBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Foreground = TextBrush };
+        AutomationProperties.SetAutomationId(character, "OverlayModCharacterPicker");
+        AutomationProperties.SetName(character, T("Overlay.ModCharacterPicker"));
+        ToolTipService.SetToolTip(character, T("Overlay.ModCharacterPicker"));
+        character.SelectionChanged += (_, _) =>
+        {
+            if (_syncing || character.SelectedItem is not string chosen) return;
+            _galleryCharacter = chosen;
+            // Choosing a character shows its Mods, so a search that was typed gives way.
+            if (_gallerySearch.Length > 0 && _gallerySearchBox is not null) _gallerySearchBox.Text = string.Empty;
+            RenderGallery();
+        };
+        filters.Children.Add(character);
+        var search = _gallerySearchBox = new TextBox
+        {
+            PlaceholderText = T("Overlay.SearchMods"), Foreground = TextBrush, Text = _gallerySearch,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetAutomationId(search, "OverlayModSearch");
+        AutomationProperties.SetName(search, T("Overlay.SearchMods"));
+        Grid.SetColumn(search, 1);
+        // The overlay never takes the keyboard from the game, except while the search box is used.
+        search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => BeginGallerySearch()), true);
+        search.LostFocus += (_, _) => EndGallerySearch();
+        search.KeyDown += (_, args) =>
+        {
+            if (args.Key is not (Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Escape)) return;
+            args.Handled = true;
+            EndGallerySearch();
+        };
+        search.TextChanged += (_, _) =>
+        {
+            if (search.Text == _gallerySearch) return;
+            _gallerySearch = search.Text;
+            RenderGallery();
+        };
+        filters.Children.Add(search);
+        page.Children.Add(filters);
+
+        // The Mod being browsed, whether it is enabled, and its folder.
+        var details = new Grid { ColumnSpacing = 6 };
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _galleryDetails = new TextBlock
+        {
+            FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, Opacity = .85, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(_galleryDetails, "OverlayModDetails");
+        details.Children.Add(_galleryDetails);
+        var open = _galleryOpenFolder = new Button
+        {
+            Content = T("Overlay.OpenModFolder"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12
+        };
+        AutomationProperties.SetAutomationId(open, "OverlayModOpenFolder");
+        Grid.SetColumn(open, 1);
+        open.Click += (_, _) =>
+        {
+            if (_galleryCurrent is { } current) _actions.OpenModFolder(current.Path);
+        };
+        details.Children.Add(open);
+        page.Children.Add(details);
+
+        _modsPanel = new StackPanel { Spacing = 4 };
+        page.Children.Add(_modsPanel);
+        _modsSignature = string.Empty;
+        _galleryCharacters = string.Empty;
+        _gallerySearchTyping = false;
+        return page;
+    }
+
+    private void BeginGallerySearch()
+    {
+        if (_gallerySearchTyping || _gallerySearchBox is null) return;
+        _gallerySearchTyping = true;
+        _actions.SetTextInput(true);
+        _gallerySearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void EndGallerySearch()
+    {
+        if (!_gallerySearchTyping) return;
+        _gallerySearchTyping = false;
+        _actions.SetTextInput(false);
+    }
+
     private void UpdateModsPage(ShortcutModOption[] all, ShortcutModOption? current)
     {
-        if (_modsPanel is null) return;
-        bool[] enabled = all.Select(_actions.IsModDeployed).ToArray();
-        int currentIndex = Array.FindIndex(all, option => ReferenceEquals(option, current));
-        string signature = currentIndex + "|" + string.Join("|", all.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label));
+        _galleryAll = all;
+        _galleryCurrent = current;
+        RenderGallery();
+    }
+
+    private void RenderGallery()
+    {
+        if (_modsPanel is null || _galleryCharacterBox is null || _galleryDetails is null || _galleryOpenFolder is null) return;
+        ShortcutModOption[] all = _galleryAll;
+        ShortcutModOption? current = _galleryCurrent;
+        // The page follows the character of the Mod the overlay shows, also when recognition or the Shortcuts page
+        // changes it; another character chosen here stays until the shown Mod changes again.
+        if (current is not null && !string.Equals(current.Path, _galleryFollowedMod, StringComparison.OrdinalIgnoreCase))
+        {
+            _galleryFollowedMod = current.Path;
+            _galleryCharacter = OverlayModGallery.CharacterOf(current.Label);
+        }
+        IReadOnlyList<string> characters = OverlayModGallery.Characters(all.Select(option => option.Label));
+        if (_galleryCharacter is null || !characters.Contains(_galleryCharacter, StringComparer.OrdinalIgnoreCase))
+            _galleryCharacter = characters.FirstOrDefault();
+        bool searching = _gallerySearch.Trim().Length > 0;
+        IReadOnlyList<ShortcutModOption> shown = OverlayModGallery.Select(all, option => option.Label, _galleryCharacter, _gallerySearch);
+        bool[] enabled = shown.Select(_actions.IsModDeployed).ToArray();
+        bool currentEnabled = current is not null && _actions.IsModDeployed(current);
+        string signature = string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + "#"
+            + string.Join("|", shown.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label));
         if (signature == _modsSignature) return;
         _modsSignature = signature;
-        _modsPanel.Children.Clear();
-        if (all.Length == 0)
+
+        bool syncing = _syncing;
+        _syncing = true;
+        try
         {
-            var empty = new TextBlock { Text = T("Overlay.ModsPageEmpty"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush };
+            string list = string.Join("|", characters);
+            if (list != _galleryCharacters)
+            {
+                _galleryCharacters = list;
+                _galleryCharacterBox.Items.Clear();
+                foreach (string character in characters) _galleryCharacterBox.Items.Add(character);
+            }
+            _galleryCharacterBox.SelectedItem = searching ? null : characters.FirstOrDefault(
+                character => string.Equals(character, _galleryCharacter, StringComparison.OrdinalIgnoreCase));
+            _galleryCharacterBox.IsEnabled = characters.Count > 0;
+        }
+        finally { _syncing = syncing; }
+
+        _galleryDetails.Text = current is null ? T("Overlay.ModsChooseOne")
+            : T("Overlay.ModShownDetail", current.Label, currentEnabled ? T("Overlay.ModStateEnabled") : T("Overlay.ModStateNotEnabled"));
+        _galleryOpenFolder.IsEnabled = current is not null;
+
+        int generation = ++_galleryGeneration;
+        _modsPanel.Children.Clear();
+        if (shown.Count == 0)
+        {
+            var empty = new TextBlock
+            {
+                Text = all.Length == 0 ? T("Overlay.ModsPageEmpty") : T("Overlay.ModSearchNoMatch", _gallerySearch.Trim()),
+                FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush
+            };
             AutomationProperties.SetAutomationId(empty, "OverlayModsEmptyText");
             Border label = Label(empty);
             label.Padding = new Thickness(12, 10, 12, 10);
             _modsPanel.Children.Add(label);
-            return;
         }
-        for (int index = 0; index < all.Length; index++)
-        {
-            ShortcutModOption option = all[index];
-            string text = enabled[index] ? option.Label : T("Overlay.NotEnabledSuffix", option.Label);
-            if (index == currentIndex) text = "● " + text;
-            var button = new Button
-            {
-                Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis },
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton,
-                Opacity = enabled[index] ? 1 : .75
-            };
-            AutomationProperties.SetAutomationId(button, "OverlayModItem");
-            AutomationProperties.SetName(button, text);
-            ToolTipService.SetToolTip(button, text);
-            button.Click += (_, _) =>
-            {
-                if (!ReferenceEquals(_shortcuts.SelectedMod, option)) _shortcuts.SelectedMod = option;
-            };
-            _modsPanel.Children.Add(button);
-        }
+        for (int index = 0; index < shown.Count; index++)
+            _modsPanel.Children.Add(ModRow(shown[index], ReferenceEquals(shown[index], current), enabled[index], searching, generation));
         QueueFit();
+    }
+
+    // One Mod: its picture (or a placeholder), its name, and whether it is browsed and enabled.
+    private Button ModRow(ShortcutModOption option, bool browsing, bool enabled, bool withCharacter, int generation)
+    {
+        string name = OverlayModGallery.NameOf(option.Label), character = OverlayModGallery.CharacterOf(option.Label);
+        string title = withCharacter && character.Length > 0 ? character + " · " + name : name;
+        string state = enabled ? T("Overlay.ModStateEnabled") : T("Overlay.ModStateNotEnabled");
+        if (browsing) state = T("Overlay.ModStateBrowsing") + " · " + state;
+
+        var picture = new Border
+        {
+            Width = ModPictureWidth, Height = ModPictureHeight, CornerRadius = new CornerRadius(4), Background = ElementBrush, Tag = option.Path,
+            Child = new FontIcon { Glyph = "\uE8B9", FontSize = 18, Foreground = TextBrush, Opacity = .55 }
+        };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock
+        {
+            Text = title, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush,
+            FontWeight = browsing ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal
+        });
+        text.Children.Add(new TextBlock { Text = state, FontSize = 12, Foreground = TextBrush, Opacity = enabled ? .8 : .6 });
+        var layout = new Grid { ColumnSpacing = 10 };
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        layout.Children.Add(picture);
+        Grid.SetColumn(text, 1);
+        layout.Children.Add(text);
+
+        var button = new Button
+        {
+            Content = layout, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton, Padding = new Thickness(6, 5, 8, 5),
+            BorderThickness = new Thickness(browsing ? 2 : 1)
+        };
+        AutomationProperties.SetAutomationId(button, "OverlayModItem");
+        AutomationProperties.SetName(button, title);
+        AutomationProperties.SetHelpText(button, state);
+        ToolTipService.SetToolTip(button, option.Label + "\n" + state);
+        button.Click += (_, _) =>
+        {
+            if (!ReferenceEquals(_shortcuts.SelectedMod, option)) _shortcuts.SelectedMod = option;
+        };
+
+        // Pictures are read only for rows scrolled into view, once each.
+        bool requested = false;
+        picture.EffectiveViewportChanged += async (_, args) =>
+        {
+            Windows.Foundation.Rect viewport = args.EffectiveViewport;
+            if (requested || viewport.Width <= 0 || viewport.Height <= 0 || viewport.Bottom < 0 || viewport.Top > picture.ActualHeight) return;
+            requested = true;
+            await ShowModPictureAsync(picture, option.Path, generation);
+        };
+        return button;
+    }
+
+    private async Task ShowModPictureAsync(Border host, string modPath, int generation)
+    {
+        try
+        {
+            if (!_modPictures.TryGetValue(modPath, out ImageSource? source))
+            {
+                source = await _actions.LoadModPictureAsync(modPath, ModPictureWidth * 2);
+                _modPictures[modPath] = source;
+            }
+            // A late picture belongs to the list it was asked for: by now the page may show another character.
+            if (source is null || generation != _galleryGeneration || !Equals(host.Tag, modPath)) return;
+            var image = new Image { Source = source, Stretch = Stretch.UniformToFill };
+            AutomationProperties.SetAutomationId(image, "OverlayModPicture");
+            host.Child = image;
+        }
+        catch (Exception exception) { _actions.LogIssue("Overlay Mod picture", exception); }
     }
 }
