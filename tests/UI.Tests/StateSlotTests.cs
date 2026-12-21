@@ -200,6 +200,68 @@ public sealed class StateSlotTests
         return overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayStatusButton"))?.HelpText ?? string.Empty;
     }
 
+    // OV-02: with slots saved and hot switching off, the overlay says so and turns it on in one click. That is the
+    // Shortcuts page's setting, saved; it only lists the slots: nothing is written and no key is sent.
+    [Fact]
+    public void Overlay_WithSlotsSavedAndSwitchingOffOneClickTurnsItOnAndSendsNothing()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            shell["OverlaySlotSwitchEnabled"] = false;
+        }).Start();
+        string before = File.ReadAllText(UserIni(app));
+        Window overlay = OpenOverlay(app);
+        AutomationElement header = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySlotHeader"), "slot header");
+        // The three samples and the Mod's automatic default slot.
+        Assert.Equal(string.Format(app.Text("Overlay.SlotsSwitchingOff"), SlotCount(app, "TestModA")), header.Properties.Name.ValueOrDefault);
+        Assert.Null(overlay.FindFirstDescendant(cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button))));
+
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySlotSwitchOnButton"), "turn-on button"));
+
+        AppSession.FindIn(overlay, cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)), "Battle slot");
+        app.WaitForSaved(shell => (bool?)shell["OverlaySlotSwitchEnabled"] == true, "Slot switching should be saved as on");
+        Assert.Equal(before, File.ReadAllText(UserIni(app)));
+        Assert.Null(Slot(app, "Battle")!["ActivatedAtUtc"]);
+        app.AssertNoErrors();
+    }
+
+    // OV-02: turning slot switching on in the overlay is the Shortcuts page's switch: the page shows it on, it is still on
+    // after a restart, and turning it off on the page takes the slots out of the open overlay again.
+    [Fact]
+    public void Overlay_SlotSwitchingTurnedOnThereFollowsThePageAndARestart()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            shell["OverlaySlotSwitchEnabled"] = false;
+        }).Start();
+        Window overlay = OpenOverlay(app);
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySlotSwitchOnButton"), "turn-on button"));
+        app.WaitForSaved(shell => (bool?)shell["OverlaySlotSwitchEnabled"] == true, "Slot switching should be saved as on");
+
+        app.Restart();
+        overlay = OpenOverlay(app);
+        AppSession.FindIn(overlay, cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)), "Battle slot after the restart");
+        Assert.Null(overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlaySlotSwitchOnButton")));
+
+        AppSession.Invoke(app.Find("ShortcutsNavButton"));
+        app.FindByName(string.Format(app.Text("ShortcutPanel.ReadBindingsInGameConditionsAre"), 2), TimeSpan.FromSeconds(15));
+        app.Expand("ShortcutsSlotsExpander");
+        AutomationElement toggle = app.Find("ShortcutSlotSwitchToggle", TimeSpan.FromSeconds(10));
+        AppSession.ScrollIntoView(toggle);
+        Assert.Equal(ToggleState.On, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
+        toggle.Patterns.Toggle.Pattern.Toggle();
+
+        string switchedOff = string.Format(app.Text("Overlay.SlotsSwitchingOff"), SlotCount(app, "TestModA"));
+        WaitUntil(() => overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlaySlotHeader"))?.Properties.Name.ValueOrDefault == switchedOff
+            && overlay.FindFirstDescendant(cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button))) is null,
+            "the overlay without its slots once switching is off on the page");
+        AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySlotSwitchOnButton"), "turn-on button again");
+        app.WaitForSaved(shell => (bool?)shell["OverlaySlotSwitchEnabled"] == false, "Slot switching should be saved as off");
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Overlay_ASlotButtonWithoutSendingChangesNothing()
     {

@@ -274,10 +274,18 @@ internal sealed partial class SlotService(AppServices services)
     // The checkbox restore dialogs show next to "I have fully closed the game".
     internal ModPersistentSlot[] OverlaySlots(out string? modPath)
     {
+        ModPersistentSlot[] saved = SavedSlots(out modPath);
+        return _shortcuts.OverlaySlotSwitchEnabled ? saved : [];
+    }
+
+    // The overlay Mod's saved slots whether or not hot switching is on: the overlay offers to turn it on when there are
+    // some (OV-02). Reading them sends nothing.
+    internal ModPersistentSlot[] SavedSlots(out string? modPath)
+    {
         WorkspaceRepository? repository = GetSelectedRepository();
         modPath = _shortcuts.SelectedMod?.Path;
         string? relative = TryGetCurrentModRelativePath(repository, modPath);
-        return !_shortcuts.OverlaySlotSwitchEnabled || repository is null || relative is null ? [] : Items
+        return repository is null || relative is null ? [] : Items
             .Where(slot => slot.RepositoryId == repository.Id && string.Equals(slot.ModRelativePath, relative, StringComparison.OrdinalIgnoreCase))
             .OrderBy(slot => slot.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
