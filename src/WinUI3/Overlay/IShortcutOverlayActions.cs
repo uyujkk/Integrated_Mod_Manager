@@ -50,8 +50,14 @@ internal interface IShortcutOverlayActions
 
     Task SaveSingleModPresetAsync();
 
-    /// <summary>Reads the Mod's INI and slots again (after F10).</summary>
+    /// <summary>Reads the Mod's INI and slots again (after F10). Sends nothing to the game.</summary>
     Task RefreshFromDiskAsync();
+
+    /// <summary>
+    /// Sends the loader's reload key from d3dx.ini to the chosen game window, so the game reads the Mods and their values
+    /// again (OV-20). Sends nothing, and says what to do by hand, when the key is not known or no window is armed.
+    /// </summary>
+    Task RefreshGameAsync();
 
     /// <summary>The state slots of the overlay's Mod (none unless hot switching is on), and that Mod's folder.</summary>
     ModPersistentSlot[] OverlaySlots(out string? modPath);

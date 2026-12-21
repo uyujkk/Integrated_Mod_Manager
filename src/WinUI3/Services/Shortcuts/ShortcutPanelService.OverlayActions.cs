@@ -50,6 +50,54 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     Task IShortcutOverlayActions.RefreshFromDiskAsync() => RefreshOverlayFromDiskAsync();
 
+    Task IShortcutOverlayActions.RefreshGameAsync() => RefreshGameFromOverlayAsync();
+
+    // OV-20: the loader reads the Mods and their values again on its reload key, reload_config in d3dx.ini [Hunting]
+    // (normally F10; the loader saves its values to d3dx_user.ini first). The key goes only to the chosen game window
+    // while sending is on, and only when d3dx.ini names one key it can send; otherwise nothing is sent and the status
+    // says how to do it by hand.
+    private async Task RefreshGameFromOverlayAsync()
+    {
+        if (_shortcuts.SendInProgress || _services.Slots.IsRestoring || _services.Combinations.IsApplying) return;
+        WorkspaceRepository? repository = _services.Repositories.Selected;
+        string? userIni = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured
+            : SlotService.TryGetDefaultPersistentIniPath(repository);
+        string text;
+        if (userIni is null) text = T("Overlay.RefreshGameNoLoader");
+        else
+        {
+            LoaderReloadKeySetting setting = await Task.Run(() => LoaderReloadKeySetting.ReadBeside(userIni));
+            if (setting.Plan is not { } plan)
+            {
+                text = setting.Status == LoaderReloadKeyStatus.Unsupported
+                    ? T("Overlay.RefreshGameUnsupported", setting.Expression ?? string.Empty)
+                    : T("Overlay.RefreshGameNoKey", LoaderReloadKeySetting.D3dxIniBeside(userIni));
+            }
+            else if (!_shortcuts.InputEnabled || _shortcuts.SelectedTarget is not ShortcutTarget target)
+            {
+                text = T("Overlay.RefreshGameNotArmed", setting.Expression ?? string.Empty);
+            }
+            else
+            {
+                _shortcuts.SendInProgress = true;
+                try
+                {
+                    // Sent only while the chosen window is in front and still the same one; otherwise it throws.
+                    await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
+                    text = T("Overlay.RefreshGameSent", setting.Expression ?? string.Empty);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    text = T("Overlay.RefreshGameNotSent", exception.Message, setting.Expression ?? string.Empty);
+                }
+                finally { _shortcuts.SendInProgress = false; }
+            }
+        }
+        if (_services.IsClosing) return;
+        _shortcuts.StatusText = text;
+        RefreshShortcutOverlay();
+    }
+
     ModPersistentSlot[] IShortcutOverlayActions.OverlaySlots(out string? modPath) => _services.Slots.OverlaySlots(out modPath);
 
     ModPersistentSlot[] IShortcutOverlayActions.SavedSlots(out string? modPath) => _services.Slots.SavedSlots(out modPath);

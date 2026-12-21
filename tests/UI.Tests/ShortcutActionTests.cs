@@ -160,6 +160,50 @@ public sealed class ShortcutActionTests
         app.AssertNoErrors();
     }
 
+    [Fact]
+    public void Overlay_RefreshGameSendsTheLoadersReloadKeyOnlyToTheArmedWindow()
+    {
+        using AppSession app = AppSession.Configured(OverlaySamples.Apply).Start();
+        string d3dx = Path.Combine(app.TestData, "Loader", "d3dx.ini"), keyLog = Path.Combine(app.Root, "target-keys.log");
+        string[] Keys() => File.Exists(keyLog) ? File.ReadAllLines(keyLog) : [];
+        Window overlay = OpenOverlay(app);
+        void RefreshGame(string expected, string what)
+        {
+            AppSession.Invoke(SmokeTests.OverlayMenuItem(app, overlay, "OverlayRefreshGameButton"));
+            string seen = string.Empty;
+            try { WaitUntil(() => (seen = StatusText(overlay)).Contains(expected, StringComparison.Ordinal), what); }
+            catch (TimeoutException) { throw new TimeoutException($"{what}: the status says \"{seen}\""); }
+        }
+
+        // No d3dx.ini beside d3dx_user.ini: nothing is sent, and the status says where it looked.
+        RefreshGame(string.Format(app.Text("Overlay.RefreshGameNoKey"), d3dx), "no reload key");
+        File.WriteAllText(d3dx, "[Hunting]\r\nhunting = 0\r\nreload_config = no_modifiers VK_F10\r\n");
+        RefreshGame(string.Format(app.Text("Overlay.RefreshGameNotArmed"), "no_modifiers VK_F10"), "not armed");
+
+        // Armed: the key goes to the chosen window.
+        var target = TestTargetWindow.Start(keyLog);
+        try
+        {
+            ArmOnTestWindow(overlay);
+            RefreshGame(string.Format(app.Text("Overlay.RefreshGameSent"), "no_modifiers VK_F10"), "the reload key sent");
+            WaitUntil(() => Keys().Contains("F10"), "F10 at the target");
+            int received = Keys().Length;
+
+            // A key the overlay cannot send is not sent.
+            File.WriteAllText(d3dx, "[Hunting]\r\nreload_config = VK_LBUTTON\r\n");
+            RefreshGame(string.Format(app.Text("Overlay.RefreshGameUnsupported"), "VK_LBUTTON"), "an unsupported key");
+            Thread.Sleep(500);
+            Assert.Equal(received, Keys().Length);
+            File.WriteAllText(d3dx, "[Hunting]\r\nreload_config = no_modifiers VK_F10\r\n");
+        }
+        finally { target.Dispose(); }
+
+        // The window is gone: not sent, and what to press by hand.
+        RefreshGame(app.Text("Overlay.RefreshGameNotSent").Split("{0}")[0], "the target gone");
+        Assert.Contains("no_modifiers VK_F10", StatusText(overlay), StringComparison.Ordinal);
+        app.AssertNoErrors();
+    }
+
     // A 1x1 PNG: a Mod picture the app can decode.
     private const string OnePixelPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 

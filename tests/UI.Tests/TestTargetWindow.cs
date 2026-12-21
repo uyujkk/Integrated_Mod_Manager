@@ -11,10 +11,13 @@ internal sealed class TestTargetWindow : IDisposable
 
     private TestTargetWindow(Process process) => _process = process;
 
-    public static TestTargetWindow Start()
+    /// <summary>Opens the window; with <paramref name="keyLog"/>, each key it gets is written there, one per line.</summary>
+    public static TestTargetWindow Start(string? keyLog = null)
     {
+        string logKeys = keyLog is null ? string.Empty
+            : $"$f.KeyPreview = $true; $f.Add_KeyDown({{ Add-Content -LiteralPath '{keyLog}' -Value $_.KeyCode }}); ";
         string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
-            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; [System.Windows.Forms.Application]::Run($f)";
+            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}[System.Windows.Forms.Application]::Run($f)";
         var process = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
         { UseShellExecute = false, CreateNoWindow = true })!;
         var window = new TestTargetWindow(process);

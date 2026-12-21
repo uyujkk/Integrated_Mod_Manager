@@ -461,7 +461,18 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             _moreFlyout?.Hide();
             _ = _actions.RunAsync("Refresh overlay", _actions.RefreshFromDiskAsync);
         };
+        ToolTipService.SetToolTip(refresh, T("Overlay.ReloadIniHint"));
         menu.Children.Add(refresh);
+        // OV-20: the game refresh is its own button, apart from reading the INI again in the app.
+        var refreshGame = new Button { Content = T("Overlay.RefreshGame"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
+        AutomationProperties.SetAutomationId(refreshGame, "OverlayRefreshGameButton");
+        ToolTipService.SetToolTip(refreshGame, T("Overlay.RefreshGameHint"));
+        refreshGame.Click += (_, _) =>
+        {
+            _moreFlyout?.Hide();
+            _ = _actions.RunAsync("Refresh game", _actions.RefreshGameAsync);
+        };
+        menu.Children.Add(refreshGame);
         // The tour of the panel's parts, shown once on the first open; here it can be taken again.
         _guideMenuButton = new Button { Content = T("OverlayGuide.Start"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
         AutomationProperties.SetAutomationId(_guideMenuButton, "OverlayGuideButton");
