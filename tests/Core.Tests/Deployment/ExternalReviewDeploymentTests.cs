@@ -141,10 +141,11 @@ public sealed class ExternalReviewDeploymentTests : IDisposable
         string library = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Install", "ModToggleService.cs"));
         // P2-10: the guard is taken before the first await and released in a finally.
         string toggle = ExternalReviewBackupTests.Method(library, "public async Task<ModToggleOutcome> ToggleAsync(");
-        Assert.True(toggle.IndexOf("if (_running) return new(false);", StringComparison.Ordinal) is > 0 and var guard
+        // OV-13: the guard is the loader folder's, shared with the combination restore, and freed by the lease.
+        Assert.True(toggle.IndexOf("services.DeploymentGate.TryEnter(context) is not { } lease", StringComparison.Ordinal) is > 0 and var guard
             && guard < toggle.IndexOf("await ", StringComparison.Ordinal));
-        Assert.Contains("finally", toggle, StringComparison.Ordinal);
-        Assert.Contains("_running = false;", toggle[toggle.IndexOf("finally", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.True(toggle.IndexOf("using (lease)", StringComparison.Ordinal) is > 0 and var held
+            && held < toggle.IndexOf("await ToggleOnceAsync(", StringComparison.Ordinal));
         string shell = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "MainWindow.Shell.cs"));
         Assert.Contains("e.Key == VirtualKey.Enter && !e.KeyStatus.WasKeyDown", shell, StringComparison.Ordinal);
         // P2-11: the sibling links are checked against what the user saw and removed only as backed up.

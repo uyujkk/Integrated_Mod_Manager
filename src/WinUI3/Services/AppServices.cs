@@ -1,3 +1,5 @@
+using IntegratedModManager.Core.Deployment;
+
 namespace ModFolderCopier.WinUI;
 
 /// <summary>
@@ -74,6 +76,9 @@ internal sealed class AppServices
 
     /// <summary>Install transactions, conflict checks, archives and copy ownership records (stage J finish, step 4).</summary>
     public InstallService Install { get; }
+
+    /// <summary>One change at a time per loader folder, from the window, the overlay or a shortcut (OV-13).</summary>
+    public DeploymentGate DeploymentGate { get; } = new();
 
     /// <summary>Enables and disables one Mod for the window, the overlay and shortcuts alike (OV-12).</summary>
     public ModToggleService ModToggle { get; }

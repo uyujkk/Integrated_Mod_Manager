@@ -242,6 +242,10 @@ public sealed partial class WorkspacePage
         ModConfigurationProfile? profile = _services.Combinations.Selected();
         WorkspaceRepository? repository = _services.Repositories.Selected;
         if (profile is null || repository is null) return false;
+        // The loader folder is the restore's until it ends: a toggle from the overlay or a shortcut meanwhile is refused
+        // (OV-13). Each pass after a take-over takes it again.
+        using DeploymentLease? lease = _services.DeploymentGate.TryEnter(new DeploymentContext("combination", repository.Id, repository.TargetPath));
+        if (lease is null) return false;
         string userIni = CombinationUserIniTextBox.Text.Trim();
         string? transaction = null, stateBackup = null;
         ModPersistentRuntimeRestorePlan? runtimePlan = null;
