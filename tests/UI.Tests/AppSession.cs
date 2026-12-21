@@ -253,6 +253,15 @@ public sealed class AppSession : IDisposable
             : element.FindFirstDescendant(cf => cf.ByClassName("Microsoft.UI.Xaml.Controls.Expander"))
                 ?? throw new InvalidOperationException(description + " has nothing to expand");
 
+    /// <summary>Shows one of the overlay's pages (OV-03): "OverlayModsTab", "OverlayPresetsTab" or "OverlayKeysTab".</summary>
+    public static void ShowOverlayPage(AutomationElement overlay, string tab)
+    {
+        AutomationElement item = FindIn(overlay, cf => cf.ByAutomationId(tab), tab);
+        if (item.Patterns.SelectionItem.IsSupported) item.Patterns.SelectionItem.Pattern.Select();
+        else item.Click();
+        Thread.Sleep(600);
+    }
+
     public static void Invoke(AutomationElement element)
     {
         if (element.Patterns.Invoke.IsSupported) element.Patterns.Invoke.Pattern.Invoke();

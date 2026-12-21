@@ -57,7 +57,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private Border? _emptyLabel;
     private TextBlock? _emptyText;
     private Grid? _contentRoot;
-    private StackPanel? _headerPanel, _mainPanel;
+    private StackPanel? _headerPanel;
     private FrameworkElement? _footer;
     private bool _fitQueued;
     // Green when keys go to the game, amber when a window is chosen but sending is off, grey without a window.
@@ -189,6 +189,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                     Window = null; _shortcuts.OverlayVisible = false; _clickThrough = false;
                     _guideLayer = null; _guideIndex = -1;
                     _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
+                    _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null;
                 };
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
             }
@@ -250,6 +251,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         ShortcutOverlayWindow? old = Window;
         Window = null; _shortcuts.OverlayVisible = false;
         _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
+        _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null;
         old?.Close();
         _bindingControls.Clear();
         if (visible) Open();
@@ -568,28 +570,19 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         panel.Children.Add(sendRow);
         var followRow = BuildFollowRow();
         panel.Children.Add(followRow);
+        panel.Children.Add(BuildPageBar());
 
-        // ---- Main area: state slots, then the keys (or what to do next when there are none). It scrolls.
-        var main = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
-        _mainPanel = main;
-        AddSlotSection(main);
-        AddHotApplyBar(main);
-        _emptyText = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush };
-        AutomationProperties.SetAutomationId(_emptyText, "OverlayEmptyText");
-        _emptyLabel = Label(_emptyText);
-        _emptyLabel.Padding = new Thickness(12, 10, 12, 10);
-        _buttonList = new StackPanel { Spacing = 6 };
-        main.Children.Add(_buttonList);
-        _scroll = new ScrollViewer { Content = main, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        AutomationProperties.SetAutomationId(_scroll, "OverlayMainScroll");
-        Grid.SetRow(_scroll, 1);
-
-        // ---- Footer: the status line and one button for both kinds of preset.
-        // The status as an InfoBar, like the Shortcuts page's; a warning while no window is chosen.
-        _statusBar = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error };
-        AutomationProperties.SetAutomationId(_statusBar, "OverlayStatusBar");
-        var statusRow = _statusBar;
+        // ---- The pages (OV-03), one at a time, each scrolling on its own.
+        var pages = new Grid();
+        Grid.SetRow(pages, 1);
+        // Mods: every Mod of the repository, to choose which one the overlay shows.
+        _modsPanel = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
+        _modsSignature = string.Empty;
+        AddPage(pages, OverlayPage.Mods, _modsPanel, "OverlayModsScroll");
+        // Presets: the state slots, where a switch stands, and saving a preset.
+        var presets = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
+        AddSlotSection(presets);
+        AddHotApplyBar(presets);
         var savePreset = _savePresetButton = new DropDownButton
         {
             Content = T("ShortcutPanel.SavePreset"), Foreground = TextBrush, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -605,18 +598,33 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         saveMenu.Items.Add(saveCombination);
         saveMenu.Items.Add(saveSingle);
         savePreset.Flyout = saveMenu;
+        presets.Children.Add(savePreset);
+        AddPage(pages, OverlayPage.Presets, presets, "OverlayPresetsScroll");
+        // Keys: the Mod's bindings (or what to do next when there are none).
+        var main = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
+        _emptyText = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush };
+        AutomationProperties.SetAutomationId(_emptyText, "OverlayEmptyText");
+        _emptyLabel = Label(_emptyText);
+        _emptyLabel.Padding = new Thickness(12, 10, 12, 10);
+        _buttonList = new StackPanel { Spacing = 6 };
+        main.Children.Add(_buttonList);
+        _scroll = AddPage(pages, OverlayPage.Keys, main, "OverlayMainScroll");
+        SelectPageItem();
+
+        // ---- Footer: a failure the user should act on, on every page.
+        // The status as an InfoBar, like the Shortcuts page's; a warning while no window is chosen.
+        _statusBar = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error };
+        AutomationProperties.SetAutomationId(_statusBar, "OverlayStatusBar");
         var footer = new StackPanel { Spacing = 8 };
-        footer.Children.Add(statusRow);
-        footer.Children.Add(savePreset);
+        footer.Children.Add(_statusBar);
         _footer = footer;
         Grid.SetRow(footer, 2);
 
-        _detailRows = [targetRow, sendRow, followRow, footer];
+        _detailRows = [targetRow, sendRow, followRow, footer, savePreset];
         ApplyCompactView();
-        root.Children.Add(panel); root.Children.Add(_scroll); root.Children.Add(footer);
+        root.Children.Add(panel); root.Children.Add(pages); root.Children.Add(footer);
         // The window's height follows these (ShortcutOverlayWindow.FitContentHeight).
         panel.SizeChanged += (_, _) => QueueFit();
-        main.SizeChanged += (_, _) => QueueFit();
         footer.SizeChanged += (_, _) => QueueFit();
         _bindings = [];
         _listSignature = string.Empty;
@@ -633,9 +641,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             _fitQueued = false;
-            if (Window is null || _contentRoot is null || _headerPanel is null || _mainPanel is null || _footer is null) return;
+            if (Window is null || _contentRoot is null || _headerPanel is null || ShownPageContent is not { } page || _footer is null) return;
             // The grid keeps the spacing between its three rows even when a row is empty or collapsed (the compact view).
-            double height = _contentRoot.Padding.Top + _headerPanel.ActualHeight + _mainPanel.ActualHeight
+            double height = _contentRoot.Padding.Top + _headerPanel.ActualHeight + page.ActualHeight
                 + 2 * _contentRoot.RowSpacing + _contentRoot.Padding.Bottom;
             if (_footer.Visibility == Visibility.Visible) height += _footer.ActualHeight;
             Window.FitContentHeight(height);
@@ -708,6 +716,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         UpdateTitle(current);
         UpdateStatus();
         UpdateHotApply();
+        UpdateModsPage(_shortcuts.ModOptions as ShortcutModOption[] ?? [], current);
         // Status-only updates never enumerate bindings or rebuild slots.
         if (!bindingsChanged) return;
         UpdateSlotSection();
@@ -1148,7 +1157,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         if (signature == _slotSignature)
         {
             // The window may be newer than the section (built before the window opened): give it the width again.
-            Window?.SetPictureWidth(_slotPicturesShown ? PictureModeWidth : null);
+            ApplyPictureWidth();
             return;
         }
         _slotSignature = signature;
@@ -1194,6 +1203,6 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         }
         _slotScroll.Height = anyPreview ? SlotPictureHeight + 60 : 40;
         _slotPicturesShown = anyPreview;
-        Window?.SetPictureWidth(anyPreview ? PictureModeWidth : null);
+        ApplyPictureWidth();
     }
 }

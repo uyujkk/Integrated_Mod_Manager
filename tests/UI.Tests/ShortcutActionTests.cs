@@ -68,6 +68,7 @@ public sealed class ShortcutActionTests
 
     private static void ChooseSaveMenuItem(AppSession app, Window overlay, string textKey)
     {
+        AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");
         AutomationElement save = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySavePresetButton"), "save preset button");
         save.Patterns.ExpandCollapse.Pattern.Expand();
         Thread.Sleep(500);
@@ -101,6 +102,61 @@ public sealed class ShortcutActionTests
         WaitUntil(() => (seen = StatusText(overlay)).StartsWith("H · ", StringComparison.Ordinal), "the send report");
         Assert.DoesNotContain("error:", seen, StringComparison.Ordinal);
         Assert.Equal(before, File.ReadAllText(UserIni(app)));
+        app.AssertNoErrors();
+    }
+
+    // OV-03: the Mods, Presets and Keys pages share the Mod, the window and sending at the top. Switching pages, also in
+    // the compact view, changes none of them, choosing a Mod on the Mods page deploys nothing, and the keys still send.
+    [Fact]
+    public void Overlay_PagesKeepTheModWindowAndSendingAndTheKeysStillSend()
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = AppSession.Configured(OverlaySamples.Apply).Start();
+        Window overlay = OpenOverlay(app);
+        ArmOnTestWindow(overlay);
+        const string ModA = @"TestCharacter\TestModA", ModB = @"TestCharacter\TestModB";
+        string deployments = app.ReadSaved()["CopyDeployments"]!.ToJsonString();
+        AutomationElement? Key() => overlay.FindFirstDescendant(cf => cf.ByControlType(ControlType.Button).And(cf.ByName("H · ", PropertyConditionFlags.MatchSubstring)));
+        AutomationElement? BattleSlot() => overlay.FindFirstDescendant(cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)));
+        string ChosenMod() => AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModPicker"), "Mod picker").AsComboBox().SelectedItem?.Name ?? string.Empty;
+        void AssertArmed()
+        {
+            ComboBox picker = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayTargetPicker"), "target picker").AsComboBox();
+            Assert.Contains(TestTargetWindow.Title, picker.SelectedItem?.Name ?? string.Empty, StringComparison.Ordinal);
+            Assert.Equal(ToggleState.On, AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySendSwitch"), "send switch").Patterns.Toggle.Pattern.ToggleState.Value);
+        }
+
+        // The keys first, as before the pages; the slots are on Presets, the keys only on Keys.
+        Assert.NotNull(Key());
+        AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");
+        WaitUntil(() => BattleSlot() is not null && Key() is null, "the slots without the keys");
+        AssertArmed();
+
+        AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
+        AutomationElement[] mods = overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem"));
+        Assert.Equal(["● " + ModA, ModB], mods.Select(mod => mod.Name).ToArray());
+        AppSession.Invoke(mods[1]);
+        WaitUntil(() => ChosenMod() == ModB, "TestModB chosen on the Mods page");
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName(ModA)), "TestModA"));
+        WaitUntil(() => ChosenMod() == ModA, "TestModA chosen again");
+        AssertArmed();
+        Assert.Equal(deployments, app.ReadSaved()["CopyDeployments"]!.ToJsonString());
+
+        // The compact view keeps the pages and its way back in the ⋯ menu.
+        AppSession.Invoke(SmokeTests.OverlayMenuItem(app, overlay, "OverlayCompactButton"));
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");
+        WaitUntil(() => BattleSlot() is not null, "the slots in the compact view");
+        AppSession.ShowOverlayPage(overlay, "OverlayKeysTab");
+        WaitUntil(() => Key() is not null, "the keys in the compact view");
+        AppSession.Invoke(SmokeTests.OverlayMenuItem(app, overlay, "OverlayCompactButton"));
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        AssertArmed();
+
+        AppSession.Invoke(Key()!);
+        string seen = string.Empty;
+        WaitUntil(() => (seen = StatusText(overlay)).StartsWith("H · ", StringComparison.Ordinal), "the send report");
+        Assert.DoesNotContain("error:", seen, StringComparison.Ordinal);
         app.AssertNoErrors();
     }
 
@@ -154,6 +210,7 @@ public sealed class ShortcutActionTests
         using AppSession app = AppSession.Configured(ValidSlots).Start();
         string before = File.ReadAllText(UserIni(app));
         Window overlay = OpenOverlay(app);
+        AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");
         string noPicture = app.Text("PresetPreview.NoPicture");
 
         AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByName(app.Text("PresetPreview.PickByPicture")).And(cf.ByControlType(ControlType.Button)), "pick by picture"));
@@ -196,6 +253,7 @@ public sealed class ShortcutActionTests
         app.Start();
         Window overlay = OpenOverlay(app);
         double scale = GetDpiForWindow(overlay.Properties.NativeWindowHandle.Value) / 96.0;
+        AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");
 
         AutomationElement? battle = null;
         WaitUntil(() => (battle = overlay.FindAllDescendants(cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)))
