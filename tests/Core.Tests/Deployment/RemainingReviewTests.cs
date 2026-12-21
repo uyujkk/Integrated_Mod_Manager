@@ -244,7 +244,7 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("if (status.Stage == HotApplyStage.CheckInGame) slot.ActivatedAtUtc", Method(slots, "ReloadWrittenSlotAsync").ToString(), StringComparison.Ordinal);
 
         // 20: a link out of the repository is removed on its own, never through a backup that refuses it.
-        string library = Read("Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
+        string library = Read("Services", "Install", "ModToggleService.cs");
         string remove = Method(library, "RemoveForeignLinkAsync").ToString();
         Assert.DoesNotContain("CreateInstallTransactionAsync", remove, StringComparison.Ordinal);
         Assert.Contains("RemoveLink(linkPath)", remove, StringComparison.Ordinal);
@@ -448,9 +448,8 @@ public sealed class RemainingReviewTests : IDisposable
     public void Wiring_StoppedChangesAndBatchDelete()
     {
         string workspace = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
-        string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
         string combinations = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
-        foreach (string source in new[] { library, combinations })
+        foreach (string source in new[] { combinations })
         {
             Assert.Contains("DiscardInstallTransaction(", source, StringComparison.Ordinal);
             Assert.Contains("onlyTargets: touched, expectedStates: left", source, StringComparison.Ordinal);
@@ -462,8 +461,17 @@ public sealed class RemainingReviewTests : IDisposable
             int touch = source.IndexOf("touched.Add(", removal, StringComparison.Ordinal);
             Assert.True(removal > 0 && touch > removal);
         }
-        Assert.Contains("!committed && touched.Count == 0", library, StringComparison.Ordinal);
-        Assert.True(library.IndexOf("committed = true;", StringComparison.Ordinal) > library.IndexOf("CommitInstallTransactionAsync(transactionPath)", StringComparison.Ordinal));
+        // OV-12: a single enable or disable runs in Core (ModToggleRun, tested by behaviour in ModToggleRunTests) with
+        // the app's steps from the shared deploy service.
+        string run = ToggleRunSource(), service = ToggleServiceSource();
+        Assert.Contains("_services.Install.DiscardInstallTransaction(backup)", service, StringComparison.Ordinal);
+        Assert.Contains("onlyTargets: touched, expectedStates: left", service, StringComparison.Ordinal);
+        Assert.Contains("steps.DeployAsync(placed: state =>", run, StringComparison.Ordinal);
+        Assert.DoesNotContain("touched.AddRange(", run, StringComparison.Ordinal);
+        int removedAt = run.IndexOf("await steps.RemoveAsBackedUpAsync(backup, request.TargetPath)", StringComparison.Ordinal);
+        Assert.True(removedAt > 0 && run.IndexOf("touched.Add(request.TargetPath)", removedAt, StringComparison.Ordinal) > removedAt);
+        Assert.Contains("!committed && touched.Count == 0", run, StringComparison.Ordinal);
+        Assert.True(run.IndexOf("committed = true;", StringComparison.Ordinal) > run.IndexOf("await steps.CommitAsync(backup, left);", StringComparison.Ordinal));
 
         string batch = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.BatchModActions.cs"));
         int confirm = batch.IndexOf("ShowDangerConfirmAsync(confirm", StringComparison.Ordinal);
@@ -595,7 +603,7 @@ public sealed class RemainingReviewTests : IDisposable
     {
         string workspace = Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
         string combinations = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.Combinations.cs"));
-        string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
+        string library = ToggleServiceSource();
         int seen = combinations.IndexOf("previewedExternal = await Task.Run", StringComparison.Ordinal);
         int dialog = combinations.IndexOf("CombinationRestoreDialog.ConfirmAsync(", StringComparison.Ordinal);
         int adopt = combinations.IndexOf("AdoptCopies(repository, unowned, previewedExternal, presetSources)", StringComparison.Ordinal);
@@ -609,7 +617,7 @@ public sealed class RemainingReviewTests : IDisposable
 
         foreach (string source in new[] { combinations, library })
         {
-            Assert.Contains("CopyRecordsChangedSince(recordsBefore)", source, StringComparison.Ordinal);
+            Assert.Matches(@"CopyRecordsChangedSince\(_?recordsBefore\)", source);
             Assert.DoesNotContain("!repository.UseDirectoryLinks && affected.Length > 0", source, StringComparison.Ordinal);
             Assert.Contains("CommitInstallTransactionAsync(", source, StringComparison.Ordinal);
             Assert.Matches(@"CommitInstallTransactionAsync\(\w+, left\)", source);
@@ -633,10 +641,15 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("if (notAsBackedUp.Count == 0) _services.Install.DiscardInstallTransaction(transaction);", combinations, StringComparison.Ordinal);
         Assert.Contains("if (rolledBack && notAsBackedUp.Count == 0)", combinations, StringComparison.Ordinal);
         Assert.Contains("IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. notAsBackedUp];", combinations, StringComparison.Ordinal);
-        Assert.Contains("notAsBackedUp = removal.NotAsBackedUp;", library, StringComparison.Ordinal);
-        string failed = library[library.IndexOf("touched.Count == 0 && notAsBackedUp)", StringComparison.Ordinal)..];
-        Assert.True(failed.IndexOf("RestoreCopyRecordsExcept(_services.Install.CopyRecordsSnapshot(), repository, [targetPath])", StringComparison.Ordinal)
-            is > 0 and var marked && marked < failed.IndexOf("DiscardInstallTransaction(", StringComparison.Ordinal));
+        string run = ToggleRunSource();
+        Assert.Contains("notAsBackedUp = removal.NotAsBackedUp;", run, StringComparison.Ordinal);
+        // The backup stays (no discard, no rollback) and the service marks the old record for review.
+        string failed = run[run.IndexOf("touched.Count == 0 && notAsBackedUp)", StringComparison.Ordinal)..];
+        Assert.True(failed.IndexOf("else if", StringComparison.Ordinal) is > 0 and var nextBranch
+            && nextBranch < failed.IndexOf("steps.Discard(backup)", StringComparison.Ordinal));
+        Assert.DoesNotContain("steps.", failed[..failed.IndexOf("else if", StringComparison.Ordinal)], StringComparison.Ordinal);
+        string kept = library[library.IndexOf("if (result.BackupKept)", StringComparison.Ordinal)..];
+        Assert.Contains("RestoreCopyRecordsExcept(services.Install.CopyRecordsSnapshot(), repository, [targetPath])", kept, StringComparison.Ordinal);
         int found = take.IndexOf("SourceForTakeOver(", StringComparison.Ordinal);
         int tryAt = take.IndexOf("try", found, StringComparison.Ordinal);
         int written = take.IndexOf("ledger.Adopt(", StringComparison.Ordinal);
@@ -705,24 +718,32 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("FoldersChangedSinceCommit(", undo, StringComparison.Ordinal);
         Assert.Contains("keepFolders: changed", undo, StringComparison.Ordinal);
         string library = Read("Pages", "Workspace", "WorkspacePage.LocalLibrary.cs");
+        string service = Read("Services", "Install", "ModToggleService.cs");
         string combinations = Read("Pages", "Workspace", "WorkspacePage.Combinations.cs");
-        Assert.Contains("clearLastTransaction: true, afterFailure: true", library, StringComparison.Ordinal);
+        Assert.Contains("clearLastTransaction: true, afterFailure: true", service, StringComparison.Ordinal);
         Assert.Contains("clearLastTransaction: true, afterFailure: true", combinations, StringComparison.Ordinal);
         Assert.DoesNotContain("afterFailure", Read("MainWindow.UpdatesHost.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("afterFailure", Read("Services", "Install", "InstallService.Backups.cs"), StringComparison.Ordinal);
 
         // 2: what the user agreed to is checked again after the backup, and a copy never goes into an existing folder.
         // The checks live in the body the single-flight wrapper runs (external review P2-10).
-        string toggle = Method(library, "ToggleDirectoryCopyOnceAsync").ToString();
+        // OV-12: the plan and questions are the shared deploy service's, the order of the change Core's ModToggleRun.
+        string toggle = Method(service, "ToggleOnceAsync").ToString();
         int seen = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath));", StringComparison.Ordinal);
         int asked = toggle.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
-        int backup = toggle.IndexOf("CreateInstallTransactionAsync(", StringComparison.Ordinal);
-        int recheck = toggle.IndexOf("ModInstallTransactions.StateOf(targetPath) == seenTarget", StringComparison.Ordinal);
-        int change = toggle.IndexOf("RemoveAsBackedUp(transactionPath!, targetPath)", StringComparison.Ordinal);
-        Assert.True(seen > 0 && seen < asked && asked < backup && backup < recheck && recheck < change);
-        Assert.Contains("IsStillSelected(repositoryId, repositorySource, targetDir)", toggle, StringComparison.Ordinal);
-        Assert.Contains("IsInRepository(item.Path, repository)", toggle, StringComparison.Ordinal);
-        string copy = Method(library, "CopyDirectoryWithProgressAsync").ToString();
+        int runs = toggle.IndexOf("ModToggleRun.RunAsync(request, steps)", StringComparison.Ordinal);
+        Assert.True(seen > 0 && seen < asked && asked < runs);
+        string run = Method(ToggleRunSource(), "RunAsync").ToString();
+        int backup = run.IndexOf("steps.BackUpAsync()", StringComparison.Ordinal);
+        int recheck = run.IndexOf("steps.CheckStillAgreedAsync()", StringComparison.Ordinal);
+        int change = run.IndexOf("steps.RemoveAsBackedUpAsync(backup, request.TargetPath)", StringComparison.Ordinal);
+        Assert.True(backup > 0 && backup < recheck && recheck < change);
+        string again = Method(service, "CheckStillAgreedAsync").ToString();
+        Assert.Contains("ModInstallTransactions.StateOf(targetPath) == seenTarget", again, StringComparison.Ordinal);
+        Assert.Contains("IsStillSelected(repositoryId, repositorySource, targetDir)", again, StringComparison.Ordinal);
+        Assert.Contains("CreateInstallTransactionAsync(", Method(service, "BackUpAsync").ToString(), StringComparison.Ordinal);
+        Assert.Contains("IsInRepository(modPath, repository)", toggle, StringComparison.Ordinal);
+        string copy = Method(service, "CopyDirectoryWithProgressAsync").ToString();
         Assert.Contains("Directory.Move(targetPath, fullTarget)", copy, StringComparison.Ordinal);
         Assert.Contains("overwrite: false", copy, StringComparison.Ordinal);
         Assert.DoesNotContain("File.Copy(file, destinationFile, true)", copy, StringComparison.Ordinal);
@@ -759,9 +780,16 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(restore.IndexOf("SaveRecordsOrMarkForReview(repository, affected)", StringComparison.Ordinal)
             is > 0 and var strict && strict < restore.IndexOf("CombinationPresets.RestoredModsParameters", StringComparison.Ordinal));
         Assert.Contains("CopyReview.RestoredButRecordsNotSaved", restore[..restore.IndexOf("catch (Exception ex)", StringComparison.Ordinal)], StringComparison.Ordinal);
-        int commit = toggle.IndexOf("CommitInstallTransactionAsync(transactionPath, left)", StringComparison.Ordinal);
-        Assert.True(commit > 0 && commit < toggle.IndexOf("SaveRecordsOrMarkForReview(repository, recordFolders)", StringComparison.Ordinal));
+        Assert.True(run.IndexOf("steps.CommitAsync(backup, left)", StringComparison.Ordinal) is > 0 and var commit
+            && commit < run.IndexOf("steps.AfterCommitAsync()", StringComparison.Ordinal));
+        Assert.Contains("SaveRecordsOrMarkForReview(repository, recordFolders)", Method(service, "AfterCommitAsync").ToString(), StringComparison.Ordinal);
     }
+
+    private static string ToggleRunSource()
+        => File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "IntegratedModManager.Core", "Deployment", "ModToggleRun.cs"));
+
+    private static string ToggleServiceSource()
+        => File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WinUI3", "Services", "Install", "ModToggleService.cs"));
 
     private static string RepositoryRoot()
     {

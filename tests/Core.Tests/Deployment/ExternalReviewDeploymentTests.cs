@@ -137,20 +137,20 @@ public sealed class ExternalReviewDeploymentTests : IDisposable
     [Fact]
     public void ToggleDeployment_IsSingleFlightAndChecksSiblingLinks()
     {
-        string workspace = Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace");
-        string library = File.ReadAllText(Path.Combine(workspace, "WorkspacePage.LocalLibrary.cs"));
+        // OV-12: the toggle is the shared deploy service's, so the window, the overlay and shortcuts share one guard.
+        string library = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Install", "ModToggleService.cs"));
         // P2-10: the guard is taken before the first await and released in a finally.
-        string toggle = ExternalReviewBackupTests.Method(library, "internal async Task ToggleDirectoryCopyAsync(");
-        Assert.True(toggle.IndexOf("if (_deploymentToggleRunning) return;", StringComparison.Ordinal) is > 0 and var guard
+        string toggle = ExternalReviewBackupTests.Method(library, "public async Task<ModToggleOutcome> ToggleAsync(");
+        Assert.True(toggle.IndexOf("if (_running) return new(false);", StringComparison.Ordinal) is > 0 and var guard
             && guard < toggle.IndexOf("await ", StringComparison.Ordinal));
         Assert.Contains("finally", toggle, StringComparison.Ordinal);
-        Assert.Contains("_deploymentToggleRunning = false;", toggle[toggle.IndexOf("finally", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("_running = false;", toggle[toggle.IndexOf("finally", StringComparison.Ordinal)..], StringComparison.Ordinal);
         string shell = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "MainWindow.Shell.cs"));
         Assert.Contains("e.Key == VirtualKey.Enter && !e.KeyStatus.WasKeyDown", shell, StringComparison.Ordinal);
         // P2-11: the sibling links are checked against what the user saw and removed only as backed up.
         Assert.Contains("seenSiblings.FirstOrDefault(pair => ModInstallTransactions.StateOf(pair.Key) != pair.Value)", library, StringComparison.Ordinal);
-        Assert.Contains("ModInstallTransactions.RemoveAsBackedUp(transactionPath!, oldLinkPath)", library, StringComparison.Ordinal);
-        Assert.DoesNotContain("DirectoryLinkDeployment.RemoveLink(oldLinkPath)", library, StringComparison.Ordinal);
+        Assert.Contains("ModInstallTransactions.RemoveAsBackedUp(backup, target)", library, StringComparison.Ordinal);
+        Assert.DoesNotContain("DirectoryLinkDeployment.RemoveLink(", library[..library.IndexOf("private async Task RemoveForeignLinkAsync", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
     // P2-23: the selection was restored from every Mod of the character, filtered or not, and stayed on a hidden Mod

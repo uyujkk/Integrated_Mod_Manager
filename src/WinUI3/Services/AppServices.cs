@@ -12,6 +12,7 @@ internal sealed class AppServices
         OnlineSource = new(Language);
         CharacterCatalog = new(OnlineSource);
         Install = new(this);
+        ModToggle = new(this);
         Tracking = new(Repositories);
         OnlineDownloads = new(this);
         OnlineCharacters = new(this);
@@ -73,6 +74,9 @@ internal sealed class AppServices
 
     /// <summary>Install transactions, conflict checks, archives and copy ownership records (stage J finish, step 4).</summary>
     public InstallService Install { get; }
+
+    /// <summary>Enables and disables one Mod for the window, the overlay and shortcuts alike (OV-12).</summary>
+    public ModToggleService ModToggle { get; }
 
     /// <summary>The Settings page's state; the window writes results here and answers its requests.</summary>
     public SettingsViewModel Settings { get; } = new();
