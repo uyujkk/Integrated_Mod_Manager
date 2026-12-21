@@ -168,7 +168,7 @@ Choose a launcher executable and use **Run Launcher**; its folder is used as the
 
 ## 5. Single-Mod state slots
 
-Select a Mod and open the **State Slots** tab to save the Mod's current `global persist` values as named slots, several per Mod. You can also write a slot as the Mod's defaults, import a variant file, snapshot the whole `d3dx_user.ini`, and hot-apply while the game runs (experimental). See [State slots](./State-Slots.md).
+Select a Mod and open the **State Slots** tab to save the Mod's current `global persist` values as named slots, several per Mod. You can also write a slot as the Mod's defaults, import a variant file, snapshot the whole `d3dx_user.ini`, and hot-apply while the game runs. See [State slots](./State-Slots.md).
 
 <img src="../../assets/screenshots/state-slots-v4.8.6.png" width="300" alt="State Slots tab: the loader parameter file, the selected Everyday slot with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
 
@@ -308,6 +308,6 @@ Configuration writes are atomic with rotated backups; a damaged main configurati
 - Detection, translation and automatic extraction are aids; the original author page is authoritative. Inspect and scan unknown Mods first.
 - Review screenshots, configuration and diagnostics for personal paths, accounts or credentials before sharing.
 
-**Feature status (4.8.6):** directory-link deployment, loader state restore and combination presets are verified, stable features (the 4.8.5 fix for turning off junction-deployed Mods is not yet confirmed in a real game); variant file import still needs a real exported file; F10 hot apply and online auto-translation remain experimental. Not yet confirmed in a real game: XXMI launches, click-through in full screen, automatic contrast, restoring Default slots and importing a shared preset.
+**Feature status:** directory-link deployment, loader state restore and combination presets are verified, stable features (the 4.8.5 fix for turning off junction-deployed Mods is not yet confirmed in a real game); variant file import still needs a real exported file; F10 hot apply of state slots is a stable feature; online auto-translation remains experimental. Not yet confirmed in a real game: XXMI launches, click-through in full screen, automatic contrast, restoring Default slots and importing a shared preset.
 
 Source code, issues and full release history: <https://github.com/uyujkk/Integrated_Mod_Manager>

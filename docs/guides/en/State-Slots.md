@@ -23,7 +23,7 @@ Many Mods keep their look (outfit, hair, accessories) in `global persist` variab
 ## Restoring a slot
 
 - **Game closed:** select the slot and click **Restore Loader State**. Only that slot's keys are written; other Mods' values stay as they are, and the file is backed up first.
-- **Game running:** check "The game is running: send F10 to the game window after writing (experimental)"; see Hot apply below.
+- **Game running:** check "The game is running: send F10 to the game window after writing"; see Hot apply below.
 
 ## The More… menu
 
@@ -40,12 +40,12 @@ These two are also the buttons beside the slot list (the refresh icon updates, t
   - A snapshot keeps the entire file, per repository, in `WinUI3/snapshots/user-ini/`, as a manual restore point.
   - Restoring returns **every** Mod's values to the snapshot. The current file is backed up as `.imm-snapshot-*.bak` first; close the game completely or use hot apply.
 
-## Hot apply (experimental)
+## Hot apply
 
 While the game runs, the loader writes its in-memory values back to `d3dx_user.ini` on F10 and on exit, so editing the file alone does nothing. Hot apply writes the slot's values, keeps `d3dx_user.ini` read-only for a few seconds around F10 so the loader reads the new values, then restores the file's attributes.
 
 - Choose the game window and turn input on in the Shortcuts page first; Endfield needs the manager to run as administrator.
-- In the main window, check "The game is running: send F10 to the game window after writing (experimental)" when restoring a slot or snapshot.
+- In the main window, check "The game is running: send F10 to the game window after writing" when restoring a slot or snapshot.
 - With "Switch state slots in the overlay" on (Shortcuts page), the overlay lists the current Mod's slots and switches with one click.
 - It relies on the loader saving and then reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 doesn't arrive, the written values are overwritten when the game exits, and the status line says so.
 
