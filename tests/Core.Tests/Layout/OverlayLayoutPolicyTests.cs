@@ -139,4 +139,69 @@ public sealed class OverlayLayoutPolicyTests
         Assert.Equal(new WindowRect(150, 10, 870, 600), OverlayLayoutPolicy.Widen(new WindowRect(150, 10, 300, 600), 870, area));
         Assert.Equal(new WindowRect(230, 10, 870, 600), OverlayLayoutPolicy.Widen(new WindowRect(800, 10, 300, 600), 870, area));
     }
+
+    // OV-11: a secondary display left of the primary one, at negative coordinates and another scale.
+    private static readonly OverlayDisplay Left = new(@"\\.\DISPLAY3|2560x1440", new WindowRect(-2560, 0, 2560, 1400), 1.25);
+
+    [Fact]
+    public void WithItsDisplayUnplugged_ItOpensOnTheGamesDisplay()
+    {
+        List<OverlayPlacement> saved = OverlayLayoutPolicy.Remember([], new WindowRect(-2400, 40, 600, 900), Left, 700);
+        var game = new WindowRect(3840 + 100, 100, 1600, 900);
+        OverlayDisplay fallback = OverlayLayoutPolicy.FallbackDisplay([Primary, Second], game, Primary);
+
+        var (bounds, _, display) = OverlayLayoutPolicy.Restore(saved, [Primary, Second], fallback);
+
+        Assert.Equal(Second, display);
+        Assert.True(bounds.X >= Second.WorkArea.X && bounds.X + bounds.Width <= Second.WorkArea.X + Second.WorkArea.Width, bounds.ToString());
+        Assert.True(bounds.Y >= 0 && bounds.Y + bounds.Height <= Second.WorkArea.Height, bounds.ToString());
+    }
+
+    [Fact]
+    public void WithoutAGameWindow_TheFallbackIsThePrimaryDisplay()
+    {
+        Assert.Equal(Primary, OverlayLayoutPolicy.FallbackDisplay([Primary, Second], null, Primary));
+        Assert.Equal(Primary, OverlayLayoutPolicy.FallbackDisplay([Primary, Second], new WindowRect(0, 0, 0, 0), Primary));
+    }
+
+    [Fact]
+    public void WhenItsDisplayIsUnpluggedWhileOpen_ItMovesBackWhereTheTitleBarCanBeReached()
+    {
+        // Saved on the left display and also once on the second one; the left one goes away.
+        var onLeft = new WindowRect(-2400, 40, 750, 1100);
+        List<OverlayPlacement> saved = OverlayLayoutPolicy.Remember(
+            OverlayLayoutPolicy.Remember([], new WindowRect(3840 + 200, 60, 500, 700), Second, 700), onLeft, Left, 880);
+
+        WindowRect? moved = OverlayLayoutPolicy.KeepReachable(onLeft, [Primary, Second], saved, Primary);
+
+        Assert.NotNull(moved);
+        Assert.Equal(new WindowRect(3840 + 200, 60, 500, 700), moved);
+    }
+
+    [Fact]
+    public void WhenNoSavedDisplayIsLeft_ItGoesToTheFallbackDisplay()
+    {
+        WindowRect? moved = OverlayLayoutPolicy.KeepReachable(new WindowRect(-2400, 40, 750, 1100), [Primary], [], Primary);
+
+        Assert.Equal(OverlayLayoutPolicy.Restore([], [Primary], Primary).Bounds, moved);
+    }
+
+    [Fact]
+    public void APanelHalfOffItsShrunkenWorkArea_IsMovedInKeepingItsSize()
+    {
+        // The taskbar grew: the panel now hangs over the bottom of the work area.
+        var shrunk = Second with { WorkArea = new WindowRect(3840, 0, 1920, 900) };
+        var window = new WindowRect(3840 + 1500, 400, 400, 600);
+
+        WindowRect? moved = OverlayLayoutPolicy.KeepReachable(window, [Primary, shrunk], [], Primary);
+
+        Assert.Equal(new WindowRect(3840 + 1500, 300, 400, 600), moved);
+    }
+
+    [Fact]
+    public void APanelInsideAWorkArea_StaysWhereTheUserPutIt()
+    {
+        Assert.Null(OverlayLayoutPolicy.KeepReachable(new WindowRect(-2000, 100, 600, 800), [Primary, Left], [], Primary));
+        Assert.Null(OverlayLayoutPolicy.KeepReachable(new WindowRect(3840 + 10, 10, 500, 500), [Primary, Second], [], Primary));
+    }
 }

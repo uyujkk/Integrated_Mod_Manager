@@ -54,8 +54,11 @@ internal sealed class ShortcutOverlayWindow : Window
     /// <param name="titleBarControls">The buttons in the title bar, which stay clickable instead of dragging.</param>
     /// <param name="placements">Where it was on each display, last used first (OverlayLayoutPolicy).</param>
     public ShortcutOverlayWindow(UIElement content, FrameworkElement titleBar, Func<IEnumerable<FrameworkElement>> titleBarControls,
-        Brush textBrush, Brush elementBrush, string title, IReadOnlyList<OverlayPlacement> placements, ElementTheme theme, Color themeBackground)
+        Brush textBrush, Brush elementBrush, string title, Func<IReadOnlyList<OverlayPlacement>> placements, Func<nint> gameWindow,
+        ElementTheme theme, Color themeBackground)
     {
+        this.placements = placements;
+        this.gameWindow = gameWindow;
         // Keep the "IMM · " prefix in every language: it identifies the overlay in window lists.
         Title = "IMM · " + title;
         SystemBackdrop = new TransparentBackdrop();
@@ -109,12 +112,37 @@ internal sealed class ShortcutOverlayWindow : Window
             closed = true;
             RemoveWindowSubclass(handle, callback, 79);
         };
-        // Where it was on a display that is still connected, else the top right of the primary display.
+        // Where it was on a display that is still connected, else the top right of the game's display or the primary one.
         IReadOnlyList<ConnectedDisplay> displays = Displays();
-        OverlayDisplay primary = displays.FirstOrDefault(display => display.IsPrimary)?.Display ?? Fallback();
-        var (bounds, savedMaxHeight, _) = OverlayLayoutPolicy.Restore(placements, displays.Select(display => display.Display).ToArray(), primary);
+        var (bounds, savedMaxHeight, _) = OverlayLayoutPolicy.Restore(placements(), displays.Select(display => display.Display).ToArray(), FallbackFor(displays));
         maxHeight = savedMaxHeight;
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+    }
+
+    private readonly Func<IReadOnlyList<OverlayPlacement>> placements;
+    private readonly Func<nint> gameWindow;
+
+    // With no saved display connected: the game's display (the chosen window), else the primary one (OV-11).
+    private OverlayDisplay FallbackFor(IReadOnlyList<ConnectedDisplay> displays)
+    {
+        OverlayDisplay primary = displays.FirstOrDefault(display => display.IsPrimary)?.Display ?? Fallback();
+        nint game = gameWindow();
+        WindowRect? bounds = game != 0 && IsWindow(game) && GetWindowRect(game, out Rect rect)
+            ? new WindowRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top) : null;
+        return OverlayLayoutPolicy.FallbackDisplay(displays.Select(display => display.Display).ToArray(), bounds, primary);
+    }
+
+    /// <summary>
+    /// Moves the panel back onto a connected display when its own was unplugged or its work area shrank (OV-11), so the
+    /// title bar and its close button can be reached. A panel wholly inside a work area stays where the user put it.
+    /// </summary>
+    public void KeepReachable()
+    {
+        if (closed) return;
+        IReadOnlyList<ConnectedDisplay> displays = Displays();
+        if (displays.Count == 0) return;
+        if (OverlayLayoutPolicy.KeepReachable(CurrentBounds(), displays.Select(display => display.Display).ToArray(), placements(), FallbackFor(displays)) is { } moved)
+            AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, moved.Height));
     }
 
     /// <summary>The user moved or resized the panel: its place on that display, to remember (last used first).</summary>
@@ -162,6 +190,8 @@ internal sealed class ShortcutOverlayWindow : Window
 
     public void ShowPanel(bool animate = false)
     {
+        // A display unplugged while the panel was hidden: it comes back where it can be reached.
+        KeepReachable();
         visibilityVersion++;
         Visual visual = ElementCompositionPreview.GetElementVisual(rootGrid);
         visual.StopAnimation("Opacity");
@@ -507,6 +537,11 @@ internal sealed class ShortcutOverlayWindow : Window
     {
         switch (message)
         {
+            case 0x007E: // WM_DISPLAYCHANGE: a display was added, removed or changed its resolution
+            case 0x001A when wParam == 0x002F: // WM_SETTINGCHANGE with SPI_SETWORKAREA: a taskbar moved or resized
+                // After the system has finished moving windows itself.
+                DispatcherQueue.TryEnqueue(KeepReachable);
+                break;
             case 0x0021 when !keyboardInputEnabled:
                 return 3; // WM_MOUSEACTIVATE -> MA_NOACTIVATE, still deliver the click.
             case 0x0024 when activeLayer is null: // WM_GETMINMAXINFO: no smaller than the title bar and a row
@@ -592,6 +627,8 @@ internal sealed class ShortcutOverlayWindow : Window
     [DllImport("CoreMessaging.dll")] private static extern int CreateDispatcherQueueController(DispatcherQueueOptions options, out nint controller);
     private delegate nint SubclassProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct MinMaxInfo
     { public int ReservedX, ReservedY, MaxSizeX, MaxSizeY, MaxPositionX, MaxPositionY, MinTrackWidth, MinTrackHeight, MaxTrackWidth, MaxTrackHeight; }
