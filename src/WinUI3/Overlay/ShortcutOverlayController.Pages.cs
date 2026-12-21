@@ -122,6 +122,9 @@ internal sealed partial class ShortcutOverlayController
     // OV-17: previous and next Mod of the list shown, and where the browsed one is in it.
     private Button? _galleryPrevious;
     private Button? _galleryNext;
+    // OV-19: undoing the last change; its check and result use the same panel.
+    private Button? _galleryUndo;
+    private const string UndoKey = "undo-last";
     private TextBlock? _galleryPosition;
     private IReadOnlyList<ShortcutModOption> _galleryShown = [];
     private StackPanel? _galleryCheck;
@@ -231,6 +234,16 @@ internal sealed partial class ShortcutOverlayController
         page.Children.Add(details);
 
         var stepping = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        var undo = _galleryUndo = new Button
+        {
+            Content = T("Overlay.UndoLast"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12
+        };
+        AutomationProperties.SetAutomationId(undo, "OverlayUndoLast");
+        AutomationProperties.SetHelpText(undo, T("Overlay.UndoLastHint"));
+        ToolTipService.SetToolTip(undo, T("Overlay.UndoLastHint"));
+        undo.Click += async (_, _) => await BeginUndoLastAsync();
+        stepping.Children.Add(undo);
         _galleryPrevious = StepButton("‹ " + T("Overlay.PreviousMod"), "OverlayModPrevious", -1);
         _galleryPosition = new TextBlock { FontSize = 12, Foreground = TextBrush, Opacity = .85, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAutomationId(_galleryPosition, "OverlayModPosition");
@@ -323,7 +336,7 @@ internal sealed partial class ShortcutOverlayController
         _galleryOpenFolder.IsEnabled = current is not null;
         UpdateModToggleButton(current, currentEnabled);
         // A check or result belongs to the Mod it was made for, or to the character whose look it restores.
-        if (_modToggleFor is not null && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
+        if (_modToggleFor is not null && _modToggleFor != UndoKey && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(RestoreKey(_galleryCharacter), _modToggleFor, StringComparison.OrdinalIgnoreCase)) HideModCheck();
 
         int generation = ++_galleryGeneration;
@@ -354,6 +367,7 @@ internal sealed partial class ShortcutOverlayController
         // One request at a time from here; the deploy service also refuses a second change to the loader folder.
         _galleryToggle.IsEnabled = current is not null && !_modToggleBusy;
         if (_galleryRestore is not null) _galleryRestore.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
+        if (_galleryUndo is not null) _galleryUndo.IsEnabled = !_modToggleBusy;
         UpdateStepping();
     }
 
@@ -404,6 +418,25 @@ internal sealed partial class ShortcutOverlayController
         if (!ReferenceEquals(_shortcuts.SelectedMod, next)) _shortcuts.SelectedMod = next;
         if (_actions.IsModDeployed(next) || !_actions.SwitchesOnStep(next)) return;
         await BeginModToggleAsync(next, stepping: true);
+    }
+
+    // OV-19: what undoing the last change would put back, or why it cannot, is always shown first.
+    private async Task BeginUndoLastAsync()
+    {
+        if (_modToggleBusy) return;
+        SetModToggleBusy(true);
+        try
+        {
+            ShowModCheck(UndoKey, [T("Overlay.ToggleChecking")], null);
+            OverlayModToggleCheck check = await _actions.CheckUndoLastAsync();
+            ShowModCheck(UndoKey, [check.Title, .. check.Lines], check, T("Overlay.UndoConfirm"));
+        }
+        catch (Exception exception)
+        {
+            HideModCheck();
+            _actions.ReportFailure("Overlay undo", exception);
+        }
+        finally { SetModToggleBusy(false); }
     }
 
     private static string? RestoreKey(string? character) => character is null ? null : "original-look:" + character;
@@ -507,7 +540,7 @@ internal sealed partial class ShortcutOverlayController
             {
                 var confirm = new Button
                 {
-                    Content = T(check.Restores ? "Overlay.RestoreConfirm" : check.Replaces ? "Overlay.ToggleConfirmReplace"
+                    Content = T(check.Undoes ? "Overlay.UndoConfirm" : check.Restores ? "Overlay.RestoreConfirm" : check.Replaces ? "Overlay.ToggleConfirmReplace"
                         : check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
                     Style = (Style)Application.Current.Resources["AccentButtonStyle"], AllowFocusOnInteraction = false,
                     Padding = new Thickness(10, 2, 10, 3), FontSize = 12

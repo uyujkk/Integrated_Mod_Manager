@@ -79,8 +79,35 @@ internal sealed partial class ShortcutPanelService
         return new(false, title, lines, plan.Remove.Count > 0, plan, Restores: true);
     }
 
+    async Task<OverlayModToggleCheck> IShortcutOverlayActions.CheckUndoLastAsync()
+    {
+        string title = T("Overlay.UndoCheckTitle");
+        UndoLastCheck check = await _services.ModToggle.CheckUndoLastAsync();
+        if (check.Plan is not { } plan) return new(false, title, [check.Refused ?? string.Empty], false, null, Undoes: true);
+        return new(false, title,
+            [
+                T("Overlay.UndoWill", plan.Description, plan.When.ToLocalTime().ToString("t")),
+                T("Overlay.UndoFolders", string.Join(T("Common.ListSeparator"), plan.Folders.Select(Path.GetFileName)))
+            ], true, plan, Undoes: true);
+    }
+
     async Task<string> IShortcutOverlayActions.RunModToggleAsync(OverlayModToggleCheck check)
     {
+        if (check.Plan is UndoLastPlan undo)
+        {
+            string? browsed = _shortcuts.SelectedMod?.Path;
+            ModToggleOutcome undone = await _services.ModToggle.RunUndoLastAsync(undo);
+            if (_services.IsClosing) return undone.Message ?? string.Empty;
+            if (browsed is not null && _shortcuts.SelectedMod is null
+                && _shortcuts.ModOptions.FirstOrDefault(option => string.Equals(option.Path, browsed, StringComparison.OrdinalIgnoreCase)) is { } kept)
+            {
+                _shortcuts.SelectedMod = kept;
+                await LoadShortcutSelectionAsync();
+            }
+            _shortcuts.StatusText = undone.Message ?? string.Empty;
+            RefreshShortcutOverlay();
+            return undone.Message ?? string.Empty;
+        }
         if (check.Plan is RestoreOriginalPlan restore)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;
