@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Numerics;
 using IntegratedModManager.Core.Layout;
+using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
@@ -32,7 +33,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private readonly LanguageService _language;
     private readonly AppearanceService _appearance;
     private StackPanel? _moreMenu;
-    private InfoBar? _statusBar;
+    private InfoBar? _statusBar, _hotApplyBar;
+    private Button? _retryReloadButton;
     private Button? _statusButton;
     private FontIcon? _statusIcon;
     private TextBlock? _statusDetails;
@@ -323,6 +325,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.StatusIsError):
                 UpdateStatus();
                 break;
+            case nameof(ShortcutPageViewModel.HotApply):
+                UpdateHotApply();
+                break;
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
             case nameof(ShortcutPageViewModel.CharacterFollowStatus):
                 UpdateFollow();
@@ -568,6 +573,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         var main = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
         _mainPanel = main;
         AddSlotSection(main);
+        AddHotApplyBar(main);
         _emptyText = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush };
         AutomationProperties.SetAutomationId(_emptyText, "OverlayEmptyText");
         _emptyLabel = Label(_emptyText);
@@ -701,6 +707,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         finally { _syncing = false; }
         UpdateTitle(current);
         UpdateStatus();
+        UpdateHotApply();
         // Status-only updates never enumerate bindings or rebuild slots.
         if (!bindingsChanged) return;
         UpdateSlotSection();
@@ -889,6 +896,67 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         AutomationProperties.SetHelpText(_statusButton, text);
         QueueFit();
     }
+
+    // OV-08: where the last slot switch stands, in the body so the compact view shows it too. The loader sends no
+    // receipt, so the best it says is "check in game", never that the game shows the slot. Only a missing F10 offers
+    // a retry, which sends F10 again without deploying or writing.
+    private void AddHotApplyBar(StackPanel panel)
+    {
+        _retryReloadButton = new Button { Content = T("Overlay.RetryReload"), AllowFocusOnInteraction = false };
+        AutomationProperties.SetAutomationId(_retryReloadButton, "OverlayRetryReloadButton");
+        _retryReloadButton.Click += (_, _) => _ = _actions.RunAsync("Overlay reload retry", _actions.RetryReloadAsync);
+        _hotApplyBar = new InfoBar { IsOpen = false, IsClosable = true, ActionButton = _retryReloadButton };
+        AutomationProperties.SetAutomationId(_hotApplyBar, "OverlayHotApplyBar");
+        _hotApplyBar.CloseButtonClick += (_, _) =>
+        {
+            if (_shortcuts.HotApply is { IsBusy: false }) _shortcuts.HotApply = null;
+        };
+        panel.Children.Add(_hotApplyBar);
+    }
+
+    private void UpdateHotApply()
+    {
+        if (_hotApplyBar is null || _retryReloadButton is null) return;
+        HotApplyStatus? status = _shortcuts.HotApply;
+        _hotApplyBar.IsOpen = status is not null;
+        if (status is not null)
+        {
+            string title = status.Subject + " · " + status.Stage switch
+            {
+                HotApplyStage.Preparing => T("Overlay.HotApplyPreparing"),
+                HotApplyStage.Written => T("Overlay.HotApplyWritten"),
+                HotApplyStage.ReloadSent => T("Overlay.HotApplyReloadSent"),
+                HotApplyStage.CheckInGame => T("Overlay.HotApplyCheckInGame"),
+                _ => T("Overlay.HotApplyFailed")
+            };
+            string message = HotApplyMessage(status);
+            _hotApplyBar.Title = title;
+            _hotApplyBar.Message = message;
+            _hotApplyBar.Severity = status switch
+            {
+                { Stage: HotApplyStage.Failed, Failure: HotApplyFailure.KeyNotSent or HotApplyFailure.FileOverwritten } => InfoBarSeverity.Warning,
+                { Stage: HotApplyStage.Failed } => InfoBarSeverity.Error,
+                _ => InfoBarSeverity.Informational
+            };
+            _hotApplyBar.IsClosable = !status.IsBusy;
+            _retryReloadButton.Visibility = status.CanRetryReload ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(_hotApplyBar, title);
+            AutomationProperties.SetHelpText(_hotApplyBar, message);
+        }
+        QueueFit();
+    }
+
+    private string HotApplyMessage(HotApplyStatus status) => status switch
+    {
+        { Stage: HotApplyStage.Preparing } => T("Overlay.HotApplyPreparingText"),
+        { Stage: HotApplyStage.Written } => T("Overlay.HotApplyWrittenText"),
+        { Stage: HotApplyStage.ReloadSent } => T("HotReload.Applying"),
+        { Stage: HotApplyStage.CheckInGame } => T("Overlay.HotApplyCheckInGameText"),
+        { Failure: HotApplyFailure.KeyNotSent } => T("HotReload.KeyNotSent", status.Detail ?? string.Empty),
+        { Failure: HotApplyFailure.OverwrittenBeforeReload } => T("HotReload.OverwrittenBeforeReload"),
+        { Failure: HotApplyFailure.FileOverwritten } => T("HotReload.FileOverwritten"),
+        _ => T("HotReload.SwitchFailed", status.Subject) + status.Detail
+    };
 
     private void ApplyCompactView()
     {

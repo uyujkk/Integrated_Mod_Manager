@@ -304,4 +304,84 @@ public sealed class StateSlotTests
         WaitUntil(() => !File.GetAttributes(UserIni(app)).HasFlag(FileAttributes.ReadOnly), "d3dx_user.ini writable again", 20);
         app.AssertNoErrors();
     }
+
+    // Chooses the test target window in the overlay and turns sending on.
+    private static void ArmTarget(Window overlay)
+    {
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayRefreshTargetsButton"), "refresh windows"));
+        ComboBox picker = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayTargetPicker"), "target picker").AsComboBox();
+        picker.Expand();
+        Thread.Sleep(500);
+        picker.Items.First(entry => entry.Name.Contains(TestTargetWindow.Title, StringComparison.Ordinal)).Patterns.SelectionItem.Pattern.Select();
+        picker.Collapse();
+        AutomationElement send = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySendSwitch"), "send switch");
+        if (send.Patterns.Toggle.Pattern.ToggleState.Value != ToggleState.On) send.Patterns.Toggle.Pattern.Toggle();
+        WaitUntil(() => send.Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.On, "sending on");
+    }
+
+    // The overlay's apply bar (OV-08): its title is "<slot> · <stage>", its help text the message.
+    private static (string Title, string Message) HotApplyBar(Window overlay)
+        => overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayHotApplyBar")) is { } bar
+            ? (bar.Properties.Name.ValueOrDefault ?? string.Empty, bar.Properties.HelpText.ValueOrDefault ?? string.Empty)
+            : (string.Empty, string.Empty);
+
+    private static AutomationElement? RetryReloadButton(Window overlay)
+        => overlay.FindFirstDescendant(cf => cf.ByAutomationId("OverlayRetryReloadButton")) is { IsOffscreen: false } button ? button : null;
+
+    // OV-08: F10 out and the file kept is as far as the overlay can tell; it asks to check in game and offers no retry.
+    [Fact]
+    public void Overlay_ASentReloadAsksToCheckInGameWithoutClaimingItApplied()
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = AppSession.Configured(ValidSlots).Start();
+        Window overlay = OpenOverlay(app);
+        ArmTarget(overlay);
+
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)), "Battle slot"));
+
+        string title = "Battle · " + app.Text("Overlay.HotApplyCheckInGame");
+        WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) == title, "the check-in-game stage");
+        Assert.Equal(app.Text("Overlay.HotApplyCheckInGameText"), HotApplyBar(overlay).Message);
+        Assert.Null(RetryReloadButton(overlay));
+        Assert.Equal("2", Value(app, "TestModA", "hair"));
+        app.AssertNoErrors();
+    }
+
+    // OV-08: F10 that did not go out (the window closed) is a failure, not "applied"; the values stay written and
+    // "Send F10 again" sends only the key, without writing the file again.
+    [Fact]
+    public void Overlay_AReloadKeyThatDidNotGoOutIsSentAgainWithoutWriting()
+    {
+        using AppSession app = AppSession.Configured(ValidSlots).Start();
+        Window overlay = OpenOverlay(app);
+        using (TestTargetWindow.Start())
+        {
+            ArmTarget(overlay);
+        }
+        Thread.Sleep(500);
+
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)), "Battle slot"));
+
+        string failed = "Battle · " + app.Text("Overlay.HotApplyFailed");
+        WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) == failed, "the failed stage");
+        string keyNotSent = app.Text("HotReload.KeyNotSent");
+        Assert.StartsWith(keyNotSent[..keyNotSent.IndexOf("{0}", StringComparison.Ordinal)], HotApplyBar(overlay).Message);
+        Assert.NotNull(RetryReloadButton(overlay));
+        Assert.Null(Slot(app, "Battle")!["ActivatedAtUtc"]);
+        // Written all the same: only F10 is missing.
+        Assert.Equal("2", Value(app, "TestModA", "hair"));
+        WaitUntil(() => !File.GetAttributes(UserIni(app)).HasFlag(FileAttributes.ReadOnly), "d3dx_user.ini writable again", 20);
+        DateTime written = File.GetLastWriteTimeUtc(UserIni(app));
+
+        using var target = TestTargetWindow.Start();
+        ArmTarget(overlay);
+        AppSession.Invoke(RetryReloadButton(overlay)!);
+
+        string check = "Battle · " + app.Text("Overlay.HotApplyCheckInGame");
+        WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) == check, "the check-in-game stage after the retry", 20);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(UserIni(app)));
+        Assert.NotNull(Slot(app, "Battle")!["ActivatedAtUtc"]);
+        AssertOthersUntouched(app);
+        app.AssertNoErrors();
+    }
 }

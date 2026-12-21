@@ -48,7 +48,8 @@ The page is one column of cards. At the top are the Mod, the target game window 
     - The overlay says what is missing: with no Mod chosen, choose one; with no slots for the Mod, save one with **Save preset ▾ → Save single-Mod preset**; with slots saved and switching off, **Turn on slot switching** turns on the same setting in one click. Turning it on only lists the slots: nothing is written and F10 is not sent until you click one.
     - Clicking a slot writes its values into `d3dx_user.ini` and sends **F10** to the chosen game window.
     - For a few seconds around F10 the manager keeps `d3dx_user.ini` read-only, so the loader's reload cannot overwrite it with the old in-memory values.
-    - It needs the game window chosen and sending on. The file is backed up before writing; the result is behind the overlay's status icon, and a failure is shown in full.
+    - It needs the game window chosen and sending on. The file is backed up before writing.
+    - A bar below the slots, also in the compact view, shows each step: **Preparing**, **Written**, **Reload requested**, then **Check in game** or **Failed** with the reason. The loader reports nothing back, so even a clean run only asks you to check in game. If only F10 failed to go out, **Send F10 again** sends it without deploying or writing again; any other failure needs the slot clicked again. Close the bar once read.
 - When restoring a state slot or a whole `d3dx_user.ini` snapshot in the main window, you can also check "The game is running: send F10 to the game window after writing" instead of closing the game.
 - Hot apply relies on the loader re-reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 does not arrive, the loader overwrites the written values when the game exits; the status line says so.
 - More on [state slots](./State-Slots.md) and [combination presets](./Combination-Presets.md).

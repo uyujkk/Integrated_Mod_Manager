@@ -63,6 +63,9 @@ internal interface IShortcutOverlayActions
     /// <summary>Writes the slot's values and sends F10.</summary>
     Task SwitchSlotAsync(string slotId, string modPath);
 
+    /// <summary>Sends F10 again for the last switch whose key did not go out, without writing again (OV-08).</summary>
+    Task RetryReloadAsync();
+
     Task ShowSlotGalleryAsync();
 
     Task FrameCurrentSlotPictureAsync();
