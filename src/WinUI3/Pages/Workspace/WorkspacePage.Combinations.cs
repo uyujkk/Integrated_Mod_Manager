@@ -236,7 +236,8 @@ public sealed partial class WorkspacePage
         while (await RestoreCombinationProfileOnceAsync()) { }
     }
 
-    // True when the user took over external folders and the preview should be prepared again.
+    // True when the user took over external folders and the preview should be prepared again. The steps are in
+    // CombinationRestoreService (OV-25); the page shows the preview, asks, and shows the result.
     private async Task<bool> RestoreCombinationProfileOnceAsync()
     {
         if (_services.Combinations.IsApplying || _services.Slots.IsRestoring) return false;
@@ -248,37 +249,12 @@ public sealed partial class WorkspacePage
         using DeploymentLease? lease = _services.DeploymentGate.TryEnter(new DeploymentContext("combination", repository.Id, repository.TargetPath));
         if (lease is null) return false;
         string userIni = CombinationUserIniTextBox.Text.Trim();
-        string? transaction = null, stateBackup = null;
-        ModPersistentRuntimeRestorePlan? runtimePlan = null;
-        bool started = false, committed = false;
-        // The folders this restore began to change: a failure puts back only these (PR #200 re-check).
-        var touched = new List<string>();
-        // What the restore made of each touched folder so far (see ToggleDirectoryCopyAsync): a rollback removes only that.
-        var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // Folders to remove that were not as backed up (TargetRemoval.NotAsBackedUp), moved back or not: no record from
-        // before describes them. setAside: one of them could not be moved back and its target is empty.
-        var notAsBackedUp = new List<string>();
-        bool setAside = false;
-        string[] affected = [];
-        // The copy records go back with the folders when the restore is rolled back.
-        List<CopyDeploymentRecord> copyRecords = _services.Install.CopyRecordsSnapshot();
-        HashSet<string> recordsBefore = _services.Install.CopyRecordsFingerprint();
+        bool started = false;
         _services.Combinations.SetBusy(true);
         try
         {
-            // Freeze the selected preset: asynchronous dialogs must not read a mutable profile.
-            var request = new CombinationRestoreRequest(repository.SourcePath, repository.TargetPath,
-                profile.ModRelativePaths.ToArray(), repository.UseDirectoryLinks, profile.IncludesPersistentState,
-                profile.PersistentStates.Select(state => new CombinationPresetState(state.ModRelativePath, state.Values.ToArray())).ToArray(), userIni,
-                _services.Install.OwnsCopy(repository));
-            CombinationRestorePreview preview = await Task.Run(() => CombinationRestorePreviewService.Prepare(request));
-            // What the external folders were when the preview was made: a take-over is for those folders only.
-            IReadOnlyDictionary<string, string> previewedExternal = await Task.Run(() => (IReadOnlyDictionary<string, string>)
-                (preview.Deployment?.Unowned ?? []).Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(path => path, ModInstallTransactions.StateOf, StringComparer.OrdinalIgnoreCase));
-            _services.Install.SaveCopyRecordsIfChanged();
-            foreach (var issue in preview.Issues.Where(issue => issue.Error is not null))
-                _host.LogApplicationIssue("Combination preview: " + issue.Code, issue.Error!);
+            CombinationRestorePlan plan = await _services.CombinationRestore.PrepareAsync(profile, repository, userIni);
+            CombinationRestorePreview preview = plan.Preview;
             CombinationRestoreChoice choice = await CombinationRestoreDialog.ConfirmAsync(_services, profile.Name, preview,
                 _services.PresetPreviews.CreatePresetPreviewImage(profile.PreviewFile, 240, 135), _host.Root.ActualWidth, _host.Root.ActualHeight);
             if (choice == CombinationRestoreChoice.TakeOver)
@@ -286,17 +262,9 @@ public sealed partial class WorkspacePage
                 // The user recognises the external folders as old copies: record them and show the preview again. The
                 // dialog is no lock: the take-over itself checks every folder against the preview first, and a folder
                 // gone, replaced or changed meanwhile stops it before any record changes; the preview is made again
-                // (PR #200 re-checks).
+                // (PR #200 re-checks). On this thread, as before: the take-over sets the status and saves the settings.
                 IReadOnlyList<string> unowned = preview.Deployment!.Unowned;
-                // On this thread, as before: the take-over sets the status and saves the settings. The check reads the
-                // folders once, right before their records change.
-                // A folder is taken over for the preset's Mod of its name, even when other repository Mods share that
-                // name (external review P2-22); the others still need a name only one Mod has.
-                IReadOnlyDictionary<string, string> presetSources = preview.Deployment!.DesiredSources
-                    .GroupBy(source => ModDeploymentLayout.DeployedPath(repository.TargetPath, source), StringComparer.OrdinalIgnoreCase)
-                    .Where(group => group.Count() == 1)
-                    .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
-                CopyTakeOverResult takeOver = _services.Install.AdoptCopies(repository, unowned, previewedExternal, presetSources);
+                CopyTakeOverResult takeOver = _services.CombinationRestore.TakeOver(plan);
                 if (takeOver.Refused.Count > 0)
                 {
                     await ShowMessageAsync(T("CombinationPresets.ExternalFoldersChangedBeforeTakeOver", string.Join("\n", takeOver.Refused)),
@@ -304,160 +272,39 @@ public sealed partial class WorkspacePage
                     return true;
                 }
                 if (takeOver.Adopted > 0) return true;
-                await ShowMessageAsync(T("CombinationPresets.NoExternalFolderTakenOver"), T("CombinationPresets.TakeOverExternalFolders", preview.Deployment!.Unowned.Count));
+                await ShowMessageAsync(T("CombinationPresets.NoExternalFolderTakenOver"), T("CombinationPresets.TakeOverExternalFolders", unowned.Count));
                 return false;
             }
             if (choice != CombinationRestoreChoice.Restore) return false;
             if (repository.UseDirectoryLinks
                 && !await ConfirmSingleSelectionViolationsAsync(repository, preview.Deployment!.DesiredSources)) return false;
-            ModCombinationDeploymentPlan deployment = preview.Deployment!;
-            runtimePlan = preview.Runtime;
-
             if (_host.EnableConflictDetection)
             {
-                string[] deploymentTargets = deployment.RemoveTargets
-                    .Concat(deployment.InstallSources.Select(item => ModDeploymentLayout.DeployedPath(repository.TargetPath, item))).ToArray();
-                // Against what stays in the loader folder, and among the Mods this restore installs together, which
-                // neither check against the folder can see (external review P2-13).
-                List<string> conflicts = await Task.Run(() => deployment.InstallSources.SelectMany(source => _services.Install.DetectModFileConflicts(
-                    source, repository.TargetPath, deploymentTargets))
-                    .Concat(_services.Install.DetectModFileConflictsAmong(deployment.InstallSources))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToList());
-                List<(string? Candidate, ModIniConflictSummary Summary)> iniConflicts = await Task.Run(() => deployment.InstallSources
-                    .SelectMany(source => _services.Install.DetectModIniConflictsSafely(source, repository.TargetPath, deploymentTargets)
-                        .Select(summary => ((string?)Path.GetFileName(source), summary)))
-                    .Concat(_services.Install.DetectModIniConflictsAmongSafely(deployment.InstallSources)
-                        .Select(item => ((string?)item.Candidate, item.Summary)))
-                    .ToList());
-                if ((conflicts.Count > 0 || iniConflicts.Count > 0) && !await _services.Install.ConfirmInstallConflictsAsync(conflicts, iniConflicts)) return false;
+                CombinationConflicts conflicts = await _services.CombinationRestore.FindConflictsAsync(plan);
+                if (conflicts.Any && !await _services.Install.ConfirmInstallConflictsAsync(conflicts.Files, conflicts.Ini)) return false;
             }
-            // No confirmation dialog is a lock. Revalidate AFTER all confirmations.
-            CombinationRestorePreview fresh = await Task.Run(() => CombinationRestorePreviewService.Prepare(request));
-            if (!CombinationRestorePreviewService.IsStillApproved(preview, fresh))
-                throw new IOException(T("CombinationPresets.DeploymentOrParametersChangedDuringConfirmation"));
-            deployment = fresh.Deployment!;
-            runtimePlan = fresh.Runtime;
-            affected = deployment.RemoveTargets.Concat(deployment.InstallSources.Select(source =>
-                ModDeploymentLayout.DeployedPath(repository.TargetPath, source))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            if (affected.Length > 0)
-                transaction = await _services.Install.CreateInstallTransactionAsync(T("CombinationPresets.RestoreCombination", profile.Name), repository, affected);
-            started = true;
-            CopyDeploymentLedger ledger = _services.Install.CopyLedger(repository);
-            foreach (string target in deployment.RemoveTargets)
+
+            CombinationRestoreOutcome outcome = await _services.CombinationRestore.RunAsync(plan,
+                new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, info.Message)));
+            started = outcome.Started;
+            if (outcome.Errors.Count > 0)
             {
-                // Only what the backup holds is removed: a folder changed since the backup is left in place and the
-                // restore stops before it, so it is put back as the rest (PR #200 ninth review).
-                TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transaction!, target));
-                if (!removal.Removed)
-                {
-                    // Not as backed up, whether moved back or not: the rollback leaves the target alone (nothing is put
-                    // over whatever is there now), the backup is kept, and the target is marked for review, so its old
-                    // record never passes to what is there (PR #200 tenth and eleventh reviews).
-                    notAsBackedUp.Add(target);
-                    setAside |= removal.LeftAside;
-                    throw new IOException(T("CombinationPresets.FolderChangedAfterBackup", target, removal.LeftAt ?? target));
-                }
-                touched.Add(target);
-                left[target] = ModInstallTransactions.AbsentState;
-                ledger.Forget(target);
-                if (removal.LeftAt is { } leftover) _host.LogApplicationIssue("Combination restore", new IOException("Could not delete " + leftover));
+                await ShowMessageAsync(string.Join("\n", outcome.Errors) + T("CombinationPresets.KeepTheLoaderClosedAndInspect"), T("CombinationPresets.CombinationRestoreIncomplete"));
+                return false;
             }
-            foreach (string source in deployment.InstallSources)
-            {
-                string deployed = ModDeploymentLayout.DeployedPath(repository.TargetPath, source);
-                await DeployModAsync(source, deployed, repository,
-                    new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, T("CombinationPresets.RestoringCombination") + Path.GetFileName(source))),
-                    placed: state =>
-                    {
-                        if (!touched.Contains(deployed, StringComparer.OrdinalIgnoreCase)) touched.Add(deployed);
-                        left[deployed] = state;
-                    });
-            }
-            _host.SaveShellConfig();
-            var actual = await Task.Run(() => ModCombinationDeploymentPolicy.Capture(repository.SourcePath, repository.TargetPath, _services.Install.OwnsCopy(repository)));
-            if (!actual.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(deployment.DesiredSources.Select(source => Path.GetRelativePath(request.SourceRoot, source))))
-                throw new IOException(T("CombinationPresets.DeploymentDoesNotMatchThePreset"));
-            if (runtimePlan is not null)
-            {
-                if (!repository.UseDirectoryLinks)
-                    await Task.Run(() => ModPersistentPresetEngine.PlanCombinationRuntimeRestore(runtimePlan.Sources.Select(source => source with
-                    {
-                        ModDirectory = Path.Combine(repository.TargetPath, source.DeployedRelativePath)
-                    }).ToArray(), userIni));
-                stateBackup = await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(runtimePlan));
-            }
-            if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction, left);
-            committed = true;
-            // The copy records just made must reach the disk: with the old ones there, a restart would take the new
-            // copy for the Mod the old record names. Otherwise the folders are marked for review beside the settings,
-            // and the result says so instead of a plain success (PR #200 re-check).
-            ReviewMarksSaved recordsSaved = affected.Length > 0 && _services.Install.CopyRecordsChangedSince(recordsBefore)
-                ? _services.Install.SaveRecordsOrMarkForReview(repository, affected)
-                : ReviewMarksSaved.InSettings;
-            await _services.ShortcutPanel.RefreshDeployedModsAsync();
             UpdateProgress(100, T("CombinationPresets.CombinationAndLoaderParametersVerified"));
-            string recordsNote = _services.Install.RecordsNotSavedNote(recordsSaved, affected);
-            await ShowMessageAsync(T("CombinationPresets.RestoredModsParameters", profile.Name, actual.Count, runtimePlan?.Values.Count ?? 0)
-                + (stateBackup is null ? T("CombinationPresets.StateWasUnchangedNoNewState") : T("CombinationPresets.StateBackup") + stateBackup)
+            string recordsNote = outcome.RecordsNote;
+            await ShowMessageAsync(T("CombinationPresets.RestoredModsParameters", profile.Name, outcome.Mods, outcome.Values)
+                + (outcome.StateBackup is null ? T("CombinationPresets.StateWasUnchangedNoNewState") : T("CombinationPresets.StateBackup") + outcome.StateBackup)
                 + T("CombinationPresets.RestartTheLoaderAndGameTo")
                 + (recordsNote.Length > 0 ? "\n\n" + recordsNote : string.Empty),
                 recordsNote.Length > 0 ? T("CopyReview.RestoredButRecordsNotSaved") : T("CombinationPresets.CombinationRestored"));
         }
         catch (Exception ex)
         {
+            // The preview or a question failed: nothing was changed.
             _host.LogApplicationIssue("Combination restore", ex);
-            var errors = new List<string> { ex.Message };
-            if (started && !committed)
-            {
-                if (stateBackup is not null && runtimePlan is not null)
-                {
-                    try { await Task.Run(() => ModPersistentPresetEngine.RollbackRuntimeRestore(runtimePlan, stateBackup)); }
-                    catch (Exception rollback) { errors.Add(T("CombinationPresets.StateRollbackFailedInspectBackup") + rollback.Message); }
-                }
-                bool rolledBack = transaction is null;
-                if (transaction is not null && touched.Count == 0)
-                {
-                    // Stopped before any folder was changed: nothing to put back. The backup goes, unless a folder was
-                    // left set aside: then only the backup holds what was there before.
-                    if (notAsBackedUp.Count == 0) _services.Install.DiscardInstallTransaction(transaction);
-                    rolledBack = true;
-                }
-                else if (transaction is not null)
-                {
-                    try { rolledBack = await _services.Install.RollbackInstallTransactionAsync(transaction, clearLastTransaction: true, afterFailure: true, onlyTargets: touched, expectedStates: left); }
-                    catch (Exception rollback) { errors.Add(T("CombinationPresets.DeploymentRollbackFailedInspectBackup") + rollback.Message); }
-                }
-                // The records from before describe the folders only when every one was put back. Otherwise a folder
-                // left in its restored state would be taken for the Mod an old record names (core review of e4b8fa2):
-                // the touched folders get no record and count as external until the user takes them over.
-                if (rolledBack && notAsBackedUp.Count == 0)
-                {
-                    _services.Install.RestoreCopyRecords(copyRecords);
-                }
-                else
-                {
-                    // A rollback that fails puts back what it had switched, to where the failed restore left it (the
-                    // folders it names could not even be put back there): none of the folders the restore touched is
-                    // then known to be as before it, so all of them are marked, and only they. A folder the restore
-                    // never touched is as before it and keeps its record (PR #200 re-checks).
-                    // A folder that was not as backed up is not what its record from before describes, whether it is
-                    // back at the target or set aside with the target empty: it is marked too, and the backup is kept
-                    // (PR #200 tenth and eleventh reviews).
-                    IReadOnlyList<string> unverified = [.. rolledBack ? [] : touched, .. notAsBackedUp];
-                    if (notAsBackedUp.Count > 0)
-                        errors.Add(T(setAside ? "InstallTransactions.BackupKeptForFolderSetAside" : "InstallTransactions.FolderNotAsBackedUpMarkedForReview"));
-                    ReviewMarksSaved saved = _services.Install.RestoreCopyRecordsExcept(copyRecords, repository, unverified);
-                    if (unverified.Count > 0)
-                    {
-                        errors.Add(T("CombinationPresets.FoldersNeedReviewAfterRollback", string.Join("\n", unverified)));
-                        if (saved == ReviewMarksSaved.InJournal)
-                            errors.Add(T("CombinationPresets.ReviewMarksKeptAside", CopyReviewJournal.FileName));
-                        else if (saved == ReviewMarksSaved.NotSaved)
-                            errors.Add(T("CombinationPresets.ReviewMarksNotSaved"));
-                    }
-                }
-            }
-            await ShowMessageAsync(string.Join("\n", errors) + T("CombinationPresets.KeepTheLoaderClosedAndInspect"), T("CombinationPresets.CombinationRestoreIncomplete"));
+            await ShowMessageAsync(ex.Message + T("CombinationPresets.KeepTheLoaderClosedAndInspect"), T("CombinationPresets.CombinationRestoreIncomplete"));
         }
         finally
         {

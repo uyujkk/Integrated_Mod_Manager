@@ -271,7 +271,7 @@ public sealed class CopyReviewJournalTests : IDisposable
         Assert.True(early.SpanStart < Assert.Single(Invocations(missing, "SaveShell")).SpanStart);
         Assert.Contains("CopyReviewJournal.Rehome(", apply.ToString(), StringComparison.Ordinal);
 
-        SyntaxNode combinations = Parse("Pages", "Workspace", "WorkspacePage.Combinations.cs");
+        SyntaxNode combinations = Parse("Services", "Combinations", "CombinationRestoreService.cs");
         string restore = Assert.Single(combinations.DescendantNodes().OfType<MethodDeclarationSyntax>(),
             method => Invocations(method, "RestoreCopyRecordsExcept").Any()).ToString();
         Assert.Contains("ReviewMarksSaved.InJournal", restore, StringComparison.Ordinal);
