@@ -177,7 +177,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             {
                 UIElement content = BuildContent();
                 var overlay = new ShortcutOverlayWindow(content, _titleBar!, TitleBarControls, TextBrush, ElementBrush, T("Common.ModShortcuts"),
-                    _shortcuts.OverlayPlacements, Theme, TokenColor("AppElevatedBackgroundBrush"));
+                    () => _shortcuts.OverlayPlacements, () => _shortcuts.SelectedTarget?.Handle ?? 0, Theme, TokenColor("AppElevatedBackgroundBrush"));
                 // Moved or resized by the user: remembered for that display (saved with the settings).
                 overlay.PlacementChanged += (bounds, display, maxHeight) =>
                     _shortcuts.OverlayPlacements = OverlayLayoutPolicy.Remember(_shortcuts.OverlayPlacements, bounds, display, maxHeight);

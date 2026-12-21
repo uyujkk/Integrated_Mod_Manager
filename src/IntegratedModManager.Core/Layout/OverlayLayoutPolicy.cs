@@ -18,8 +18,9 @@ public sealed record OverlayDisplay(string Key, WindowRect WorkArea, double Scal
 
 /// <summary>
 /// The overlay's size and place: remembered per display (last used first), restored on that display while it is
-/// connected and inside its work area, otherwise on the primary display at the default spot; snapped to the work
-/// area's edges while it is dragged near them. Sizes are DIP, so a scale change on the display keeps the look.
+/// connected and inside its work area, otherwise on the game's display (else the primary one) at the default spot;
+/// snapped to the work area's edges while it is dragged near them; moved back onto a connected display when its own
+/// is unplugged or its work area shrinks (OV-11). Sizes are DIP, so a scale change on the display keeps the look.
 /// </summary>
 public static class OverlayLayoutPolicy
 {
@@ -39,11 +40,13 @@ public static class OverlayLayoutPolicy
 
     /// <summary>
     /// Where to open: the most recent placement whose display is connected, clamped into its work area; with none
-    /// (first use, or its display was unplugged), the top right of the primary display at the default size.
+    /// (first use, or its display was unplugged), the top right of <paramref name="fallback"/> at the default size:
+    /// the game's display when known (OV-11), else the primary display.
     /// </summary>
     public static (WindowRect Bounds, double MaxHeight, OverlayDisplay Display) Restore(
-        IReadOnlyList<OverlayPlacement> placements, IReadOnlyList<OverlayDisplay> displays, OverlayDisplay primary)
+        IReadOnlyList<OverlayPlacement> placements, IReadOnlyList<OverlayDisplay> displays, OverlayDisplay fallback)
     {
+        OverlayDisplay primary = fallback;
         foreach (OverlayPlacement placement in placements)
         {
             if (Find(displays, placement.Display) is not { } display) continue;
@@ -71,6 +74,34 @@ public static class OverlayLayoutPolicy
         var result = new List<OverlayPlacement> { placement };
         result.AddRange(placements.Where(other => other.Display != display.Key).Take(7));
         return result;
+    }
+
+    /// <summary>
+    /// The display to fall back to when no saved one is connected: the one the game window is mostly on, else the
+    /// primary display (OV-11).
+    /// </summary>
+    public static OverlayDisplay FallbackDisplay(IReadOnlyList<OverlayDisplay> displays, WindowRect? game, OverlayDisplay primary)
+        => game is { Width: > 0, Height: > 0 } window && displays.Count > 0 && DisplayOf(displays, window) is { } display ? display : primary;
+
+    /// <summary>
+    /// The panel moved back where it can be reached after the displays changed (one unplugged, a resolution or work
+    /// area change), keeping its size where it fits: into the display it is mostly on, or, when it is on none, to the
+    /// most recent placement on a connected display, else the default spot on <paramref name="fallback"/>. Null when
+    /// it is already wholly inside a work area, so a panel the user placed stays put.
+    /// </summary>
+    public static WindowRect? KeepReachable(WindowRect window, IReadOnlyList<OverlayDisplay> displays,
+        IReadOnlyList<OverlayPlacement> placements, OverlayDisplay fallback)
+    {
+        if (displays.Any(display => Contains(display.WorkArea, window))) return null;
+        OverlayDisplay? on = null;
+        long best = 0;
+        foreach (OverlayDisplay display in displays)
+        {
+            long overlap = Overlap(window, display.WorkArea);
+            if (overlap > best) (on, best) = (display, overlap);
+        }
+        WindowRect moved = on is not null ? Clamp(window, on) : Restore(placements, displays, fallback).Bounds;
+        return moved == window ? null : moved;
     }
 
     /// <summary>A window being dragged: an edge within <see cref="SnapDistance"/> DIP of the work area's edge sticks to it.</summary>
@@ -138,6 +169,9 @@ public static class OverlayLayoutPolicy
         int y = Math.Clamp(window.Y, area.Y, area.Y + area.Height - height);
         return new WindowRect(x, y, width, height);
     }
+
+    private static bool Contains(WindowRect area, WindowRect window)
+        => window.X >= area.X && window.Y >= area.Y && window.X + window.Width <= area.X + area.Width && window.Y + window.Height <= area.Y + area.Height;
 
     private static long Overlap(WindowRect a, WindowRect b)
     {
