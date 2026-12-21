@@ -266,7 +266,8 @@ internal sealed partial class ShortcutOverlayController
         IReadOnlyList<ShortcutModOption> shown = OverlayModGallery.Select(all, option => option.Label, _galleryCharacter, _gallerySearch);
         bool[] enabled = shown.Select(_actions.IsModDeployed).ToArray();
         bool currentEnabled = current is not null && _actions.IsModDeployed(current);
-        string signature = string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + "#"
+        bool currentReplaces = current is not null && _actions.ReplacesOnEnable(current);
+        string signature = string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + currentReplaces + "#"
             + string.Join("|", shown.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label));
         if (signature == _modsSignature) return;
         _modsSignature = signature;
@@ -317,7 +318,7 @@ internal sealed partial class ShortcutOverlayController
     private void UpdateModToggleButton(ShortcutModOption? current, bool enabled)
     {
         if (_galleryToggle is null) return;
-        string text = T(enabled ? "Overlay.DisableMod" : "Overlay.EnableMod");
+        string text = T(enabled ? "Overlay.DisableMod" : current is not null && _actions.ReplacesOnEnable(current) ? "Overlay.ReplaceMod" : "Overlay.EnableMod");
         _galleryToggle.Content = text;
         AutomationProperties.SetName(_galleryToggle, text);
         // One request at a time from here; the deploy service also refuses a second change to the loader folder.
@@ -398,7 +399,7 @@ internal sealed partial class ShortcutOverlayController
             {
                 var confirm = new Button
                 {
-                    Content = T(check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
+                    Content = T(check.Replaces ? "Overlay.ToggleConfirmReplace" : check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
                     Style = (Style)Application.Current.Resources["AccentButtonStyle"], AllowFocusOnInteraction = false,
                     Padding = new Thickness(10, 2, 10, 3), FontSize = 12
                 };

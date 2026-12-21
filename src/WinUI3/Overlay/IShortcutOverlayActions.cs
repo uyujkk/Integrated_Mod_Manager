@@ -21,7 +21,8 @@ internal sealed record OverlayCombinationPreset(string Id, string Name, string? 
 /// <param name="Lines">What the user should know first: links of the same character it replaces, conflicts, or why it cannot run here.</param>
 /// <param name="CanRun">The overlay may run it; otherwise only the main window can (a folder IMM did not make) or nothing can.</param>
 /// <param name="Plan">The plan to run, passed back unchanged.</param>
-internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan);
+/// <param name="Replaces">Enabling it disables the character's other enabled Mods in the same change (OV-16).</param>
+internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false);
 
 internal interface IShortcutOverlayActions
 {
@@ -114,6 +115,12 @@ internal interface IShortcutOverlayActions
     /// Writes nothing.
     /// </summary>
     Task<OverlayModToggleCheck> CheckModToggleAsync(string modPath);
+
+    /// <summary>
+    /// Enabling the Mod would replace another enabled Mod of its character, which allows only one (OV-16): the button
+    /// then says Replace. Read from what the overlay already knows; nothing is read from disk.
+    /// </summary>
+    bool ReplacesOnEnable(ShortcutModOption option);
 
     /// <summary>
     /// Runs a check the user agreed to (OV-15) through the shared deploy service: one change per loader folder, checked

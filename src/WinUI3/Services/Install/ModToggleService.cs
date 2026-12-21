@@ -21,15 +21,23 @@ internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null
 
 /// <summary>
 /// What enabling or disabling one Mod would do, read without asking anything or writing anything (OV-14): what is at
-/// the Mod's folder in the loader now, the character's links it would replace, and the files and INI sections it
-/// shares with Mods already enabled. The change itself checks again that the folders are still as seen here.
+/// the Mod's folder in the loader now, the character's deployed Mods it would replace (links, and with OV-16 the
+/// manager's copies too) and those it leaves, and the files and INI sections it shares with Mods already enabled. The
+/// change itself checks again that the folders are still as seen here.
 /// </summary>
 internal sealed record ModTogglePlan(
     string ModPath, string ModName, string TargetDir, string TargetPath, string RepositoryId, string RepositorySource,
     bool TargetExists, string SeenTarget, bool ExternalFolder, bool ForeignLink, string? ForeignLinkTo, bool ForeignLinkOutside,
     IReadOnlyList<string> SiblingLinks, IReadOnlyDictionary<string, string> SeenSiblings,
-    IReadOnlyList<string> FileConflicts, IReadOnlyList<ModIniConflictSummary> IniConflicts, string? Problem)
+    IReadOnlyList<string> FileConflicts, IReadOnlyList<ModIniConflictSummary> IniConflicts, string? Problem,
+    IReadOnlyList<string>? UnclearSiblings = null)
 {
+    /// <summary>
+    /// Folders with the name of another Mod of the character that the manager did not put there (OV-16): a replace
+    /// leaves them, and they may still change how the character looks.
+    /// </summary>
+    public IReadOnlyList<string> KeptSiblings => UnclearSiblings ?? [];
+
     /// <summary>Removing the deployed folder, or putting the Mod there.</summary>
     public ModToggleKind Kind => TargetExists ? ModToggleKind.Remove : ModToggleKind.Install;
 
@@ -146,11 +154,11 @@ internal sealed class ModToggleService(AppServices services)
     /// the overlay (OV-14): nothing is asked and nothing is written, broken links are left alone. Run it with
     /// <see cref="RunCheckedAsync"/>.
     /// </summary>
-    public async Task<ModToggleCheck> CheckAsync(string modPath, string modName)
+    public async Task<ModToggleCheck> CheckAsync(string modPath, string modName, bool replaceSameCharacter = false)
     {
         string targetRoot = services.Repositories.Selected?.TargetPath ?? string.Empty;
         if (Validate(modPath, targetRoot, out Refusal? refusal) is not var (repository, targetDir, targetPath)) return new(null, refusal!.Message);
-        ModTogglePlan plan = await InspectAsync(repository, modPath, modName, targetDir, targetPath);
+        ModTogglePlan plan = await InspectAsync(repository, modPath, modName, targetDir, targetPath, replaceSameCharacter);
         return new(plan, plan.Problem);
     }
 
@@ -224,7 +232,10 @@ internal sealed class ModToggleService(AppServices services)
     }
 
     // Reads what the change would meet; asks nothing and writes nothing but the copy records' own bookkeeping.
-    private async Task<ModTogglePlan> InspectAsync(WorkspaceRepository repository, string modPath, string modName, string targetDir, string targetPath)
+    // replaceSameCharacter (OV-16, the overlay): in a single-choice character the manager's copies of the character's
+    // other Mods are replaced too, not only its links; the main window keeps copies, as its guide says.
+    private async Task<ModTogglePlan> InspectAsync(WorkspaceRepository repository, string modPath, string modName, string targetDir, string targetPath,
+        bool replaceSameCharacter = false)
     {
         bool targetExists = Directory.Exists(targetPath);
         // What the user is asked about; it must still be there when the change starts (PR #200 re-check).
@@ -248,12 +259,24 @@ internal sealed class ModToggleService(AppServices services)
         // What each sibling link was when the user was asked: it must still be that when the change starts, and each is
         // removed only as its backup holds it (external review P2-11).
         IReadOnlyDictionary<string, string> seenSiblings = new Dictionary<string, string>();
+        IReadOnlyList<string> keptSiblings = [];
         IReadOnlyList<string> conflicts = [];
         IReadOnlyList<ModIniConflictSummary> iniConflicts = [];
         string? problem = null;
         try
         {
-            if (!targetExists && repository.UseDirectoryLinks && !AllowsMultipleMods(repository, modPath))
+            if (!targetExists && replaceSameCharacter && ModDeploymentLayout.CharacterFolder(repository.SourcePath, modPath) is not null
+                && !AllowsMultipleMods(repository, modPath))
+            {
+                Func<string, string, bool> owns = services.Install.OwnsCopy(repository);
+                SameCharacterReplacement replacement = await Task.Run(() =>
+                    SameCharacterReplacement.Find(modPath, repository.SourcePath, targetDir, owns));
+                services.Install.SaveCopyRecordsIfChanged();
+                (siblingLinksToReplace, keptSiblings) = (replacement.Replace, replacement.Unclear);
+                seenSiblings = await Task.Run(() => (IReadOnlyDictionary<string, string>)replacement.Replace.ToDictionary(
+                    folder => folder, ModInstallTransactions.StateOf, StringComparer.OrdinalIgnoreCase));
+            }
+            else if (!targetExists && repository.UseDirectoryLinks && !AllowsMultipleMods(repository, modPath))
             {
                 (siblingLinksToReplace, seenSiblings) = await Task.Run(() =>
                 {
@@ -277,7 +300,7 @@ internal sealed class ModToggleService(AppServices services)
         }
 
         return new(modPath, modName, targetDir, targetPath, repository.Id, repository.SourcePath, targetExists, seenTarget,
-            external, foreign, pointsTo, outside, siblingLinksToReplace, seenSiblings, conflicts, iniConflicts, problem);
+            external, foreign, pointsTo, outside, siblingLinksToReplace, seenSiblings, conflicts, iniConflicts, problem, keptSiblings);
     }
 
     private async Task<ModToggleOutcome> RunPlanAsync(ModTogglePlan plan, WorkspaceRepository repository, IModToggleView? view)
@@ -539,20 +562,30 @@ internal sealed class ModToggleService(AppServices services)
         public async Task DeployAsync(Action<string> placed)
         {
             var progress = new Progress<ProgressInfo>(info => Progress(info.Percent, info.Message));
-            await owner.DeployAsync(plan.ModPath, plan.TargetPath, repository, progress, placed);
             IReadOnlyList<string> siblings = request.SiblingLinks;
+            // A replaced copy (OV-16) is gone: its record goes too. A failure from here on puts the folder and the
+            // records from before back (the rollback restores both).
+            if (siblings.Count > 0)
+            {
+                CopyDeploymentLedger ledger = _services.Install.CopyLedger(repository);
+                foreach (string sibling in siblings) ledger.Forget(sibling);
+            }
+            await owner.DeployAsync(plan.ModPath, plan.TargetPath, repository, progress, placed);
             string replacedNames = string.Join(T("Common.ListSeparator"), siblings.Select(Path.GetFileName));
             _services.Workspace.Status = repository.UseDirectoryLinks
                 ? siblings.Count > 0
                     ? T("LocalLibrary.DisconnectedAndLinked", replacedNames, plan.ModName)
                     : plan.ModName + T("LocalLibrary.WasLinkedIntoTheTargetFolder")
-                : plan.ModName + T("LocalLibrary.WasCopiedToTheTargetFolder");
+                : siblings.Count > 0
+                    ? T("LocalLibrary.RemovedAndCopied", replacedNames, plan.ModName)
+                    : plan.ModName + T("LocalLibrary.WasCopiedToTheTargetFolder");
             owner.ShowAppNotification(
-                repository.UseDirectoryLinks
-                    ? siblings.Count > 0
-                        ? T("LocalLibrary.SwitchedSameCharacterLink", replacedNames, plan.ModName)
-                        : T("LocalLibrary.LinkedIntoTarget", plan.ModName)
-                    : T("LocalLibrary.CopiedToTarget", plan.ModName));
+                siblings.Count > 0
+                    ? T(repository.UseDirectoryLinks ? "LocalLibrary.SwitchedSameCharacterLink" : "LocalLibrary.SwitchedSameCharacterCopy",
+                        replacedNames, plan.ModName)
+                    : repository.UseDirectoryLinks
+                        ? T("LocalLibrary.LinkedIntoTarget", plan.ModName)
+                        : T("LocalLibrary.CopiedToTarget", plan.ModName));
         }
 
         public Task CommitAsync(string backup, IReadOnlyDictionary<string, string> left)

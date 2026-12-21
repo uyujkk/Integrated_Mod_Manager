@@ -138,6 +138,50 @@ public sealed class ModToggleRunTests : IDisposable
     }
 
     [Fact]
+    public async Task CopyReplace_OfTheCharactersCopy_LeavesOnlyTheNewOne_AndKeepsTheWeapon()
+    {
+        string old = Mod("Hero", "Blue"), mod = Mod("Hero", "Red"), weapon = Mod("Hero Weapons", "Sword");
+        var first = new TestSteps(this, old, links: false);
+        Assert.True((await ModToggleRun.RunAsync(Install(old), first)).Succeeded);
+        var weaponSteps = new TestSteps(this, weapon, links: false, first.Records);
+        Assert.True((await ModToggleRun.RunAsync(Install(weapon), weaponSteps)).Succeeded);
+        string weaponBefore = State(Deployed(weapon));
+        var steps = new TestSteps(this, mod, links: false, weaponSteps.Records) { ReplacedCopies = [Deployed(old)] };
+
+        ModToggleResult result = await ModToggleRun.RunAsync(Install(mod, Deployed(old)), steps);
+
+        Assert.True(result.Succeeded);
+        Assert.False(Directory.Exists(Deployed(old)));
+        Assert.Equal("Red", File.ReadAllText(Path.Combine(Deployed(mod), "mod.ini")));
+        Assert.Equal(weaponBefore, State(Deployed(weapon)));
+        Assert.Equal(new[] { Deployed(mod), Deployed(weapon) }.Order(StringComparer.OrdinalIgnoreCase),
+            steps.Records.Select(record => record.DeployedPath).Order(StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopyReplace_FailingToDeployTheNewMod_PutsTheOldCopyAndItsRecordBack(bool afterPlacing)
+    {
+        string old = Mod("Hero", "Blue"), mod = Mod("Hero", "Red");
+        var first = new TestSteps(this, old, links: false);
+        Assert.True((await ModToggleRun.RunAsync(Install(old), first)).Succeeded);
+        string oldBefore = State(Deployed(old));
+        var steps = new TestSteps(this, mod, links: false, first.Records)
+        {
+            ReplacedCopies = [Deployed(old)], FailAt = ModToggleStage.Deploy, FailAfterPlacing = afterPlacing
+        };
+
+        ModToggleResult result = await ModToggleRun.RunAsync(Install(mod, Deployed(old)), steps);
+
+        Assert.Equal(ModToggleStage.Deploy, result.FailedStage);
+        Assert.True(steps.RolledBack);
+        Assert.Equal(oldBefore, State(Deployed(old)));
+        Assert.False(Directory.Exists(Deployed(mod)));
+        Assert.Equal([Deployed(old)], steps.Records.Select(record => record.DeployedPath));
+    }
+
+    [Fact]
     public async Task LinkInstall_FailingAfterTheLinkIsPlaced_RemovesOnlyThatLink()
     {
         string old = Mod("Hero", "Blue");
@@ -224,6 +268,7 @@ public sealed class ModToggleRunTests : IDisposable
         public bool FailAfterPlacing { get; init; }
         public bool FailRollback { get; init; }
         public Action? AfterBackup { get; init; }
+        public IReadOnlyList<string> ReplacedCopies { get; init; } = [];
         public bool Discarded { get; private set; }
         public bool RolledBack { get; private set; }
         public bool CommittedBackup { get; private set; }
@@ -266,6 +311,8 @@ public sealed class ModToggleRunTests : IDisposable
 
         public Task DeployAsync(Action<string> placed)
         {
+            // Like the app (OV-16): a replaced copy is gone, so its record goes before the new Mod is deployed.
+            foreach (string replaced in ReplacedCopies) Ledger.Forget(replaced);
             if (FailAt == ModToggleStage.Deploy && !FailAfterPlacing)
             {
                 // A copy that stops halfway leaves only its staging folder, which is removed: nothing at the target.
