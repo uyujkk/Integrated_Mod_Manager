@@ -10,11 +10,7 @@ namespace ModFolderCopier.WinUI;
 public sealed partial class WorkspacePage
 {
     private static bool AllowsMultipleMods(WorkspaceRepository repository, string modPath)
-    {
-        string? characterFolder = ModDeploymentLayout.CharacterFolder(repository.SourcePath, modPath);
-        return characterFolder is not null && CharacterSelectionPolicy.AllowsMultiple(
-            Path.GetFileName(characterFolder), repository.AllowMultipleModsPerCharacter, repository.CharacterSelectionOverrides);
-    }
+        => ModToggleService.AllowsMultipleMods(repository, modPath);
 
     private void AddCharacterSelectionMenuItem(MenuFlyout menu, FirstLevelFolderItem item)
     {

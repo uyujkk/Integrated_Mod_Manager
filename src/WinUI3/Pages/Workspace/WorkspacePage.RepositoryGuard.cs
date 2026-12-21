@@ -34,27 +34,9 @@ public sealed partial class WorkspacePage
     }
 
     private static bool IsInRepository(string modPath, WorkspaceRepository repository)
-        => !string.IsNullOrWhiteSpace(repository.SourcePath)
-            && OnlineDownloadService.IsPathInsideDirectory(Path.GetFullPath(modPath), repository.SourcePath);
+        => ModToggleService.IsInRepository(modPath, repository);
 
     // The repository selected now is the one a confirmation was given for, with the same folders.
     private bool IsStillSelected(string repositoryId, string sourcePath, string targetPath)
-        => _services.Repositories.Selected is { } selected
-            && string.Equals(selected.Id, repositoryId, StringComparison.Ordinal)
-            && SameFolder(selected.SourcePath, sourcePath)
-            && SameFolder(selected.TargetPath, targetPath);
-
-    private static bool SameFolder(string? first, string? second)
-    {
-        if (string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second)) return string.IsNullOrWhiteSpace(first) && string.IsNullOrWhiteSpace(second);
-        try
-        {
-            return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(first.Trim())),
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(second.Trim())), StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
-    }
+        => _services.ModToggle.IsStillSelected(repositoryId, sourcePath, targetPath);
 }

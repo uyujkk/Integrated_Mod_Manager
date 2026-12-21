@@ -8,7 +8,7 @@ namespace ModFolderCopier.WinUI;
 /// editor and the combination preset view. It came from the window's files as it was; what it still needs from the
 /// window goes through <see cref="IWorkspaceHost"/>, never the window type.
 /// </summary>
-public sealed partial class WorkspacePage : UserControl
+public sealed partial class WorkspacePage : UserControl, IModToggleView
 {
     private readonly AppServices _services;
     private readonly IWorkspaceHost _host;
