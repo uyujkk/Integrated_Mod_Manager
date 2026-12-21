@@ -15,7 +15,8 @@ internal interface IModToggleView
 /// <summary>What a toggle did, for the page to refresh.</summary>
 /// <param name="Ran">It changed or tried to change the loader folder: the lists are read again.</param>
 /// <param name="Result">The change itself, when it got that far.</param>
-internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null);
+/// <param name="BusyWith">Another change to the same loader folder was running, so this one did not start (OV-13).</param>
+internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null, DeploymentContext? BusyWith = null);
 
 /// <summary>
 /// Enables or disables one Mod of the selected repository (OV-12): moved from the workspace page so the main window,
@@ -28,10 +29,6 @@ internal sealed class ModToggleService(AppServices services)
 {
     internal AppServices Services => services;
 
-    // Set before the first await of a deploy or removal and cleared when it ends: a second request (a repeated key, a
-    // double click) meanwhile is ignored, so two changes never plan for the same folder at once (external review P2-10).
-    private bool _running;
-
     private string T(string key, params object?[] values) => services.Language.T(key, values);
 
     private Task ShowMessageAsync(string content, string title) => services.Dialogs.MessageAsync(title, content);
@@ -41,24 +38,23 @@ internal sealed class ModToggleService(AppServices services)
 
     private void ShowAppNotification(string message) => services.Status.Notify(message);
 
-    /// <summary>A toggle is running; another one waits for it to end instead of starting.</summary>
-    public bool IsRunning => _running;
-
     /// <summary>
     /// Enables <paramref name="modPath"/> in <paramref name="targetRoot"/> when it is not deployed there, or disables it
-    /// when it is. Only one runs at a time: a second call while one runs does nothing (external review P2-10).
+    /// when it is. One change per loader folder at a time, from the window, the overlay or a shortcut alike: the
+    /// folder is taken before the first await and freed when the change ends, also after an error, so a second
+    /// request meanwhile (a repeated key, a double click, the other window) does nothing (external review P2-10, OV-13).
+    /// The Mod, its character and the folder are fixed here; a result always belongs to them, never to what is
+    /// selected when it arrives.
     /// </summary>
     public async Task<ModToggleOutcome> ToggleAsync(string modPath, string modName, string targetRoot, IModToggleView? view = null)
     {
-        if (_running) return new(false);
-        _running = true;
-        try
+        WorkspaceRepository? selected = services.Repositories.Selected;
+        string? character = selected is null ? null : ModDeploymentLayout.CharacterFolder(selected.SourcePath, modPath) is { } folder ? Path.GetFileName(folder) : null;
+        var context = new DeploymentContext("toggle", selected?.Id ?? string.Empty, targetRoot, modPath, character);
+        if (services.DeploymentGate.TryEnter(context) is not { } lease) return new(false, BusyWith: services.DeploymentGate.Holder(targetRoot));
+        using (lease)
         {
             return await ToggleOnceAsync(modPath, modName, targetRoot, view);
-        }
-        finally
-        {
-            _running = false;
         }
     }
 
