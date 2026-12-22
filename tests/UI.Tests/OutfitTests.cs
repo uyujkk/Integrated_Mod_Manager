@@ -213,4 +213,84 @@ public sealed class OutfitTests
         Assert.Equal(["Coat", "Sword", "TestModA"], Loaded(app));
         app.AssertNoErrors();
     }
+
+    // OV-31: two characters' outfits of one name get a picture from the same file. Clearing one leaves the other's, the
+    // file and both outfits as they were. Stars put an outfit first and count for "only favourites".
+    [Fact]
+    public void Outfits_HaveTheirOwnPicturesAndStars_WhateverTheirNames()
+    {
+        using AppSession app = Start([@"TestCharacter\TestModA", @"Weapons\Sword", @"Mia\Coat"]);
+        app.Resize(1600, 1000);
+        string original = Path.Combine(app.AppFolder, "original.png");
+        File.Copy(Path.Combine(app.TestData, "OnlineFixtures", "img", "mod-01.png"), original);
+        byte[] originalBytes = File.ReadAllBytes(original);
+        string Picture(string id) => Path.Combine(app.AppFolder, "snapshots", "preset-previews", "ui-repository", id + ".jpg");
+        string[] Outfits() => [.. app.ReadSaved()["CharacterOutfits"]!.AsArray().Select(outfit => $"{outfit!["Id"]}:{outfit["Name"]}:{outfit["ModRelativePaths"]!.ToJsonString()}:{outfit["PersistentStates"]!.ToJsonString()}")];
+        string[] before = Outfits();
+        AutomationElement InMenu(string id)
+        {
+            AutomationElement? found = null;
+            WaitUntil(() => (found = app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId(id))
+                ?? app.MainWindow.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId(id))) is not null, "menu item " + id);
+            return found!;
+        }
+        void Open(AutomationElement entry)
+        {
+            if (entry.Patterns.ExpandCollapse.IsSupported) entry.Patterns.ExpandCollapse.Pattern.Expand(); else entry.Click();
+            Thread.Sleep(400);
+        }
+        void SetPicture(string character, string outfit)
+        {
+            app.InvokeByName(character, TimeSpan.FromSeconds(15));
+            Thread.Sleep(500);
+            AppSession.Invoke(app.Find("CharacterOutfitsButton"));
+            InMenu("OutfitMenuItem");
+            Open(app.FindByName(outfit));
+            Open(InMenu("OutfitPicture"));
+            FileDialogs.Choose(app, InMenu("PresetPreviewFromFile"), original);
+        }
+        SetPicture("TestCharacter", "Casual");
+        WaitUntil(() => File.Exists(Picture("casual")), "a picture for TestCharacter's");
+        SetPicture("Mia", "Casual");
+        WaitUntil(() => File.Exists(Picture("mia-casual")), "a picture for Mia's");
+        byte[] mias = File.ReadAllBytes(Picture("mia-casual"));
+
+        // The overlay shows it; the star and the picture are in the right-click menu.
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
+        Window? opened = null;
+        WaitUntil(() => (opened = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay");
+        Window overlay = opened!;
+        Thread.Sleep(1200);
+        AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
+        ComboBox characters = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCharacterPicker"), "characters").AsComboBox();
+        characters.Expand();
+        Thread.Sleep(400);
+        characters.Items.First(item => item.Name == "TestCharacter").Patterns.SelectionItem.Pattern.Select();
+        characters.Collapse();
+        AutomationElement[] Chips() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayOutfit"));
+        int Pictures() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayOutfitPicture")).Length;
+        WaitUntil(() => Chips().Select(chip => chip.Name).SequenceEqual(["Battle", "Casual"]) && Pictures() == 1, "one outfit with a picture");
+        void FromContext(string outfit, string id)
+        {
+            Chips().First(chip => chip.Name == outfit).RightClick();
+            Thread.Sleep(500);
+            AutomationElement? item = null;
+            WaitUntil(() => (item = overlay.FindFirstDescendant(cf => cf.ByAutomationId(id))
+                ?? overlay.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId(id))) is not null, "menu item " + id);
+            AppSession.Invoke(item!);
+        }
+        FromContext("Casual", "OverlayOutfitStar");
+        WaitUntil(() => Chips().Select(chip => chip.Name).SequenceEqual(["Casual", "Battle"]), "the starred one first", () => string.Join(",", Chips().Select(chip => chip.Name)));
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModFavoritesOnly"), "favourites only"));
+        WaitUntil(() => Chips().Select(chip => chip.Name).SequenceEqual(["Casual"]), "only the starred one");
+
+        FromContext("Casual", "OverlayOutfitPictureClear");
+        WaitUntil(() => !File.Exists(Picture("casual")) && Pictures() == 0, "the picture cleared");
+        Assert.Equal(mias, File.ReadAllBytes(Picture("mia-casual")));
+        Assert.Equal(originalBytes, File.ReadAllBytes(original));
+        Assert.Equal(before, Outfits());
+        Assert.Equal(["casual"], app.ReadSaved()["CharacterOutfits"]!.AsArray().Where(outfit => (bool?)outfit!["Favorite"] == true).Select(outfit => (string?)outfit!["Id"]));
+        Assert.Equal(["Coat", "Sword", "TestModA"], Loaded(app));
+        app.AssertNoErrors();
+    }
 }

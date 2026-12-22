@@ -20,10 +20,10 @@ internal sealed class CharacterOutfitService(AppServices services)
     /// <summary>Every outfit, of every repository (saved in beta-shell.json).</summary>
     public List<ModConfigurationProfile> Items { get; } = [];
 
-    /// <summary>The character's outfits in the selected repository, by name.</summary>
+    /// <summary>The character's outfits in the selected repository: the starred ones first, each part by name.</summary>
     public IReadOnlyList<ModConfigurationProfile> For(string? character) => character is null ? [] : [.. InRepository(_services.Repositories.SelectedId)
         .Where(outfit => string.Equals(outfit.Character, character, StringComparison.OrdinalIgnoreCase))
-        .OrderBy(outfit => outfit.Name, StringComparer.CurrentCultureIgnoreCase)];
+        .OrderByDescending(outfit => outfit.Favorite).ThenBy(outfit => outfit.Name, StringComparer.CurrentCultureIgnoreCase)];
 
     /// <summary>Two characters may have outfits of one name; one character may not.</summary>
     public bool IsNameTaken(string character, string name, string? exceptId = null)
@@ -94,7 +94,14 @@ internal sealed class CharacterOutfitService(AppServices services)
         return outfit;
     }
 
-    /// <summary>Forgets the outfit; no Mod changes.</summary>
+    /// <summary>Stars the outfit, or takes its star away (OV-31).</summary>
+    public void ToggleFavorite(ModConfigurationProfile outfit)
+    {
+        outfit.Favorite = !outfit.Favorite;
+        _services.Configuration.SaveShell();
+    }
+
+    /// <summary>Forgets the outfit and the manager's copy of its picture; no Mod changes.</summary>
     public void Delete(ModConfigurationProfile outfit)
     {
         int index = Items.IndexOf(outfit);
@@ -102,6 +109,7 @@ internal sealed class CharacterOutfitService(AppServices services)
         Items.RemoveAt(index);
         try { _services.Configuration.SaveShell(throwOnError: true); }
         catch { Items.Insert(index, outfit); throw; }
+        _services.PresetPreviews.DeletePresetPreview(outfit.PreviewFile);
     }
 
     /// <summary>A character of the repository was renamed (#108): its outfits, and the Mods other outfits have from it.</summary>

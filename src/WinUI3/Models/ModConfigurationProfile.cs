@@ -14,6 +14,10 @@ public sealed class ModConfigurationProfile
     /// <summary>The character folder an outfit belongs to (OV-30); null for a combination preset of the whole repository.</summary>
     public string? Character { get; set; }
 
+    /// <summary>A starred outfit comes first in its character's list (OV-31).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Favorite { get; set; }
+
     public List<string> ModRelativePaths { get; set; } = [];
 
     public bool IncludesPersistentState { get; set; }

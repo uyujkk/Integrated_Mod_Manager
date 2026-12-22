@@ -17,7 +17,8 @@ internal sealed partial class ShortcutPanelService
         return [.. _services.Outfits.For(character).Select(outfit =>
         {
             CharacterOutfitChange change = _services.Outfits.Compare(outfit, repository, _shortcutDeployedMods ?? []);
-            return new OverlayOutfit(outfit.Id, outfit.Name, _shortcutDeployedMods is not null && change.IsCurrent, change.Missing.Count);
+            return new OverlayOutfit(outfit.Id, outfit.Name, _shortcutDeployedMods is not null && change.IsCurrent, change.Missing.Count,
+                outfit.Favorite, outfit.PreviewFile);
         })];
     }
 
@@ -87,6 +88,50 @@ internal sealed partial class ShortcutPanelService
         }
     }
 
+    private ModConfigurationProfile? OutfitById(string id) => _services.Outfits.Items.FirstOrDefault(outfit => outfit.Id == id);
+
+    void IShortcutOverlayActions.ToggleOutfitFavorite(string outfitId)
+    {
+        if (OutfitById(outfitId) is not { } outfit) return;
+        _services.Outfits.ToggleFavorite(outfit);
+        RefreshShortcutOverlay();
+    }
+
+    async Task IShortcutOverlayActions.PictureOutfitAsync(string outfitId)
+    {
+        if (OutfitById(outfitId) is not { } outfit || SavingFromOverlay) return;
+        if (_shortcuts.SelectedTarget is not { } target)
+        {
+            _shortcuts.ReportError(T("PresetPreview.SelectGameWindow"));
+            return;
+        }
+        ShortcutInputService.FocusTarget(target);
+        CharacterFrame? frame = _services.PresetPreviews.CropToDefaultRegion(await _services.PresetPreviews.CaptureTargetFrameAsync(target, _overlay.Window));
+        string? stored = await _services.PresetPreviews.StorePresetPreviewAsync(outfit.RepositoryId, outfit.Id, frame);
+        if (_services.IsClosing) return;
+        // Without a usable picture the old one stays.
+        if (stored is null)
+        {
+            _shortcuts.ReportError(T("PresetPreview.CannotUse"));
+            return;
+        }
+        outfit.PreviewFile = stored;
+        _services.Configuration.SaveShell();
+        _shortcuts.StatusText = T("Outfits.PictureSet", outfit.Name);
+        _overlay.InvalidateGallery();
+        RefreshShortcutOverlay();
+    }
+
+    void IShortcutOverlayActions.ClearOutfitPicture(string outfitId)
+    {
+        if (OutfitById(outfitId) is not { PreviewFile: { } file } outfit) return;
+        outfit.PreviewFile = null;
+        _services.Configuration.SaveShell();
+        _services.PresetPreviews.DeletePresetPreview(file);
+        _shortcuts.StatusText = T("Outfits.PictureCleared", outfit.Name);
+        RefreshShortcutOverlay();
+    }
+
     async Task IShortcutOverlayActions.SaveOutfitAsync(string character)
     {
         if (_savingOverlaySinglePreset || _services.Combinations.IsApplying || (_shortcuts.SendInProgress && !_services.Slots.IsRestoring)) return;
@@ -108,10 +153,15 @@ internal sealed partial class ShortcutPanelService
                 if (_shortcuts.SelectedTarget is ShortcutTarget target) ShortcutInputService.FocusTarget(target);
             }
             if (result != ContentDialogResult.Primary || _services.IsClosing || !ReferenceEquals(_services.Repositories.Selected, repository)) return;
+            // Before F10, which disturbs the picture for a moment; only when preset pictures are on.
+            CharacterFrame? picture = _services.PresetPreviews.CropToDefaultRegion(await _services.PresetPreviews.CapturePresetPreviewAsync());
             // The loader writes its values first; without it the user decides whether the file as it is will do.
             if (dialog.IncludeValues && !await PrepareOverlayCaptureAsync(userIni)) return;
             ModConfigurationProfile saved = await _services.Outfits.SaveAsync(repository, character, dialog.Name, dialog.Mods, dialog.IncludeValues, userIni);
-            _shortcuts.StatusText = T("Outfits.Saved", saved.Name, saved.ModRelativePaths.Count, saved.PersistentStates.Sum(state => state.Values.Count));
+            saved.PreviewFile = await _services.PresetPreviews.StorePresetPreviewAsync(repository.Id, saved.Id, picture);
+            if (saved.PreviewFile is not null) _services.Configuration.SaveShell();
+            _shortcuts.StatusText = T("Outfits.Saved", saved.Name, saved.ModRelativePaths.Count, saved.PersistentStates.Sum(state => state.Values.Count))
+                + _services.PresetPreviews.PresetPreviewNote(saved.PreviewFile);
         }
         catch (Exception ex)
         {
