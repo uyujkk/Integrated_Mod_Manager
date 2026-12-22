@@ -10,7 +10,8 @@ namespace ModFolderCopier.WinUI;
 /// </summary>
 internal sealed class OverlayHotkeyRegistrar : IDisposable
 {
-    private const int FirstId = 0x4950, ProbeId = 0x494F;
+    // 0x494D and 0x494E are the overlay's own hotkey, registered for the same window (ShortcutPanelHotkey).
+    private const int FirstId = 0x4950, ProbeId = 0x494F, HeldId = 0x494A;
     // Holding the keys sends one press, not a row of them.
     private const uint NoRepeat = 0x4000;
     private readonly nint handle;
@@ -52,6 +53,26 @@ internal sealed class OverlayHotkeyRegistrar : IDisposable
         if (!RegisterHotKey(handle, ProbeId, chord.Modifiers | NoRepeat, chord.Key)) return false;
         UnregisterHotKey(handle, ProbeId);
         return true;
+    }
+
+    /// <summary>
+    /// Keeps a key from the game until disposed, alone and with these modifiers, as far as Windows gives it out. Pressing it
+    /// does nothing here: whoever asked reads whether it is down.
+    /// </summary>
+    public IDisposable HoldKey(uint key, uint modifiers)
+    {
+        RegisterHotKey(handle, HeldId, NoRepeat, key);
+        RegisterHotKey(handle, HeldId + 1, modifiers | NoRepeat, key);
+        return new HeldKey(handle);
+    }
+
+    private sealed class HeldKey(nint handle) : IDisposable
+    {
+        public void Dispose()
+        {
+            UnregisterHotKey(handle, HeldId);
+            UnregisterHotKey(handle, HeldId + 1);
+        }
     }
 
     public void Dispose()

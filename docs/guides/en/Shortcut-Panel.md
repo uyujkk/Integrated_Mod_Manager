@@ -64,13 +64,14 @@ The overlay supports windowed and borderless full-screen modes; whether it shows
 
 Switch without opening the overlay. On the Shortcuts page open **Outfit hotkeys** and give keys to the actions you want; none is set by default.
 
-- **Actions:** next and previous Mod, random Mod, next, previous and random state slot, random outfit, star the shown Mod, original look, undo the last change. The hotkey that shows and hides the overlay is set under **In-game overlay**.
+- **Actions:** next and previous Mod, random Mod, next, previous and random state slot, random outfit, selection wheel, star the shown Mod, original look, undo the last change. The hotkey that shows and hides the overlay is set under **In-game overlay**.
 - **Recording:** choose the button beside an action and press the keys; Esc cancels. They need Ctrl or Alt with a letter, digit, function key, numpad digit or navigation key. Keys already used by another action, by the overlay or by another program are refused in that row, and the previous ones stay.
 - **Clearing:** **×** clears one, **Reset** clears all; they stop at once.
 - **Only in the game:** the keys are taken only while the chosen game window is in front and given back when you switch to another program. When no window was chosen, a known game's window is chosen by itself.
-- **Holding them acts once**, and a press while something is being switched is ignored rather than queued.
+- **Holding them acts once** (except for the selection wheel), and a press while something is being switched is ignored rather than queued.
 - **Mods** are switched like **Previous** and **Next** on the overlay, with the same checks and backup; press F10 in the game afterwards. In a character that allows several Mods only the shown Mod changes.
 - **Random outfit** picks from the outfits of the shown Mod's character. It is put on at once when nothing is in conflict or shared; otherwise the overlay opens for you to confirm.
+- **Selection wheel:** hold the keys, and a wheel with the character's starred Mods and its outfits, up to 8, appears around the pointer. Moving the mouse only marks one; letting go switches to it. Letting go in the middle, Esc or another window coming forward cancels. The one marked ● is in use, and choosing it changes nothing. When the game hides the pointer, the wheel is in the middle of the picture and follows the direction the mouse moves in. When the game runs as administrator, the manager has to as well; otherwise the overlay opens and says so.
 - **Slots** need slot switching on the overlay and sending turned on; once you let the keys go, the values are written and F10 is sent to the game.
 - **When you should decide** (a conflict, a folder IMM did not put there, a change that cannot be undone) nothing runs, and the overlay opens with the reason and the choices; it also opens to say why something failed.
 
