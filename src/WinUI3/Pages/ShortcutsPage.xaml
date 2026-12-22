@@ -212,7 +212,9 @@
                                     <Button x:Name="ShortcutSaveReferenceButton" Click="OnSaveReferenceClicked" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard x:Name="ShortcutsFollowStatusCard" />
+                            <toolkit:SettingsCard x:Name="ShortcutsFollowStatusCard">
+                                <ToggleButton x:Name="ShortcutCharacterFollowLockButton" Click="OnCharacterFollowLockClicked" />
+                            </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>
                     </toolkit:SettingsExpander>
 

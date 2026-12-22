@@ -11,13 +11,24 @@ internal sealed class TestTargetWindow : IDisposable
 
     private TestTargetWindow(Process process) => _process = process;
 
-    /// <summary>Opens the window; with <paramref name="keyLog"/>, each key it gets is written there, one per line.</summary>
-    public static TestTargetWindow Start(string? keyLog = null)
+    /// <summary>
+    /// Opens the window; with <paramref name="keyLog"/>, each key it gets is written there, one per line. With
+    /// <paramref name="picture"/>, it paints what that file names and repaints when the file changes: A is white on the
+    /// left, B white at the top, anything else a chequerboard.
+    /// </summary>
+    public static TestTargetWindow Start(string? keyLog = null, string? picture = null)
     {
         string logKeys = keyLog is null ? string.Empty
             : $"$f.KeyPreview = $true; $f.Add_KeyDown({{ Add-Content -LiteralPath '{keyLog}' -Value $_.KeyCode }}); ";
+        string paint = picture is null ? string.Empty
+            : $"$script:p = ''; $t = New-Object System.Windows.Forms.Timer; $t.Interval = 100; "
+            + $"$t.Add_Tick({{ $n = ([string](Get-Content -LiteralPath '{picture}' -Raw -ErrorAction SilentlyContinue)).Trim(); if ($n -and $n -ne $script:p) {{ $script:p = $n; $f.Invalidate() }} }}); $t.Start(); "
+            + "$f.Add_Paint({ $g = $_.Graphics; $w = $f.ClientSize.Width; $h = $f.ClientSize.Height; $k = [System.Drawing.Brushes]::Black; $l = [System.Drawing.Brushes]::White; "
+            + "$x = [int]($w / 2); $y = [int]($h / 2); $g.FillRectangle($k, 0, 0, $w, $h); "
+            + "if ($script:p -eq 'A') { $g.FillRectangle($l, 0, 0, $x, $h) } elseif ($script:p -eq 'B') { $g.FillRectangle($l, 0, 0, $w, $y) } "
+            + "else { $g.FillRectangle($l, 0, 0, $x, $y); $g.FillRectangle($l, $x, $y, $w, $h) } }); ";
         string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
-            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}[System.Windows.Forms.Application]::Run($f)";
+            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}{paint}[System.Windows.Forms.Application]::Run($f)";
         var process = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
         { UseShellExecute = false, CreateNoWindow = true })!;
         var window = new TestTargetWindow(process);
@@ -30,6 +41,31 @@ internal sealed class TestTargetWindow : IDisposable
         return window;
     }
 
+    /// <summary>Puts the window there and brings it to the front with a click on its title.</summary>
+    public static void BringToFront(int x, int y)
+    {
+        nint window = FindWindowW(null, Title);
+        SetWindowPos(window, 0, x, y, 0, 0, 0x0001 | 0x0010);
+        FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point(x + 90, y + 14));
+    }
+
+    public static bool IsInFront => GetForegroundWindow() == FindWindowW(null, Title);
+
+    /// <summary>The window in front: its title, class and process, for a failed test's message.</summary>
+    public static string InFront()
+    {
+        nint window = GetForegroundWindow();
+        var title = new System.Text.StringBuilder(200);
+        var kind = new System.Text.StringBuilder(200);
+        GetWindowTextW(window, title, title.Capacity);
+        GetClassNameW(window, kind, kind.Capacity);
+        GetWindowThreadProcessId(window, out uint id);
+        string process;
+        try { using var owner = Process.GetProcessById((int)id); process = owner.ProcessName; }
+        catch (ArgumentException) { process = "gone"; }
+        return $"'{title}' ({kind}, {process})";
+    }
+
     public void Dispose()
     {
         try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
@@ -38,4 +74,9 @@ internal sealed class TestTargetWindow : IDisposable
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string? className, string title);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint window, System.Text.StringBuilder text, int length);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint window, System.Text.StringBuilder text, int length);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
 }

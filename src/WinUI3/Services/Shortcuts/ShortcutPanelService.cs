@@ -113,11 +113,10 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         {
             case nameof(ShortcutPageViewModel.SelectedMod):
                 if (_refreshingShortcutOptions) return;
-                if (!_characterAutoSelecting)
+                if (!_characterAutoSelecting && SelectedShortcutRole() is string role && _shortcuts.SelectedMod is ShortcutModOption selected)
                 {
-                    _shortcuts.CharacterFollowEnabled = false;
-                    if (SelectedShortcutRole() is string role && _shortcuts.SelectedMod is ShortcutModOption selected)
-                        _characterPreferredMods[role] = selected.Path;
+                    _characterPreferredMods[role] = selected.Path;
+                    OnModChosenWhileFollowing(role);
                 }
                 _ = _runUiAction("Select shortcut Mod", () => LoadShortcutSelectionAsync());
                 break;
@@ -151,6 +150,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
                 break;
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
                 OnCharacterFollowToggled();
+                break;
+            case nameof(ShortcutPageViewModel.CharacterFollowLocked):
+                OnCharacterFollowLockToggled();
                 break;
         }
     }
@@ -227,7 +229,10 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         _shortcuts.ModsRead = true;
         _ = RefreshDeployedModsAsync();
         LoadCharacterFollowProfile(repository);
-        _shortcuts.SelectedMod = options.FirstOrDefault(p => string.Equals(p.Path, previous, StringComparison.OrdinalIgnoreCase)) ?? options.FirstOrDefault();
+        // Not the user's choice for the character, so character follow does not remember it as one (OV-07).
+        _characterAutoSelecting = true;
+        try { _shortcuts.SelectedMod = options.FirstOrDefault(p => string.Equals(p.Path, previous, StringComparison.OrdinalIgnoreCase)) ?? options.FirstOrDefault(); }
+        finally { _characterAutoSelecting = false; }
         if (options.Length == 0) _shortcuts.StatusText = T("ShortcutPanel.NoModsFoundSelectARepository");
     }
 
