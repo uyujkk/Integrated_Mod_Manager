@@ -184,6 +184,8 @@ public sealed class CombinationPresetTests
         Assert.Equal("5", Value(app, "TestModB", "style"));
         Assert.Equal("1", Value(app, "TestModA", "hair"));
         Assert.Equal("88", Value(app, "Unrelated", "hair"));
+        // OV-06: the restored preset is the one used last.
+        Assert.Equal("only-b", (string?)Assert.Single(app.ReadSaved()["OverlayRecentUses"]!.AsArray())!["PresetId"]);
         // The removed copy's record goes; the kept one stays.
         WaitUntil(() => app.ReadSaved()["CopyDeployments"]!.AsArray().Count == 1, "one copy record left");
         Assert.Equal(@"TestCharacter\TestModB", (string?)app.ReadSaved()["CopyDeployments"]![0]!["SourceRelativePath"]);

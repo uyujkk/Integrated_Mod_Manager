@@ -38,6 +38,7 @@ internal sealed class CharacterRenameReferences(AppServices services, WorkspaceR
     {
         services.Combinations.RenameCharacter(repository, plan, _log);
         services.Slots.RenameCharacter(repository, plan, _log);
+        services.ShortcutPanel.RenameCharacterInOverlayLists(repository, plan, _log);
 
         _log.Rekey(services.ShortcutBindings.Bindings, plan.MapFullPath);
         _log.Rekey(services.ShortcutBindings.Links, plan.MapFullPath);

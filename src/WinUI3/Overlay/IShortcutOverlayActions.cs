@@ -13,6 +13,15 @@ namespace ModFolderCopier.WinUI;
 /// <summary>A combination preset as the overlay's Presets page shows it.</summary>
 internal sealed record OverlayCombinationPreset(string Id, string Name, string? PreviewFile, IReadOnlyList<string> Mods, CombinationPresetPreview Preview);
 
+/// <summary>One of the Mods and presets switched to last (OV-06). Showing it changes nothing: using it again goes through the usual checks.</summary>
+/// <param name="Name">The Mod's path, or the preset's name.</param>
+/// <param name="ModPath">The Mod, or the slot's Mod; empty for a combination preset.</param>
+/// <param name="PresetId">The slot or the combination preset; empty for a Mod.</param>
+/// <param name="Mod">The Mod to browse, or the slot's Mod; null for a combination preset and when the Mod is gone.</param>
+/// <param name="Available">The Mod or preset still exists.</param>
+internal sealed record OverlayRecentUse(
+    IntegratedModManager.Core.Shortcuts.RecentUseKind Kind, string Name, string ModPath, string PresetId, ShortcutModOption? Mod, bool Available);
+
 /// <summary>
 /// What enabling or disabling a Mod from the overlay would do (OV-14), read without writing anything.
 /// </summary>
@@ -163,6 +172,12 @@ internal interface IShortcutOverlayActions
 
     /// <summary>Takes away the star of a Mod that is gone from the selected repository (OV-05).</summary>
     void RemoveFavoriteMod(string relativePath);
+
+    /// <summary>The Mods and presets switched to last in the selected repository, newest first (OV-06). Reads no file.</summary>
+    IReadOnlyList<OverlayRecentUse> RecentUses();
+
+    /// <summary>Forgets the selected repository's recent uses, and nothing else (OV-06).</summary>
+    void ClearRecentUses();
 
     /// <summary>
     /// The Mods page's search box needs the keyboard: the overlay takes it while the box is used and gives it back to

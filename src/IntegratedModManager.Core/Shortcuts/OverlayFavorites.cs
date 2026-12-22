@@ -26,6 +26,11 @@ public static class OverlayFavorites
     public static IReadOnlyList<OverlayFavorite> Remove(IReadOnlyList<OverlayFavorite> favorites, string repositoryId, string relativePath)
         => favorites.Where(favorite => !Same(favorite, repositoryId, relativePath)).ToList();
 
+    /// <summary>The list after a character of <paramref name="repositoryId"/> was renamed; <paramref name="map"/> is null for other paths.</summary>
+    public static IReadOnlyList<OverlayFavorite> Rename(IEnumerable<OverlayFavorite> favorites, string repositoryId, Func<string, string?> map)
+        => favorites.Select(favorite => SameRepository(favorite, repositoryId) && map(favorite.RelativePath) is { } renamed
+            ? favorite with { RelativePath = renamed } : favorite).ToList();
+
     /// <summary>The favourites of <paramref name="repositoryId"/> that are not among <paramref name="existing"/> any more.</summary>
     public static IReadOnlyList<string> Missing(IEnumerable<OverlayFavorite> favorites, string? repositoryId, IEnumerable<string> existing)
     {

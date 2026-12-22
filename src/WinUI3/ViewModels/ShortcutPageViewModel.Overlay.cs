@@ -20,6 +20,7 @@ public sealed partial class ShortcutPageViewModel
     private bool _overlayCompactView;
     private IReadOnlyList<OverlayPlacement> _overlayPlacements = [];
     private IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> _overlayFavorites = [];
+    private IReadOnlyList<IntegratedModManager.Core.Shortcuts.RecentUse> _overlayRecents = [];
     private int _overlayCompactFontSize = OverlayLayoutPolicy.DefaultCompactFontSize;
     private bool _overlayAutoContrast;
     private bool _overlaySlotSwitchEnabled;
@@ -51,6 +52,13 @@ public sealed partial class ShortcutPageViewModel
     {
         get => _overlayFavorites;
         set => SetProperty(ref _overlayFavorites, value ?? []);
+    }
+
+    /// <summary>The Mods and presets switched to last, newest first, of every repository (OV-06).</summary>
+    public IReadOnlyList<IntegratedModManager.Core.Shortcuts.RecentUse> OverlayRecents
+    {
+        get => _overlayRecents;
+        set => SetProperty(ref _overlayRecents, value ?? []);
     }
 
     /// <summary>The overlay shows only the Mod picker, the view row and the bindings.</summary>

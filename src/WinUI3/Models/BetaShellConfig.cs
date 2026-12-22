@@ -28,6 +28,8 @@ public sealed class BetaShellConfig
     public List<IntegratedModManager.Core.Layout.OverlayPlacement>? OverlayPlacements { get; set; }
     /// <summary>The Mods starred on the overlay's Mods page, by repository and path (OV-05).</summary>
     public List<IntegratedModManager.Core.Shortcuts.OverlayFavorite>? OverlayFavoriteMods { get; set; }
+    /// <summary>The Mods and presets switched to last, newest first (OV-06).</summary>
+    public List<IntegratedModManager.Core.Shortcuts.RecentUse>? OverlayRecentUses { get; set; }
     public bool OverlayAutoContrast { get; set; }
     /// <summary>Save menu-state variables in slots as well (see TransientVariablePolicy). Off by default.</summary>
     public bool KeepMenuStateVariables { get; set; }

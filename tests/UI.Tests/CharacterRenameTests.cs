@@ -80,6 +80,16 @@ public sealed class CharacterRenameTests
                 })
             });
             shell["DefaultSlotSeeds"] = new JsonObject { ["ui-repository"] = new JsonArray(@"TestCharacter\TestModA") };
+            // The overlay's lists (OV-05, OV-06): the same path in another repository is another Mod.
+            shell["OverlayFavoriteMods"] = new JsonArray(new[] { "ui-repository", "other-repository" }.Select(repository => (JsonNode)new JsonObject
+            {
+                ["RepositoryId"] = repository, ["RelativePath"] = @"TestCharacter\TestModA"
+            }).ToArray());
+            shell["OverlayRecentUses"] = new JsonArray(new[] { "ui-repository", "other-repository" }.Select(repository => (JsonNode)new JsonObject
+            {
+                ["RepositoryId"] = repository, ["Kind"] = 0, ["ModPath"] = @"TestCharacter\TestModA", ["PresetId"] = "", ["Name"] = "A",
+                ["UsedAtUtc"] = "2026-12-01T10:00:00Z"
+            }).ToArray());
         });
         string oldSource = Path.Combine(app.TestData, "ModRepository", "TestCharacter", "TestModA");
         string newSource = Path.Combine(app.TestData, "ModRepository", "RenamedCharacter", "TestModA");
@@ -107,6 +117,9 @@ public sealed class CharacterRenameTests
         Assert.DoesNotContain(saved["ModPersistentSlots"]!.AsArray(), slot => ((string?)slot!["ModRelativePath"])?.StartsWith(@"TestCharacter\", StringComparison.Ordinal) == true);
         Assert.Contains(@"RenamedCharacter\TestModA", saved["DefaultSlotSeeds"]!["ui-repository"]!.AsArray().Select(path => (string?)path));
         Assert.DoesNotContain(@"TestCharacter\TestModA", saved["DefaultSlotSeeds"]!["ui-repository"]!.AsArray().Select(path => (string?)path));
+
+        Assert.Equal([@"RenamedCharacter\TestModA", @"TestCharacter\TestModA"], saved["OverlayFavoriteMods"]!.AsArray().Select(item => (string?)item!["RelativePath"]));
+        Assert.Equal([@"RenamedCharacter\TestModA", @"TestCharacter\TestModA"], saved["OverlayRecentUses"]!.AsArray().Select(item => (string?)item!["ModPath"]));
 
         string[] config = File.ReadAllLines(Path.Combine(app.AppFolder, "config.ini"));
         string[] Decoded(string key) => [.. config.Where(line => line.StartsWith(key, StringComparison.Ordinal))

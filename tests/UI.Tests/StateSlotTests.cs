@@ -370,6 +370,7 @@ public sealed class StateSlotTests
         Assert.StartsWith(keyNotSent[..keyNotSent.IndexOf("{0}", StringComparison.Ordinal)], HotApplyBar(overlay).Message);
         Assert.NotNull(RetryReloadButton(overlay));
         Assert.Null(Slot(app, "Battle")!["ActivatedAtUtc"]);
+        Assert.Null(app.ReadSaved()["OverlayRecentUses"]);
         // Written all the same: only F10 is missing.
         Assert.Equal("2", Value(app, "TestModA", "hair"));
         WaitUntil(() => !File.GetAttributes(UserIni(app)).HasFlag(FileAttributes.ReadOnly), "d3dx_user.ini writable again", 20);
@@ -383,6 +384,10 @@ public sealed class StateSlotTests
         WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) == check, "the check-in-game stage after the retry", 20);
         Assert.Equal(written, File.GetLastWriteTimeUtc(UserIni(app)));
         Assert.NotNull(Slot(app, "Battle")!["ActivatedAtUtc"]);
+        // OV-06: listed as recently used only now that the key went out.
+        JsonNode recent = Assert.Single(app.ReadSaved()["OverlayRecentUses"]!.AsArray())!;
+        Assert.Equal((string?)Slot(app, "Battle")!["Id"], (string?)recent["PresetId"]);
+        Assert.Equal(@"TestCharacter\TestModA", (string?)recent["ModPath"]);
         AssertOthersUntouched(app);
         app.AssertNoErrors();
     }
