@@ -178,15 +178,32 @@ public sealed class AppSession : IDisposable
     /// <summary>Whether the element is in the automation tree now; collapsed elements are not.</summary>
     public bool Shows(string automationId) => MainWindow.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is not null;
 
-    /// <summary>Sets the main window's outer size, so a test can pick a layout breakpoint.</summary>
+    /// <summary>
+    /// Sets the main window's outer size, so a test can pick a layout breakpoint. The size is what it is at 100 % scaling, as
+    /// the layout counts; on a scaled screen the window gets as many more pixels, as far as the screen has room.
+    /// </summary>
     public void Resize(int width, int height)
     {
         if (MainWindow.Patterns.Window.Pattern.WindowVisualState.Value != FlaUI.Core.Definitions.WindowVisualState.Normal)
             MainWindow.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Normal);
         MainWindow.Patterns.Transform.Pattern.Move(20, 20);
+        double scale = GetDpiForWindow(MainWindow.Properties.NativeWindowHandle.Value) / 96.0;
+        if (scale > 1 && SystemParametersInfoW(0x0030, 0, out WorkArea work, 0))
+        {
+            width = Math.Max(width, Math.Min((int)(width * scale), work.Right - work.Left - 20));
+            height = Math.Max(height, Math.Min((int)(height * scale), work.Bottom - work.Top - 20));
+        }
         MainWindow.Patterns.Transform.Pattern.Resize(width, height);
         Thread.Sleep(1200);
     }
+
+    private struct WorkArea { public int Left, Top, Right, Bottom; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SystemParametersInfoW(uint action, uint parameter, out WorkArea value, uint change);
 
     public static AutomationElement FindIn(AutomationElement parent, Func<FlaUI.Core.Conditions.ConditionFactory, FlaUI.Core.Conditions.ConditionBase> condition,
         string description, TimeSpan? timeout = null)

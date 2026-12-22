@@ -45,8 +45,13 @@ internal sealed class TestTargetWindow : IDisposable
     public static void BringToFront(int x, int y)
     {
         nint window = FindWindowW(null, Title);
-        SetWindowPos(window, 0, x, y, 0, 0, 0x0001 | 0x0010);
+        // Above every other window for the click: only the program in front may put a window above its own, so where the main
+        // window fills the screen (as on the build server) the click would land on that instead.
+        SetWindowPos(window, -1, x, y, 0, 0, 0x0001 | 0x0010);
+        Thread.Sleep(150);
         FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point(x + 90, y + 14));
+        Thread.Sleep(150);
+        SetWindowPos(window, -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
 
     public static bool IsInFront => GetForegroundWindow() == FindWindowW(null, Title);

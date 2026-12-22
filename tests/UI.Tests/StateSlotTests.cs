@@ -365,6 +365,8 @@ public sealed class StateSlotTests
         ArmTarget(overlay);
         var panel = overlay.BoundingRectangle;
         TestTargetWindow.BringToFront(panel.Left > 700 ? panel.Left - 660 : panel.Right + 40, panel.Top + 60);
+        _lastSeen = TestTargetWindow.InFront();
+        WaitUntil(() => TestTargetWindow.IsInFront, "the game window in front");
         Thread.Sleep(600);
 
         // By name before "Everyday", the current one, comes "Casual".
