@@ -282,6 +282,7 @@ public sealed partial class WorkspacePage
                     active = applied;
                 }
                 if (active) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
+                if (active) _services.ShortcutPanel.RecordSlotUse(slot);
                 _host.SaveShellConfig();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException

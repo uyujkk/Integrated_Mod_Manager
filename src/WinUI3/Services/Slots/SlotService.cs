@@ -422,6 +422,7 @@ internal sealed partial class SlotService(AppServices services)
         if (status.CanRetryReload) _reloadRetry = (slot.Id, userIni, expected);
         // Shown as the active slot only once the loader read its values (review finding 17).
         if (status.Stage == HotApplyStage.CheckInGame) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
+        if (status.Stage == HotApplyStage.CheckInGame) _services.ShortcutPanel.RecordSlotUse(slot);
         SaveShellConfig();
     }
 

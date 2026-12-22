@@ -169,6 +169,7 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Shortcuts.OverlayPlacements = config?.OverlayPlacements ?? [];
             _services.Shortcuts.OverlayFavorites = config?.OverlayFavoriteMods?
                 .Where(favorite => favorite is { RepositoryId.Length: > 0, RelativePath.Length: > 0 }).ToList() ?? [];
+            _services.Shortcuts.OverlayRecents = IntegratedModManager.Core.Shortcuts.OverlayRecents.Valid(config?.OverlayRecentUses);
             _services.Shortcuts.OverlayCompactFontSize = OverlayLayoutPolicy.CompactFontSize(config?.OverlayCompactFontSize);
             _services.Shortcuts.KeepMenuStateVariables = config?.KeepMenuStateVariables ?? false;
             _services.Slots.LoaderAutoSaveOriginals = new Dictionary<string, int>(config?.LoaderAutoSaveOriginals ?? [], StringComparer.OrdinalIgnoreCase);
@@ -491,6 +492,7 @@ internal sealed class ConfigurationService(AppServices services)
                 OverlayCompactView = _services.Shortcuts.OverlayCompactView,
                 OverlayPlacements = _services.Shortcuts.OverlayPlacements.Count == 0 ? null : _services.Shortcuts.OverlayPlacements.ToList(),
                 OverlayFavoriteMods = _services.Shortcuts.OverlayFavorites.Count == 0 ? null : _services.Shortcuts.OverlayFavorites.ToList(),
+                OverlayRecentUses = _services.Shortcuts.OverlayRecents.Count == 0 ? null : _services.Shortcuts.OverlayRecents.ToList(),
                 OverlayCompactFontSize = _services.Shortcuts.OverlayCompactFontSize,
                 OverlayAutoContrast = _services.Shortcuts.OverlayAutoContrast,
                 KeepMenuStateVariables = _services.Shortcuts.KeepMenuStateVariables,

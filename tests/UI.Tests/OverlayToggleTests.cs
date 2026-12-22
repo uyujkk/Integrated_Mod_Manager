@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
@@ -11,7 +12,7 @@ namespace IntegratedModManager.UI.Tests;
 // that allows one Mod, enabling another replaces the one enabled, in both modes, and leaves folders IMM did not make.
 // OV-18: restoring a character's original look disables all its Mods IMM put there, in one change. OV-17: previous and
 // next go round the character's Mods and switch to each, skipping one whose folder is gone. OV-19: the last change can
-// be undone, but never over a folder changed since.
+// be undone, but never over a folder changed since. OV-06: only switches that succeeded are listed as recently used.
 public sealed class OverlayToggleTests
 {
     private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
@@ -387,6 +388,84 @@ public sealed class OverlayToggleTests
         Directory.Delete(Path.Combine(repository, "TestCharacter", "TestModB"), recursive: true);
         Step(previous, "TestModA");
         Assert.True(Directory.Exists(Path.Combine(repository, "TestCharacter", "TestModA")));
+        app.AssertNoErrors();
+    }
+
+    // OV-06: A, B and A again list A first and once; a cancelled and a stopped switch to C are not listed, nor is another
+    // repository's use. A combination is shown on the Presets page. Clearing forgets the list and changes no file.
+    [Fact]
+    public void Overlay_ListsWhatWasSwitchedToLast_NewestFirst_WithoutCancelledOrStoppedOnes()
+    {
+        static JsonObject Use(string repository, int kind, string mod, string preset, string name) => new()
+        {
+            ["RepositoryId"] = repository, ["Kind"] = kind, ["ModPath"] = mod, ["PresetId"] = preset, ["Name"] = name, ["UsedAtUtc"] = "2026-12-01T10:00:00Z"
+        };
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
+            string loader = Path.Combine(session.TestData, "Loader", "Mods");
+            foreach (string folder in Directory.GetDirectories(loader)) Directory.Delete(folder, recursive: true);
+            WriteMod(session, "TestModC", "[TextureOverrideC]\nhash = 9abc1234\n");
+            shell["ConfigurationProfiles"] = new JsonArray(new JsonObject
+            {
+                ["Id"] = "with-b", ["RepositoryId"] = "ui-repository", ["Name"] = "With B", ["ModRelativePaths"] = new JsonArray(@"TestCharacter\TestModB"),
+                ["IncludesPersistentState"] = false, ["PersistentStates"] = new JsonArray()
+            });
+            shell["OverlayRecentUses"] = new JsonArray(
+                Use("other-repository", 0, @"TestCharacter\TestModC", "", @"TestCharacter\TestModC"),
+                Use("ui-repository", 2, "", "with-b", "Its old name"),
+                Use("ui-repository", 1, @"TestCharacter\TestModA", "deleted-slot", "Old look"));
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repository = Path.Combine(app.TestData, "ModRepository");
+        string repositoryBefore = Files(repository);
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 3, "three Mods");
+
+        void Enable(string name, string button)
+        {
+            Browse(app, overlay, name);
+            Click(app, overlay, app.Text(button));
+            if (Find(overlay, "OverlayModConfirm") is not null) Confirm(app, overlay);
+            WaitUntil(() => IsLink(Path.Combine(loader, name)) && Toggle(overlay).IsEnabled, name + " linked", state: () => State(app, overlay));
+        }
+        Enable("TestModA", "Overlay.EnableMod");
+        Enable("TestModB", "Overlay.ReplaceMod");
+        Enable("TestModA", "Overlay.ReplaceMod");
+
+        // C once cancelled, once stopped by a folder that appeared during the check.
+        Browse(app, overlay, "TestModC");
+        Click(app, overlay, app.Text("Overlay.ReplaceMod"));
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCancel"), "cancel"));
+        Click(app, overlay, app.Text("Overlay.ReplaceMod"));
+        Directory.CreateDirectory(Path.Combine(loader, "TestModC"));
+        Assert.StartsWith(app.Text("LocalLibrary.StoppedBeforeAnyChange"), Confirm(app, overlay)[0], StringComparison.Ordinal);
+        Directory.Delete(Path.Combine(loader, "TestModC"));
+
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModRecent"), "recent"));
+        string[] Mods() => [.. overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Select(row => row.Name)];
+        WaitUntil(() => Mods().SequenceEqual(["TestCharacter · TestModA", "TestCharacter · TestModB"]), "A then B", state: () => string.Join(",", Mods()));
+        Assert.EndsWith(app.Text("Overlay.RecentKindMod"), Row(overlay, "TestCharacter · TestModA").HelpText, StringComparison.Ordinal);
+        Assert.Equal(app.Text("Overlay.RecentGone").Replace("{0}", "Old look").Replace("{1}", app.Text("Overlay.RecentKindSlot")),
+            AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModRecentGone"), "the deleted slot").Name);
+        app.WaitForSaved(shell => shell["OverlayRecentUses"]!.AsArray().Select(use => (string?)use!["Name"]).SequenceEqual(
+            [@"TestCharacter\TestModA", @"TestCharacter\TestModB", @"TestCharacter\TestModC", "Its old name", "Old look"]), "A and B saved first, C only of the other repository");
+
+        // A combination has its name of now, and opens on the Presets page; nothing is applied.
+        AutomationElement preset = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModRecentPreset"), "the combination");
+        Assert.Equal("With B", preset.Name);
+        AppSession.Invoke(preset);
+        AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayCombinationDetails").Or(cf.ByAutomationId("OverlayCombinationMod")), "its Mods on the Presets page");
+        Assert.True(IsLink(Path.Combine(loader, "TestModA")));
+        Assert.Single(Directory.GetDirectories(loader));
+
+        AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModRecentClear"), "clear"));
+        WaitUntil(() => Find(overlay, "OverlayModsEmptyText")?.Name == app.Text("Overlay.NoRecent"), "the empty list");
+        app.WaitForSaved(shell => shell["OverlayRecentUses"]?.AsArray() is { Count: 1 } left && (string?)left[0]!["RepositoryId"] == "other-repository",
+            "only the other repository's use left");
+        Assert.Equal(repositoryBefore, Files(repository));
+        Assert.True(IsLink(Path.Combine(loader, "TestModA")), "clearing disables nothing");
         app.AssertNoErrors();
     }
 

@@ -600,6 +600,8 @@ internal sealed partial class ModToggleService(AppServices services)
             if (_services.Install.CopyRecordsChangedSince(_recordsBefore)
                 && _services.Install.RecordsNotSavedNote(_services.Install.SaveRecordsOrMarkForReview(repository, recordFolders), recordFolders) is { Length: > 0 } recordsNote)
                 await owner.ShowMessageAsync(recordsNote, T("CopyReview.RestoredButRecordsNotSaved"));
+            // Only a committed change is a use (OV-06), from the window, the overlay or a shortcut alike.
+            if (request.Kind == ModToggleKind.Install) _services.ShortcutPanel.RecordModUse(repository, plan.ModPath);
             await _services.ShortcutPanel.RefreshDeployedModsAsync(request.Kind == ModToggleKind.Remove ? null : plan.ModPath);
         }
 

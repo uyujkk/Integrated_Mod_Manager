@@ -139,22 +139,6 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     void IShortcutOverlayActions.OpenModFolder(string modPath) => _services.Dialogs.OpenDirectory(modPath, T("Common.ModFolder"));
 
-    // OV-05: a favourite belongs to the repository the overlay lists, so a Mod of the same name elsewhere is not starred.
-    IReadOnlyList<string> IShortcutOverlayActions.FavoriteMods()
-        => OverlayFavorites.Of(_shortcuts.OverlayFavorites, _services.Repositories.Selected?.Id);
-
-    void IShortcutOverlayActions.ToggleFavoriteMod(string relativePath)
-    {
-        if (_services.Repositories.Selected?.Id is { } repository)
-            _shortcuts.OverlayFavorites = OverlayFavorites.Toggle(_shortcuts.OverlayFavorites, repository, relativePath);
-    }
-
-    void IShortcutOverlayActions.RemoveFavoriteMod(string relativePath)
-    {
-        if (_services.Repositories.Selected?.Id is { } repository)
-            _shortcuts.OverlayFavorites = OverlayFavorites.Remove(_shortcuts.OverlayFavorites, repository, relativePath);
-    }
-
     void IShortcutOverlayActions.SetTextInput(bool active)
     {
         if (_overlay.Window is not { } overlay) return;
