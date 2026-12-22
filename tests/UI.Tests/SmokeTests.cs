@@ -201,14 +201,16 @@ public sealed class SmokeTests
         PressHotkey();
         Window overlay = Retry(() => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal)))
             ?? throw new InvalidOperationException("The overlay did not open.");
-        // Click-through is in the overlay's menu (⋯) since the overlay redesign.
-        AutomationElement clickThrough = OverlayMenuItem(app, overlay, "OverlayClickThroughButton");
         var middle = overlay.BoundingRectangle;
         var point = new Point { X = middle.X + middle.Width / 2, Y = middle.Y + middle.Height * 3 / 5 };
         nint handle = overlay.Properties.NativeWindowHandle.Value;
 
+        // Before the menu is open: it is a window of its own (OV-09) and lies over the overlay.
         Assert.Equal(handle, TopWindowAt(point));
-        AppSession.Invoke(clickThrough);
+        // Click-through is in the overlay's menu (⋯) since the overlay redesign.
+        AppSession.Invoke(OverlayMenuItem(app, overlay, "OverlayClickThroughButton"));
+        // The menu is gone by then, so what is there is what is behind the overlay.
+        Thread.Sleep(1000);
         Assert.NotEqual(handle, TopWindowAt(point));
         PressHotkey();
         Thread.Sleep(800);

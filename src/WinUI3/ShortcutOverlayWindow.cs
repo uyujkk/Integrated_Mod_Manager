@@ -36,6 +36,10 @@ internal sealed class ShortcutOverlayWindow : Window
     // The tallest the user made the panel (DIP); its content decides the height up to this.
     private double maxHeight = OverlayLayoutPolicy.DefaultMaxHeight;
     private bool sizing, resized;
+    // One row only (OV-09). Going back to the whole panel near the bottom of the screen moves it up; the row's own place
+    // is kept until the user moves the panel, so the row comes back to where it was.
+    private bool toolbar;
+    private int? toolbarTop;
     // While the slots show pictures the panel may be wider than the user made it: its own width (pixels), and how far
     // its own left edge is from the widened one, so moving it remembers its own place and size.
     private int? ownWidth;
@@ -55,8 +59,9 @@ internal sealed class ShortcutOverlayWindow : Window
     /// <param name="placements">Where it was on each display, last used first (OverlayLayoutPolicy).</param>
     public ShortcutOverlayWindow(UIElement content, FrameworkElement titleBar, Func<IEnumerable<FrameworkElement>> titleBarControls,
         Brush textBrush, Brush elementBrush, string title, Func<IReadOnlyList<OverlayPlacement>> placements, Func<nint> gameWindow,
-        ElementTheme theme, Color themeBackground)
+        ElementTheme theme, Color themeBackground, bool toolbar)
     {
+        this.toolbar = toolbar;
         this.placements = placements;
         this.gameWindow = gameWindow;
         // Keep the "IMM · " prefix in every language: it identifies the overlay in window lists.
@@ -114,7 +119,8 @@ internal sealed class ShortcutOverlayWindow : Window
         };
         // Where it was on a display that is still connected, else the top right of the game's display or the primary one.
         IReadOnlyList<ConnectedDisplay> displays = Displays();
-        var (bounds, savedMaxHeight, _) = OverlayLayoutPolicy.Restore(placements(), displays.Select(display => display.Display).ToArray(), FallbackFor(displays));
+        var (bounds, savedMaxHeight, _) = OverlayLayoutPolicy.Restore(placements(), displays.Select(display => display.Display).ToArray(), FallbackFor(displays),
+            toolbar ? OverlayLayoutPolicy.ToolbarHeight : null);
         maxHeight = savedMaxHeight;
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
@@ -300,19 +306,56 @@ internal sealed class ShortcutOverlayWindow : Window
     /// </summary>
     public void FitContentHeight(double contentDip)
     {
-        if (activeLayer is not null || double.IsNaN(contentDip) || contentDip <= 0) return;
+        if (toolbar || activeLayer is not null || double.IsNaN(contentDip) || contentDip <= 0) return;
         contentHeight = contentDip;
         contentDip = Math.Max(contentDip, minimumContentHeight);
         double scale = GetDpiForWindow(handle) / 96.0;
         RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         if (sizing) return;
-        // The window's size includes its resize frame; the content gets what the XAML root has.
-        // Before the first layout the root has no size yet; a frame is only ever a few pixels.
+        int wanted = OverlayLayoutPolicy.FitHeight(TitleRowHeight + contentDip, maxHeight, scale, area.Height, Frame());
+        if (Math.Abs(AppWindow.Size.Height - wanted) > 1) AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, wanted));
+        // Come from a row at the bottom of the screen, the panel grows upward.
+        if (toolbarTop is not null) KeepReachable();
+    }
+
+    /// <summary>
+    /// One row, the title bar with nothing below it (OV-09), or the whole panel again, whose height the next
+    /// <see cref="FitContentHeight"/> sets.
+    /// </summary>
+    public void SetToolbar(bool on)
+    {
+        if (on == toolbar)
+        {
+            if (on) FitToolbar();
+            return;
+        }
+        toolbar = on;
+        if (activeLayer is null) panelContent.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (!on)
+        {
+            toolbarTop = AppWindow.Position.Y;
+            return;
+        }
+        FitToolbar();
+        if (toolbarTop is { } top) AppWindow.Move(new PointInt32(AppWindow.Position.X, top));
+        toolbarTop = null;
+    }
+
+    /// <summary>The window as high as the one row.</summary>
+    public void FitToolbar()
+    {
+        if (!toolbar || activeLayer is not null || sizing) return;
+        panelContent.Visibility = Visibility.Collapsed;
+        int wanted = (int)Math.Round(OverlayLayoutPolicy.ToolbarHeight * GetDpiForWindow(handle) / 96.0) + Frame();
+        if (Math.Abs(AppWindow.Size.Height - wanted) > 1) AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, wanted));
+    }
+
+    // The window's size includes its resize frame; the content gets what the XAML root has.
+    // Before the first layout the root has no size yet; a frame is only ever a few pixels.
+    private int Frame()
+    {
         int frame = rootGrid.XamlRoot is { Size.Height: > 0 } root ? AppWindow.Size.Height - (int)Math.Round(root.Size.Height * root.RasterizationScale) : 0;
-        frame = frame is > 0 and < 32 ? frame : 0;
-        int wanted = OverlayLayoutPolicy.FitHeight(TitleRowHeight + contentDip, maxHeight, scale, area.Height, frame);
-        if (Math.Abs(AppWindow.Size.Height - wanted) <= 1) return;
-        AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, wanted));
+        return frame is > 0 and < 32 ? frame : 0;
     }
 
     /// <summary>
@@ -434,7 +477,7 @@ internal sealed class ShortcutOverlayWindow : Window
         background.Color = backgroundBeforeLayer;
         SetResizable(true);
         await AnimateBoundsAsync(boundsBeforeLayer, animate);
-        panelContent.Visibility = Visibility.Visible;
+        panelContent.Visibility = toolbar ? Visibility.Collapsed : Visibility.Visible;
         await FadeAsync(panelContent, 1, animate);
     }
 
@@ -550,7 +593,7 @@ internal sealed class ShortcutOverlayWindow : Window
                 double scale = GetDpiForWindow(hwnd) / 96.0;
                 MinMaxInfo info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
                 info.MinTrackWidth = (int)Math.Round(OverlayLayoutPolicy.MinimumWidth * scale);
-                info.MinTrackHeight = (int)Math.Round(OverlayLayoutPolicy.MinimumHeight * scale);
+                info.MinTrackHeight = (int)Math.Round((toolbar ? OverlayLayoutPolicy.ToolbarHeight : OverlayLayoutPolicy.MinimumHeight) * scale);
                 Marshal.StructureToPtr(info, lParam, false);
                 return result;
             }
@@ -578,6 +621,7 @@ internal sealed class ShortcutOverlayWindow : Window
             {
                 sizing = false;
                 if (activeLayer is not null) break;
+                toolbarTop = null;
                 WindowRect bounds = CurrentBounds();
                 OverlayDisplay display = CurrentDisplay(bounds);
                 // Widened for pictures: a move keeps the panel's own size; a resize by hand makes the new width its own.
@@ -586,9 +630,10 @@ internal sealed class ShortcutOverlayWindow : Window
                     if (resized) (ownWidth, ownOffset) = ((int?)null, 0);
                     else bounds = bounds with { X = bounds.X + ownOffset, Width = own };
                 }
-                if (resized) maxHeight = Math.Max(OverlayLayoutPolicy.MinimumHeight, bounds.Height / display.Scale);
+                if (resized && !toolbar) maxHeight = Math.Max(OverlayLayoutPolicy.MinimumHeight, bounds.Height / display.Scale);
                 PlacementChanged?.Invoke(bounds, display, maxHeight);
-                if (resized && contentHeight > 0) FitContentHeight(contentHeight);
+                if (toolbar) FitToolbar();
+                else if (resized && contentHeight > 0) FitContentHeight(contentHeight);
                 break;
             }
         }

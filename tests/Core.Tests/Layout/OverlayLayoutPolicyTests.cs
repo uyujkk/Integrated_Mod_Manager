@@ -108,6 +108,34 @@ public sealed class OverlayLayoutPolicyTests
     public void TheCompactFontSizeIsOneOfTheOfferedSizes(int? saved, int expected)
         => Assert.Equal(expected, OverlayLayoutPolicy.CompactFontSize(saved));
 
+    // OV-09: the row keeps the character, the steps and the way back at every width; the rest comes as there is room.
+    [Theory]
+    [InlineData(300, false, 0)]
+    [InlineData(339, false, 0)]
+    [InlineData(340, false, 1)]
+    [InlineData(380, false, 2)]
+    [InlineData(404, false, 2)] // the default width without its frame
+    [InlineData(420, false, 3)]
+    [InlineData(900, false, 3)]
+    [InlineData(420, true, 2)] // a failure's icon takes the room of one
+    [InlineData(300, true, 0)]
+    [InlineData(0, false, 0)]  // before the first layout
+    public void TheToolbarKeepsTheButtonsThatFit(double width, bool status, int expected)
+        => Assert.Equal(expected, OverlayLayoutPolicy.ToolbarExtras(width, status));
+
+    // A toolbar left at the bottom of the display opens there again, although the whole panel would not fit there.
+    [Fact]
+    public void AToolbarAtTheBottomOpensThereAgain()
+    {
+        double bottom = Primary.WorkArea.Height / Primary.Scale - OverlayLayoutPolicy.ToolbarHeight;
+        OverlayPlacement[] saved = [new() { Display = Primary.Key, Left = 40, Top = bottom, Width = 420, MaxHeight = 700 }];
+        var (row, maxHeight, _) = OverlayLayoutPolicy.Restore(saved, [Primary], Primary, OverlayLayoutPolicy.ToolbarHeight);
+        Assert.Equal(Primary.WorkArea.Y + (int)Math.Round(bottom * Primary.Scale), row.Y);
+        Assert.Equal((int)Math.Round(OverlayLayoutPolicy.ToolbarHeight * Primary.Scale), row.Height);
+        Assert.Equal(700, maxHeight);
+        Assert.True(OverlayLayoutPolicy.Restore(saved, [Primary], Primary).Bounds.Y < row.Y);
+    }
+
     [Theory]
     [InlineData(400, 860, 1.5, 2100, 0, 600)]   // follows the content
     [InlineData(1200, 860, 1.5, 2100, 0, 1290)] // up to what the user allowed

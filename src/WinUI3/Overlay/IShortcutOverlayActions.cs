@@ -165,7 +165,7 @@ internal interface IShortcutOverlayActions
     /// Runs a check the user agreed to (OV-15) through the shared deploy service: one change per loader folder, checked
     /// again before any write. Returns the message to show.
     /// </summary>
-    Task<string> RunModToggleAsync(OverlayModToggleCheck check);
+    Task<(bool Succeeded, string Message)> RunModToggleAsync(OverlayModToggleCheck check);
 
     /// <summary>Opens a Mod's folder in Explorer.</summary>
     void OpenModFolder(string modPath);

@@ -53,6 +53,7 @@ public sealed class ConfigurationRoundTripTests
             shell["WorkspaceCharacterWidth"] = 300.0;
             shell["WorkspaceDetailWidth"] = 420.0;
             shell["OverlayCompactView"] = true;
+            shell["OverlayToolbar"] = true;
             shell["OverlayCompactFontSize"] = 16;
             shell["OverlayAutoContrast"] = true;
             shell["KeepMenuStateVariables"] = true;
@@ -91,6 +92,7 @@ public sealed class ConfigurationRoundTripTests
         Assert.Equal(300.0, (double)first["WorkspaceCharacterWidth"]!);
         Assert.Equal(420.0, (double)first["WorkspaceDetailWidth"]!);
         Assert.True((bool)first["OverlayCompactView"]!);
+        Assert.True((bool)first["OverlayToolbar"]!);
         Assert.Equal(16, (int)first["OverlayCompactFontSize"]!);
         Assert.True((bool)first["OverlayAutoContrast"]!);
         Assert.True((bool)first["KeepMenuStateVariables"]!);

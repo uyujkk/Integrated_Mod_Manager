@@ -91,8 +91,11 @@ internal sealed partial class ShortcutPanelService
             ], true, plan, Undoes: true);
     }
 
-    async Task<string> IShortcutOverlayActions.RunModToggleAsync(OverlayModToggleCheck check)
-        => (await RunModToggleCheckAsync(check)).Message ?? string.Empty;
+    async Task<(bool Succeeded, string Message)> IShortcutOverlayActions.RunModToggleAsync(OverlayModToggleCheck check)
+    {
+        ModToggleOutcome outcome = await RunModToggleCheckAsync(check);
+        return (outcome.Succeeded, outcome.Message ?? string.Empty);
+    }
 
     private async Task<ModToggleOutcome> RunModToggleCheckAsync(OverlayModToggleCheck check)
     {
