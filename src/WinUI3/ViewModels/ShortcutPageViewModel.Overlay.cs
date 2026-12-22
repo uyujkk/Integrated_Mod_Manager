@@ -19,6 +19,7 @@ public sealed partial class ShortcutPageViewModel
     private string _overlayTextColor = "#FFFFFF";
     private bool _overlayCompactView;
     private IReadOnlyList<OverlayPlacement> _overlayPlacements = [];
+    private IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> _overlayFavorites = [];
     private int _overlayCompactFontSize = OverlayLayoutPolicy.DefaultCompactFontSize;
     private bool _overlayAutoContrast;
     private bool _overlaySlotSwitchEnabled;
@@ -44,6 +45,13 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Where the overlay was on each display, last used first (OverlayLayoutPolicy).</summary>
     public IReadOnlyList<OverlayPlacement> OverlayPlacements { get => _overlayPlacements; set => SetProperty(ref _overlayPlacements, value ?? []); }
+
+    /// <summary>The Mods starred on the overlay's Mods page, by repository and path (OV-05).</summary>
+    public IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> OverlayFavorites
+    {
+        get => _overlayFavorites;
+        set => SetProperty(ref _overlayFavorites, value ?? []);
+    }
 
     /// <summary>The overlay shows only the Mod picker, the view row and the bindings.</summary>
     public bool OverlayCompactView { get => _overlayCompactView; set => SetProperty(ref _overlayCompactView, value); }

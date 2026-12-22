@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
@@ -133,6 +134,9 @@ internal sealed partial class ShortcutOverlayController
     private string? _galleryCharacter;
     private string? _galleryFollowedMod;
     private string _gallerySearch = string.Empty;
+    // OV-05: only the starred Mods of the repository, from every character, and the switch that shows them.
+    private bool _galleryFavoritesOnly;
+    private ToggleButton? _galleryFavoritesToggle;
     private string _galleryCharacters = string.Empty;
     private bool _gallerySearchTyping;
     private ShortcutModOption[] _galleryAll = [];
@@ -148,6 +152,7 @@ internal sealed partial class ShortcutOverlayController
         var filters = new Grid { ColumnSpacing = 6 };
         filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        filters.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         filters.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var character = _galleryCharacterBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Foreground = TextBrush };
         AutomationProperties.SetAutomationId(character, "OverlayModCharacterPicker");
@@ -186,6 +191,24 @@ internal sealed partial class ShortcutOverlayController
             RenderGallery();
         };
         filters.Children.Add(search);
+        var favoritesOnly = _galleryFavoritesToggle = new ToggleButton
+        {
+            Content = "★", IsChecked = _galleryFavoritesOnly, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12, VerticalAlignment = VerticalAlignment.Stretch
+        };
+        AutomationProperties.SetAutomationId(favoritesOnly, "OverlayModFavoritesOnly");
+        AutomationProperties.SetName(favoritesOnly, T("Overlay.FavoritesOnly"));
+        ToolTipService.SetToolTip(favoritesOnly, T("Overlay.FavoritesOnlyHint"));
+        Grid.SetColumn(favoritesOnly, 2);
+        void ShowFavoritesOnly(bool value)
+        {
+            if (_galleryFavoritesOnly == value) return;
+            _galleryFavoritesOnly = value;
+            RenderGallery();
+        }
+        favoritesOnly.Checked += (_, _) => ShowFavoritesOnly(true);
+        favoritesOnly.Unchecked += (_, _) => ShowFavoritesOnly(false);
+        filters.Children.Add(favoritesOnly);
         var restore = _galleryRestore = new Button
         {
             Content = T("Overlay.RestoreOriginal"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
@@ -194,7 +217,7 @@ internal sealed partial class ShortcutOverlayController
         AutomationProperties.SetAutomationId(restore, "OverlayRestoreOriginal");
         AutomationProperties.SetHelpText(restore, T("Overlay.RestoreOriginalHint"));
         ToolTipService.SetToolTip(restore, T("Overlay.RestoreOriginalHint"));
-        Grid.SetColumn(restore, 2);
+        Grid.SetColumn(restore, 3);
         restore.Click += async (_, _) => await BeginRestoreOriginalAsync();
         filters.Children.Add(restore);
         page.Children.Add(filters);
@@ -305,12 +328,25 @@ internal sealed partial class ShortcutOverlayController
         if (_galleryCharacter is null || !characters.Contains(_galleryCharacter, StringComparer.OrdinalIgnoreCase))
             _galleryCharacter = characters.FirstOrDefault();
         bool searching = _gallerySearch.Trim().Length > 0;
-        IReadOnlyList<ShortcutModOption> shown = _galleryShown = OverlayModGallery.Select(all, option => option.Label, _galleryCharacter, _gallerySearch);
+        // Starred Mods come first in a character's list; "only favourites" lists them from every character, and the
+        // ones whose folder is gone, so they can be removed. Choosing what is shown never changes what is deployed.
+        IReadOnlyList<string> starred = _actions.FavoriteMods();
+        var starredSet = starred.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool favoritesOnly = _galleryFavoritesOnly;
+        IReadOnlyList<ShortcutModOption> listed = favoritesOnly
+            ? searching
+                ? OverlayModGallery.Select(all.Where(option => starredSet.Contains(option.Label)), option => option.Label, null, _gallerySearch)
+                : all.Where(option => starredSet.Contains(option.Label)).ToList()
+            : OverlayModGallery.Select(all, option => option.Label, _galleryCharacter, _gallerySearch);
+        IReadOnlyList<ShortcutModOption> shown = _galleryShown = OverlayFavorites.FavoritesFirst(listed, option => option.Label, starred);
+        var present = all.Select(option => option.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<string> missing = favoritesOnly && !searching ? starred.Where(path => !present.Contains(path)).ToList() : [];
         bool[] enabled = shown.Select(_actions.IsModDeployed).ToArray();
         bool currentEnabled = current is not null && _actions.IsModDeployed(current);
         bool currentReplaces = current is not null && _actions.ReplacesOnEnable(current);
         string signature = string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + currentReplaces + "#"
-            + string.Join("|", shown.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label));
+            + string.Join("|", shown.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label))
+            + "#" + favoritesOnly + "#" + string.Join("|", starred);
         if (signature == _modsSignature) return;
         _modsSignature = signature;
 
@@ -325,9 +361,10 @@ internal sealed partial class ShortcutOverlayController
                 _galleryCharacterBox.Items.Clear();
                 foreach (string character in characters) _galleryCharacterBox.Items.Add(character);
             }
-            _galleryCharacterBox.SelectedItem = searching ? null : characters.FirstOrDefault(
+            _galleryCharacterBox.SelectedItem = searching || favoritesOnly ? null : characters.FirstOrDefault(
                 character => string.Equals(character, _galleryCharacter, StringComparison.OrdinalIgnoreCase));
-            _galleryCharacterBox.IsEnabled = characters.Count > 0;
+            _galleryCharacterBox.IsEnabled = characters.Count > 0 && !favoritesOnly;
+            if (_galleryFavoritesToggle is not null) _galleryFavoritesToggle.IsChecked = favoritesOnly;
         }
         finally { _syncing = syncing; }
 
@@ -341,11 +378,12 @@ internal sealed partial class ShortcutOverlayController
 
         int generation = ++_galleryGeneration;
         _modsPanel.Children.Clear();
-        if (shown.Count == 0)
+        if (shown.Count == 0 && missing.Count == 0)
         {
             var empty = new TextBlock
             {
-                Text = all.Length == 0 ? T("Overlay.ModsPageEmpty") : T("Overlay.ModSearchNoMatch", _gallerySearch.Trim()),
+                Text = all.Length == 0 ? T("Overlay.ModsPageEmpty")
+                    : favoritesOnly && !searching ? T("Overlay.NoFavorites") : T("Overlay.ModSearchNoMatch", _gallerySearch.Trim()),
                 FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush
             };
             AutomationProperties.SetAutomationId(empty, "OverlayModsEmptyText");
@@ -354,7 +392,9 @@ internal sealed partial class ShortcutOverlayController
             _modsPanel.Children.Add(label);
         }
         for (int index = 0; index < shown.Count; index++)
-            _modsPanel.Children.Add(ModRow(shown[index], ReferenceEquals(shown[index], current), enabled[index], searching, generation));
+            _modsPanel.Children.Add(ModRow(shown[index], ReferenceEquals(shown[index], current), enabled[index], searching || favoritesOnly,
+                starredSet.Contains(shown[index].Label), generation));
+        foreach (string gone in missing) _modsPanel.Children.Add(MissingFavoriteRow(gone));
         QueueFit();
     }
 
@@ -576,8 +616,40 @@ internal sealed partial class ShortcutOverlayController
         QueueFit();
     }
 
-    // One Mod: its picture (or a placeholder), its name, and whether it is browsed and enabled.
-    private Button ModRow(ShortcutModOption option, bool browsing, bool enabled, bool withCharacter, int generation)
+    // A starred Mod whose folder is gone from the repository (OV-05): it stays listed until its star is taken away.
+    private Grid MissingFavoriteRow(string relativePath)
+    {
+        var row = new Grid { ColumnSpacing = 6 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new TextBlock
+        {
+            Text = T("Overlay.FavoriteMissing", relativePath), FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush,
+            Opacity = .7, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(text, "OverlayModFavoriteMissing");
+        Border label = Label(text);
+        label.Padding = new Thickness(10, 6, 10, 6);
+        row.Children.Add(label);
+        var remove = new Button
+        {
+            Content = T("Overlay.RemoveFavorite"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetAutomationId(remove, "OverlayModFavoriteRemove");
+        AutomationProperties.SetName(remove, T("Overlay.RemoveFavorite") + " · " + relativePath);
+        Grid.SetColumn(remove, 1);
+        remove.Click += (_, _) =>
+        {
+            _actions.RemoveFavoriteMod(relativePath);
+            RenderGallery();
+        };
+        row.Children.Add(remove);
+        return row;
+    }
+
+    // One Mod: its picture (or a placeholder), its name, and whether it is browsed and enabled; its star beside it.
+    private Grid ModRow(ShortcutModOption option, bool browsing, bool enabled, bool withCharacter, bool starred, int generation)
     {
         string name = OverlayModGallery.NameOf(option.Label), character = OverlayModGallery.CharacterOf(option.Label);
         string title = withCharacter && character.Length > 0 ? character + " · " + name : name;
@@ -627,7 +699,28 @@ internal sealed partial class ShortcutOverlayController
             requested = true;
             await ShowModPictureAsync(picture, option.Path, generation);
         };
-        return button;
+
+        var row = new Grid { ColumnSpacing = 4 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(button);
+        string starText = T(starred ? "Overlay.Unstar" : "Overlay.Star");
+        var star = new Button
+        {
+            Content = starred ? "★" : "☆", Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 14, VerticalAlignment = VerticalAlignment.Stretch
+        };
+        AutomationProperties.SetAutomationId(star, "OverlayModFavorite");
+        AutomationProperties.SetName(star, starText + " · " + title);
+        ToolTipService.SetToolTip(star, starText);
+        Grid.SetColumn(star, 1);
+        star.Click += (_, _) =>
+        {
+            _actions.ToggleFavoriteMod(option.Label);
+            RenderGallery();
+        };
+        row.Children.Add(star);
+        return row;
     }
 
     private async Task ShowModPictureAsync(Border host, string modPath, int generation)
