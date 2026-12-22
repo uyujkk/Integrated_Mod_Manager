@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text;
 using IntegratedModManager.Core.Online;
 using IntegratedModManager.Core.Repository;
+using IntegratedModManager.Core.Shortcuts;
 using Path = System.IO.Path;
 
 namespace ModFolderCopier.WinUI;
@@ -22,6 +23,10 @@ internal sealed partial class ShortcutPanelService
     // Recognition by name: the text in the region, read by Windows, against each character's folder and catalog names.
     private readonly CharacterTextReader _characterText = new();
     private readonly CharacterConfirmation _nameConfirmation = new();
+    // Which character is shown while following, and whether the user locked it (OV-07).
+    private readonly CharacterFollowView _followView = new();
+    // The character whose Mod was the first of several, nothing telling which; until the user chooses one.
+    private string? _followGuessed;
     private Dictionary<string, IReadOnlyList<string>>? _characterNames;
     // What the names were built from (the Mod list, the repository's avatar bindings, the catalog loads so far):
     // when it changes, the names are built again, so a catalog that arrives later or a new binding counts at once.
@@ -50,6 +55,7 @@ internal sealed partial class ShortcutPanelService
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.SelectARegionAndSaveReferences");
             return;
         }
+        ResetFollowView();
         // Off, the display duplication is given back (the system allows only four at a time).
         if (!_shortcuts.CharacterFollowEnabled) DesktopDuplicationCapture.Shared.Release();
         _shortcuts.CharacterFollowStatus = _shortcuts.CharacterFollowEnabled
@@ -57,6 +63,62 @@ internal sealed partial class ShortcutPanelService
             : T("CharacterFollow.AutomaticFollowingPaused");
         UpdateCharacterFollowSummary();
     }
+
+    private void ResetFollowView()
+    {
+        _followView.Reset();
+        _followGuessed = null;
+        _shortcuts.CharacterFollowLocked = false;
+    }
+
+    // A Mod chosen by hand while following: one of the character in the field is remembered for it, one of another
+    // character locks the view there, as the next look at the game would leave it again (OV-07).
+    private void OnModChosenWhileFollowing(string role)
+    {
+        _followGuessed = null;
+        if (!_shortcuts.CharacterFollowEnabled) return;
+        _followView.Choose(role);
+        _shortcuts.CharacterFollowLocked = _followView.Locked;
+        if (_followView.Locked) _shortcuts.CharacterFollowStatus = LockedStatus(role);
+    }
+
+    // The lock on the overlay and the Shortcuts page. Unlocked, the view goes to the character in the field at once.
+    private void OnCharacterFollowLockToggled()
+    {
+        bool locked = _shortcuts.CharacterFollowLocked;
+        if (locked && !_shortcuts.CharacterFollowEnabled) { _shortcuts.CharacterFollowLocked = false; return; }
+        if (_followView.Locked == locked) return;
+        string? shown = SelectedShortcutRole();
+        string? target = _followView.SetLocked(locked, shown);
+        _shortcuts.CharacterFollowStatus = locked && shown is not null ? LockedStatus(shown)
+            : T("CharacterFollow.WaitingForForegroundGameSwitchesAfter");
+        if (target is not null) ShowFollowedCharacter(target);
+    }
+
+    private string LockedStatus(string shown)
+        => _followView.Recognized is { } field && !field.Equals(shown, StringComparison.OrdinalIgnoreCase)
+            ? T("CharacterFollow.LockedWhile", shown, field) : T("CharacterFollow.LockedOn", shown);
+
+    // Shows a Mod of the character, so the gallery, the slots and the keys all change together. Only what is shown
+    // changes: nothing is enabled and no key is sent.
+    private void ShowFollowedCharacter(string role)
+    {
+        ShortcutModOption[] mods = _shortcuts.ModOptions.Where(option => RoleOf(option).Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();
+        string? preferred = _characterPreferredMods.TryGetValue(role, out string? path)
+            ? mods.FirstOrDefault(option => string.Equals(option.Path, path, StringComparison.OrdinalIgnoreCase))?.Label : null;
+        string[] recent = OverlayRecents.Of(_shortcuts.OverlayRecents, _services.Repositories.Selected?.Id).Select(use => use.ModPath).ToArray();
+        (int index, bool guessed) = CharacterFollowView.ModFor([.. mods.Select(option => option.Label)],
+            label => mods.Any(option => option.Label == label && IsShortcutModDeployed(option)), preferred, recent);
+        if (index < 0) return;
+        _followGuessed = guessed ? role : null;
+        _characterAutoSelecting = true;
+        try { _shortcuts.SelectedMod = mods[index]; }
+        finally { _characterAutoSelecting = false; }
+        if (guessed) _shortcuts.CharacterFollowStatus = GuessedStatus(role);
+    }
+
+    private string GuessedStatus(string role)
+        => T("CharacterFollow.ShowingOneOfSeveral", role, Path.GetFileName(Path.TrimEndingDirectorySeparator(_shortcuts.SelectedMod?.Path ?? string.Empty)));
 
     // The one line shown on the folded row.
     private void UpdateCharacterFollowSummary()
@@ -83,6 +145,7 @@ internal sealed partial class ShortcutPanelService
     {
         if (_characterFollowTimer is null) return;
         _shortcuts.CharacterFollowEnabled = false;
+        ResetFollowView();
         _characterMatcher.Reset();
         _nameConfirmation.Reset();
         _characterNames = null;
@@ -305,21 +368,12 @@ internal sealed partial class ShortcutPanelService
                 if (byName is not null) status = byName;
             }
             else _nameConfirmation.Reset();
-            _shortcuts.CharacterFollowStatus = status;
-            if (role is null || role.Equals(SelectedShortcutRole(), StringComparison.OrdinalIgnoreCase)) return;
-            var candidates = _shortcuts.ModOptions as ShortcutModOption[] ?? [];
-            var matching = candidates.Where(p => RoleOf(p).Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray();
-            // Only an enabled Mod can react in game; prefer those when the role has any.
-            var enabled = matching.Where(IsShortcutModDeployed).ToArray();
-            if (enabled.Length > 0) matching = enabled;
-            var selected = matching.FirstOrDefault(p => _characterPreferredMods.TryGetValue(role, out string? preferred) && p.Path == preferred)
-                ?? (matching.Length == 1 ? matching[0] : null);
-            if (selected is null && matching.Length > 1)
-                _shortcuts.CharacterFollowStatus = T("CharacterFollow.HasMultipleModsChooseOneManually", role);
-            if (selected is null) return;
-            _characterAutoSelecting = true;
-            try { _shortcuts.SelectedMod = selected; }
-            finally { _characterAutoSelecting = false; }
+            string? shown = SelectedShortcutRole();
+            string? follow = _followView.Observe(role, shown);
+            _shortcuts.CharacterFollowStatus = _followView.Locked && shown is not null ? LockedStatus(shown)
+                : role is not null && _followGuessed is { } guessed && guessed.Equals(shown, StringComparison.OrdinalIgnoreCase) ? GuessedStatus(guessed)
+                : status;
+            if (follow is not null) ShowFollowedCharacter(follow);
         }
         catch (Exception ex) { _characterMatcher.Reset(); if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
         finally { _characterCaptureBusy = false; }

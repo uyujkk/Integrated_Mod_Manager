@@ -190,6 +190,8 @@ public sealed partial class ShortcutsPage : UserControl
         SetToggleText(ShortcutCharacterFollowToggle, T("CharacterFollow.AutomaticallyFollowCharacterShortcuts"));
         ToolTipService.SetToolTip(ShortcutCharacterFollowToggle, T("CharacterFollow.AutomaticallyFollowCharacterShortcuts"));
         ShortcutsFollowSetupCard.Description = T("CharacterFollow.SelectAHUDRegionThatChanges");
+        ShortcutCharacterFollowLockButton.Content = T("CharacterFollow.Lock");
+        ToolTipService.SetToolTip(ShortcutCharacterFollowLockButton, T("CharacterFollow.LockHint"));
         ShortcutSelectRegionButton.Content = T("CharacterFollow.SelectHUDRegion");
         ShortcutSaveReferenceButton.Content = T("CharacterFollow.SaveCharacterReference");
 
@@ -281,6 +283,12 @@ public sealed partial class ShortcutsPage : UserControl
     {
         if (!_syncing && ShortcutAutoSavePicker.SelectedItem is LoaderAutoSaveChoice choice && choice.Seconds != ViewModel.LoaderAutoSaveSeconds)
             ViewModel.Request(ShortcutPageAction.SetLoaderAutoSave, choice.Seconds);
+    }
+
+    private void OnCharacterFollowLockClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CharacterFollowLocked = ShortcutCharacterFollowLockButton.IsChecked == true;
+        SyncOverlaySettings();
     }
 
     // The window turns it back off when no region or reference is set up yet.
@@ -403,6 +411,7 @@ public sealed partial class ShortcutsPage : UserControl
             case nameof(ShortcutPageViewModel.CapturePresetPreviews):
             case nameof(ShortcutPageViewModel.KeepMenuStateVariables):
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
+            case nameof(ShortcutPageViewModel.CharacterFollowLocked):
             case nameof(ShortcutPageViewModel.CharacterFollowStatus):
             case nameof(ShortcutPageViewModel.CharacterFollowSummary):
             case nameof(ShortcutPageViewModel.LoaderAutoSaveChoices):
@@ -450,6 +459,8 @@ public sealed partial class ShortcutsPage : UserControl
             ShortcutPresetPicturesToggle.IsOn = ViewModel.CapturePresetPreviews;
             ShortcutKeepMenuStateToggle.IsOn = ViewModel.KeepMenuStateVariables;
             ShortcutCharacterFollowToggle.IsOn = ViewModel.CharacterFollowEnabled;
+            ShortcutCharacterFollowLockButton.IsEnabled = ViewModel.CharacterFollowEnabled;
+            ShortcutCharacterFollowLockButton.IsChecked = ViewModel.CharacterFollowLocked;
             ShortcutsFollowExpander.Description = ViewModel.CharacterFollowSummary;
             ShortcutsFollowStatusCard.Header = ViewModel.CharacterFollowStatus;
             if (!ReferenceEquals(ShortcutAutoSavePicker.ItemsSource, ViewModel.LoaderAutoSaveChoices)) ShortcutAutoSavePicker.ItemsSource = ViewModel.LoaderAutoSaveChoices;

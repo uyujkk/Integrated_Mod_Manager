@@ -617,8 +617,8 @@ sequenceDiagram
 
 ### 8.6 浮窗角色识别 / Overlay character recognition
 
-图：每 0.7 秒截一次框选区域，先和参考图比较，没有把握时再读文字；同一个结果连续 3 次才切换到这个角色的 Mod。区域连续约 3.5 秒全黑或纯色时，状态行说明原因（独占全屏截不到画面）。尚未在真实游戏中核对。
-Diagram: every 0.7 seconds the chosen region is captured and compared with the reference pictures; without a confident match its text is read. The same result three times in a row switches to that character's Mod. About 3.5 seconds of black or flat frames make the status line explain why (an exclusive full-screen game cannot be captured). Not yet checked in a real game.
+图：每 0.7 秒截一次框选区域，先和参考图比较，没有把握时再读文字；同一个结果连续 3 次才切换到这个角色的 Mod。显示哪个角色由 Core `CharacterFollowView` 决定（OV-07）：没有把握的画面不改变显示；锁定时识别继续，解锁后回到最近识别到的角色；手动选了别的角色的 Mod 会锁定。它只改变显示，不部署也不发送按键。区域连续约 3.5 秒全黑或纯色时，状态行说明原因（独占全屏截不到画面）。尚未在真实游戏中核对。
+Diagram: every 0.7 seconds the chosen region is captured and compared with the reference pictures; without a confident match its text is read. The same result three times in a row switches to that character's Mod. Core `CharacterFollowView` decides which character is shown (OV-07): uncertain frames change nothing, a locked view stays while recognition goes on and goes to the last recognised character when unlocked, and choosing a Mod of another character locks it. It changes only what is shown and never deploys or sends keys. About 3.5 seconds of black or flat frames make the status line explain why (an exclusive full-screen game cannot be captured). Not yet checked in a real game.
 
 ```mermaid
 sequenceDiagram
@@ -639,7 +639,11 @@ sequenceDiagram
     N-->>F: one character or none
   end
   F->>S: same character 3 times in a row
-  S->>S: select its Mod
+  alt not locked
+    S->>S: show its Mod
+  else locked
+    S->>S: only the status line
+  end
 ```
 
 ### 8.7 检查 Mod 更新 / Checking Mods for updates

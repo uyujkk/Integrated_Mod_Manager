@@ -29,6 +29,7 @@ public sealed partial class ShortcutPageViewModel
     private bool _capturePresetPreviews;
     private bool _keepMenuStateVariables;
     private bool _characterFollowEnabled;
+    private bool _characterFollowLocked;
     private string _characterFollowStatus = string.Empty;
     private string _characterFollowSummary = string.Empty;
     private IReadOnlyList<LoaderAutoSaveChoice> _loaderAutoSaveChoices = [];
@@ -84,6 +85,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>The Mod follows the character on screen; the window turns it back off when it is not set up.</summary>
     public bool CharacterFollowEnabled { get => _characterFollowEnabled; set => SetProperty(ref _characterFollowEnabled, value); }
+
+    /// <summary>Following goes on, but the view stays on its character until this is turned off (OV-07).</summary>
+    public bool CharacterFollowLocked { get => _characterFollowLocked; set => SetProperty(ref _characterFollowLocked, value); }
 
     /// <summary>What character follow is doing or why it cannot.</summary>
     public string CharacterFollowStatus { get => _characterFollowStatus; set => SetProperty(ref _characterFollowStatus, value ?? string.Empty); }

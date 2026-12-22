@@ -47,6 +47,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private bool _opacitySyncing;
     private ComboBox? _modPicker, _targetPicker;
     private ToggleSwitch? _sendSwitch, _followSwitch;
+    private ToggleButton? _followLock;
     private TextBlock? _followStatus;
     // The title bar: status dot, the Mod's name and close (hide).
     private Grid? _titleBar;
@@ -331,6 +332,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 UpdateHotApply();
                 break;
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
+            case nameof(ShortcutPageViewModel.CharacterFollowLocked):
             case nameof(ShortcutPageViewModel.CharacterFollowStatus):
                 UpdateFollow();
                 break;
@@ -1085,6 +1087,18 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         remember.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(remember, "OverlayRememberCharacterButton");
         ToolTipService.SetToolTip(remember, T("Overlay.RememberCharacterHint"));
+        // The view stays on its character while recognition goes on (OV-07); the icon takes the toggle's own colour.
+        var followLock = _followLock = new ToggleButton
+        {
+            Content = new FontIcon { Glyph = "\uE72E", FontSize = 12 }, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), VerticalAlignment = VerticalAlignment.Top
+        };
+        AutomationProperties.SetAutomationId(followLock, "OverlayFollowLock");
+        AutomationProperties.SetName(followLock, T("CharacterFollow.Lock"));
+        AutomationProperties.SetHelpText(followLock, T("CharacterFollow.LockHint"));
+        ToolTipService.SetToolTip(followLock, T("CharacterFollow.Lock") + "\n" + T("CharacterFollow.LockHint"));
+        followLock.Checked += (_, _) => SetFollowLock(true);
+        followLock.Unchecked += (_, _) => SetFollowLock(false);
         _followStatus = new TextBlock { FontSize = 12, Foreground = TextBrush, Opacity = .8, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetAutomationId(_followStatus, "OverlayFollowStatus");
         var row = new Grid { ColumnSpacing = 8, RowSpacing = 2 };
@@ -1093,20 +1107,42 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetColumn(remember, 1);
-        var status = Label(_followStatus);
-        Grid.SetRow(status, 1);
-        Grid.SetColumnSpan(status, 2);
-        row.Children.Add(_followSwitch); row.Children.Add(remember); row.Children.Add(status);
+        // The lock stands beside the line that says where the view is locked; above, it would cut the switch's words.
+        var state = new Grid { ColumnSpacing = 6 };
+        state.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        state.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        state.Children.Add(Label(_followStatus));
+        Grid.SetColumn(followLock, 1);
+        state.Children.Add(followLock);
+        Grid.SetRow(state, 1);
+        Grid.SetColumnSpan(state, 2);
+        row.Children.Add(_followSwitch); row.Children.Add(remember); row.Children.Add(state);
         UpdateFollow();
         return row;
+    }
+
+    private void SetFollowLock(bool locked)
+    {
+        if (_syncing || _shortcuts.CharacterFollowLocked == locked) return;
+        _shortcuts.CharacterFollowLocked = locked;
+        UpdateFollow();
     }
 
     private void UpdateFollow()
     {
         if (_followSwitch is null || _followStatus is null) return;
+        bool syncing = _syncing;
         _syncing = true;
-        try { _followSwitch.IsOn = _shortcuts.CharacterFollowEnabled; }
-        finally { _syncing = false; }
+        try
+        {
+            _followSwitch.IsOn = _shortcuts.CharacterFollowEnabled;
+            if (_followLock is not null)
+            {
+                _followLock.IsEnabled = _shortcuts.CharacterFollowEnabled;
+                _followLock.IsChecked = _shortcuts.CharacterFollowLocked;
+            }
+        }
+        finally { _syncing = syncing; }
         _followStatus.Text = _shortcuts.CharacterFollowStatus;
     }
 
