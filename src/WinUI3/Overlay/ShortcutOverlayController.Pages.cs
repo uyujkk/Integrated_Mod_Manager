@@ -129,6 +129,9 @@ internal sealed partial class ShortcutOverlayController
     // OV-24: why there is nothing to pick at random; it belongs to no Mod.
     private const string ShuffleKey = "shuffle";
     private SplitButton? _galleryShuffle;
+    // OV-30: the shown character's outfits, one button each, and saving another.
+    private ScrollViewer? _outfitRow;
+    private StackPanel? _outfitButtons;
     private TextBlock? _galleryPosition;
     private IReadOnlyList<ShortcutModOption> _galleryShown = [];
     private StackPanel? _galleryCheck;
@@ -208,6 +211,14 @@ internal sealed partial class ShortcutOverlayController
         restore.Click += async (_, _) => await BeginRestoreOriginalAsync();
         filters.Children.Add(restore);
         page.Children.Add(filters);
+
+        _outfitButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        _outfitRow = new ScrollViewer
+        {
+            Content = _outfitButtons, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        page.Children.Add(_outfitRow);
 
         // The Mod being browsed, whether it is enabled, and its folder.
         var details = new Grid { ColumnSpacing = 6 };
@@ -407,7 +418,8 @@ internal sealed partial class ShortcutOverlayController
         bool[] enabled = shown.Select(_actions.IsModDeployed).ToArray();
         bool currentEnabled = current is not null && _actions.IsModDeployed(current);
         bool currentReplaces = current is not null && _actions.ReplacesOnEnable(current);
-        string signature = string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + currentReplaces + "#"
+        IReadOnlyList<OverlayOutfit> outfits = _galleryCharacter is { } wearer ? _actions.Outfits(wearer) : [];
+        string signature = string.Join("|", outfits) + "#" + string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + currentReplaces + "#"
             + string.Join("|", shown.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label))
             + "#" + _galleryList + "#" + string.Join("|", starred) + "#" + string.Join("|", recents.Select(use =>
                 $"{use.Kind}/{use.PresetId}/{use.Name}/{use.Available}/{use.Mod is not null && _actions.IsModDeployed(use.Mod)}"));
@@ -437,8 +449,10 @@ internal sealed partial class ShortcutOverlayController
             : T("Overlay.ModShownDetail", current.Label, currentEnabled ? T("Overlay.ModStateEnabled") : T("Overlay.ModStateNotEnabled"));
         _galleryOpenFolder.IsEnabled = current is not null;
         UpdateModToggleButton(current, currentEnabled);
+        UpdateOutfitRow(outfits);
         // A check or result belongs to the Mod it was made for, or to the character whose look it restores.
-        if (_modToggleFor is not null && _modToggleFor != UndoKey && _modToggleFor != ShuffleKey && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
+        if (_modToggleFor is not null && _modToggleFor != UndoKey && _modToggleFor != ShuffleKey
+            && !_modToggleFor.StartsWith(OutfitKey(_galleryCharacter), StringComparison.OrdinalIgnoreCase) && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(RestoreKey(_galleryCharacter), _modToggleFor, StringComparison.OrdinalIgnoreCase)) HideModCheck();
 
         int generation = ++_galleryGeneration;
@@ -476,6 +490,7 @@ internal sealed partial class ShortcutOverlayController
         _galleryToggle.IsEnabled = current is not null && !_modToggleBusy;
         if (_galleryRestore is not null) _galleryRestore.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
         if (_galleryUndo is not null) _galleryUndo.IsEnabled = !_modToggleBusy;
+        foreach (Button outfit in _outfitButtons?.Children.OfType<Button>() ?? []) outfit.IsEnabled = !_modToggleBusy;
         if (_galleryShuffle is not null) _galleryShuffle.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
         UpdateStepping();
     }
@@ -527,6 +542,64 @@ internal sealed partial class ShortcutOverlayController
         if (!ReferenceEquals(_shortcuts.SelectedMod, next)) _shortcuts.SelectedMod = next;
         if (_actions.IsModDeployed(next) || !_actions.SwitchesOnStep(next)) return;
         await BeginModToggleAsync(next, stepping: true);
+    }
+
+    private static string OutfitKey(string? character) => "outfit:" + character + ":";
+
+    // Each outfit as a button; what it would change is always shown first. The one worn is marked, and one whose Mods are
+    // gone says so with a sign, not a colour: the text colour is the user's.
+    private void UpdateOutfitRow(IReadOnlyList<OverlayOutfit> outfits)
+    {
+        if (_outfitRow is null || _outfitButtons is null) return;
+        _outfitRow.Visibility = _galleryCharacter is null ? Visibility.Collapsed : Visibility.Visible;
+        _outfitButtons.Children.Clear();
+        if (_galleryCharacter is not { } character) return;
+        _outfitButtons.Children.Add(new TextBlock { Text = T("Outfits.Title"), FontSize = 12, Foreground = TextBrush, Opacity = .8, VerticalAlignment = VerticalAlignment.Center });
+        foreach (OverlayOutfit outfit in outfits)
+        {
+            Button apply = Chip((outfit.IsCurrent ? "● " : outfit.Missing > 0 ? "⚠ " : string.Empty) + outfit.Name, "OverlayOutfit", outfit.Name);
+            string state = outfit.IsCurrent ? T("Outfits.Worn") : outfit.Missing > 0 ? T("Outfits.MissingCount", outfit.Missing) : T("Outfits.ChipHint");
+            AutomationProperties.SetHelpText(apply, state);
+            ToolTipService.SetToolTip(apply, outfit.Name + "\n" + state);
+            apply.Click += async (_, _) => await BeginOutfitAsync(character, outfit);
+            _outfitButtons.Children.Add(apply);
+        }
+        Button save = Chip(outfits.Count == 0 ? "＋ " + T("Outfits.SaveShort") : "＋", "OverlayOutfitSave", T("Outfits.SaveCurrent"));
+        ToolTipService.SetToolTip(save, T("Outfits.SaveCurrent") + "\n" + T("Outfits.Hint", character));
+        save.Click += (_, _) => _ = _actions.RunAsync("Save outfit", () => _actions.SaveOutfitAsync(character));
+        _outfitButtons.Children.Add(save);
+
+        Button Chip(string text, string id, string name)
+        {
+            var chip = new Button
+            {
+                Content = new TextBlock { Text = text, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis }, Style = SecondaryButton, Foreground = TextBrush,
+                AllowFocusOnInteraction = false, Padding = new Thickness(8, 2, 8, 3), FontSize = 12, IsEnabled = !_modToggleBusy
+            };
+            AutomationProperties.SetAutomationId(chip, id);
+            AutomationProperties.SetName(chip, name);
+            return chip;
+        }
+    }
+
+    private async Task BeginOutfitAsync(string character, OverlayOutfit outfit)
+    {
+        if (_modToggleBusy) return;
+        string key = OutfitKey(character) + outfit.Id;
+        SetModToggleBusy(true);
+        try
+        {
+            ShowModCheck(key, [T("Overlay.ToggleChecking")], null);
+            OverlayModToggleCheck check = await _actions.CheckOutfitAsync(outfit.Id);
+            if (!string.Equals(_galleryCharacter, character, StringComparison.OrdinalIgnoreCase)) return;
+            ShowModCheck(key, [check.Title, .. check.Lines], check, outfit.Name);
+        }
+        catch (Exception exception)
+        {
+            HideModCheck();
+            _actions.ReportFailure("Overlay outfit", exception);
+        }
+        finally { SetModToggleBusy(false); }
     }
 
     // OV-24: the button picks and switches; its arrow opens what may come: only favourites, and the character's Mods one
@@ -707,7 +780,7 @@ internal sealed partial class ShortcutOverlayController
             {
                 var confirm = new Button
                 {
-                    Content = T(check.Undoes ? "Overlay.UndoConfirm" : check.Restores ? "Overlay.RestoreConfirm" : check.Replaces ? "Overlay.ToggleConfirmReplace"
+                    Content = check.Wears ? T("Outfits.Confirm") : T(check.Undoes ? "Overlay.UndoConfirm" : check.Restores ? "Overlay.RestoreConfirm" : check.Replaces ? "Overlay.ToggleConfirmReplace"
                         : check.Enable ? "Overlay.ToggleConfirmEnable" : "Overlay.ToggleConfirmDisable"),
                     Style = (Style)Application.Current.Resources["AccentButtonStyle"], AllowFocusOnInteraction = false,
                     Padding = new Thickness(10, 2, 10, 3), FontSize = 12
@@ -778,6 +851,7 @@ internal sealed partial class ShortcutOverlayController
         {
             RecentUseKind.Mod => T("Overlay.RecentKindMod"),
             RecentUseKind.Slot => T("Overlay.RecentKindSlot"),
+            RecentUseKind.Outfit => T("Overlay.RecentKindOutfit"),
             _ => T("Overlay.RecentKindCombination")
         };
         if (!use.Available)
@@ -795,7 +869,8 @@ internal sealed partial class ShortcutOverlayController
             return ModRow(mod, ReferenceEquals(mod, current), _actions.IsModDeployed(mod), withCharacter: true, starred.Contains(mod.Label), generation, kind);
 
         string detail = use.Kind == RecentUseKind.Slot
-            ? kind + " · " + OverlayModGallery.CharacterOf(use.ModPath) + " · " + OverlayModGallery.NameOf(use.ModPath) : kind;
+            ? kind + " · " + OverlayModGallery.CharacterOf(use.ModPath) + " · " + OverlayModGallery.NameOf(use.ModPath)
+            : use.Kind == RecentUseKind.Outfit ? kind + " · " + use.ModPath : kind;
         var text = new StackPanel();
         text.Children.Add(new TextBlock { Text = use.Name, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush });
         text.Children.Add(new TextBlock { Text = detail, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush, Opacity = .8 });
@@ -810,6 +885,14 @@ internal sealed partial class ShortcutOverlayController
         ToolTipService.SetToolTip(button, detail + "\n" + T("Overlay.RecentPresetHint"));
         button.Click += (_, _) =>
         {
+            // An outfit is on this page: its character's list, where its button is.
+            if (use.Kind == RecentUseKind.Outfit)
+            {
+                _galleryList = OverlayModList.Character;
+                _galleryCharacter = use.ModPath;
+                RenderGallery();
+                return;
+            }
             if (use.Mod is { } slotMod && !ReferenceEquals(_shortcuts.SelectedMod, slotMod)) _shortcuts.SelectedMod = slotMod;
             if (use.Kind == RecentUseKind.Combination)
             {

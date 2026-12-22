@@ -85,6 +85,9 @@ internal sealed partial class ModToggleService(AppServices services)
     /// </summary>
     public event EventHandler<string>? DeployedElsewhere;
 
+    /// <summary>Several Mods changed at once, by an outfit applied in the overlay (OV-30).</summary>
+    public void NotifyDeployedElsewhere(string targetRoot) => DeployedElsewhere?.Invoke(this, targetRoot);
+
     /// <summary>
     /// Enables <paramref name="modPath"/> in <paramref name="targetRoot"/> when it is not deployed there, or disables it
     /// when it is. One change per loader folder at a time, from the window, the overlay or a shortcut alike: the

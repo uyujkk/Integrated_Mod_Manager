@@ -252,10 +252,6 @@ public sealed partial class WorkspacePage
         ModConfigurationProfile? profile = _services.Combinations.Selected();
         WorkspaceRepository? repository = _services.Repositories.Selected;
         if (profile is null || repository is null) return false;
-        // The loader folder is the restore's until it ends: a toggle from the overlay or a shortcut meanwhile is refused
-        // (OV-13). Each pass after a take-over takes it again.
-        using DeploymentLease? lease = _services.DeploymentGate.TryEnter(new DeploymentContext("combination", repository.Id, repository.TargetPath));
-        if (lease is null) return false;
         string userIni = CombinationUserIniTextBox.Text.Trim();
         CombinationRestoreMode mode = _combinationRestoreMode?.SelectedIndex switch
         {
@@ -263,14 +259,28 @@ public sealed partial class WorkspacePage
             2 => CombinationRestoreMode.ValuesOnly,
             _ => CombinationRestoreMode.Full
         };
+        return await RestorePlanOnceAsync(repository, profile.Name, mode, profile.PreviewFile,
+            async () => (await _services.CombinationRestore.PrepareAsync(profile, repository, userIni, mode), null));
+    }
+
+    // One pass of a restore, for a combination preset or a character's outfit (OV-30), which is a restore with only that
+    // character's part exchanged. True when the preview should be made again after a take-over.
+    private async Task<bool> RestorePlanOnceAsync(WorkspaceRepository repository, string name, CombinationRestoreMode mode, string? picture,
+        Func<Task<(CombinationRestorePlan Plan, CharacterOutfitChange? Outfit)>> prepare)
+    {
+        if (_services.Combinations.IsApplying || _services.Slots.IsRestoring) return false;
+        // The loader folder is the restore's until it ends: a toggle from the overlay or a shortcut meanwhile is refused
+        // (OV-13). Each pass after a take-over takes it again.
+        using DeploymentLease? lease = _services.DeploymentGate.TryEnter(new DeploymentContext("combination", repository.Id, repository.TargetPath));
+        if (lease is null) return false;
         bool started = false;
         _services.Combinations.SetBusy(true);
         try
         {
-            CombinationRestorePlan plan = await _services.CombinationRestore.PrepareAsync(profile, repository, userIni, mode);
+            (CombinationRestorePlan plan, CharacterOutfitChange? outfit) = await prepare();
             CombinationRestorePreview preview = plan.Preview;
-            CombinationRestoreChoice choice = await CombinationRestoreDialog.ConfirmAsync(_services, profile.Name, preview, mode,
-                _services.PresetPreviews.CreatePresetPreviewImage(profile.PreviewFile, 240, 135), _host.Root.ActualWidth, _host.Root.ActualHeight);
+            CombinationRestoreChoice choice = await CombinationRestoreDialog.ConfirmAsync(_services, name, preview, mode,
+                _services.PresetPreviews.CreatePresetPreviewImage(picture, 240, 135), _host.Root.ActualWidth, _host.Root.ActualHeight, outfit);
             if (choice == CombinationRestoreChoice.TakeOver)
             {
                 // The user recognises the external folders as old copies: record them and show the preview again. The
@@ -292,7 +302,8 @@ public sealed partial class WorkspacePage
             if (choice != CombinationRestoreChoice.Restore) return false;
             // Only the values changes no Mod: nothing to ask about enabled Mods or their files.
             if (mode != CombinationRestoreMode.ValuesOnly && repository.UseDirectoryLinks
-                && !await ConfirmSingleSelectionViolationsAsync(repository, preview.Deployment!.DesiredSources)) return false;
+                && !await ConfirmSingleSelectionViolationsAsync(repository, outfit is null ? preview.Deployment!.DesiredSources
+                    : outfit.Keep.Concat(outfit.Enable).Select(mod => Path.Combine(repository.SourcePath, mod)))) return false;
             if (mode != CombinationRestoreMode.ValuesOnly && _host.EnableConflictDetection)
             {
                 CombinationConflicts conflicts = await _services.CombinationRestore.FindConflictsAsync(plan);
@@ -309,12 +320,13 @@ public sealed partial class WorkspacePage
             }
             UpdateProgress(100, T("CombinationPresets.CombinationAndLoaderParametersVerified"));
             string recordsNote = outcome.RecordsNote;
-            string restored = mode switch
+            string restored = outfit is not null
+                ? T("Outfits.Applied", name, outfit.Enable.Count, outfit.Disable.Count, outcome.Values) : mode switch
             {
-                CombinationRestoreMode.ModsOnly => T("CombinationPresets.RestoredModsOnly", profile.Name, outcome.Mods),
-                CombinationRestoreMode.ValuesOnly => T("CombinationPresets.RestoredValuesOnly", profile.Name, outcome.Values,
+                CombinationRestoreMode.ModsOnly => T("CombinationPresets.RestoredModsOnly", name, outcome.Mods),
+                CombinationRestoreMode.ValuesOnly => T("CombinationPresets.RestoredValuesOnly", name, outcome.Values,
                     preview.Mods.Count(mod => mod.Action == CombinationModAction.NotDeployed)),
-                _ => T("CombinationPresets.RestoredModsParameters", profile.Name, outcome.Mods, outcome.Values)
+                _ => T("CombinationPresets.RestoredModsParameters", name, outcome.Mods, outcome.Values)
             };
             await ShowMessageAsync(restored
                 + (outcome.StateBackup is null ? T("CombinationPresets.StateWasUnchangedNoNewState") : T("CombinationPresets.StateBackup") + outcome.StateBackup)

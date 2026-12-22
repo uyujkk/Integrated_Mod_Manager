@@ -13,10 +13,15 @@ namespace ModFolderCopier.WinUI;
 /// <summary>A combination preset as the overlay's Presets page shows it.</summary>
 internal sealed record OverlayCombinationPreset(string Id, string Name, string? PreviewFile, IReadOnlyList<string> Mods, CombinationPresetPreview Preview);
 
+/// <summary>A character's outfit on the Mods page (OV-30).</summary>
+/// <param name="IsCurrent">The character wears exactly it, as far as Mods go.</param>
+/// <param name="Missing">How many of its Mods the repository no longer has.</param>
+internal sealed record OverlayOutfit(string Id, string Name, bool IsCurrent, int Missing);
+
 /// <summary>One of the Mods and presets switched to last (OV-06). Showing it changes nothing: using it again goes through the usual checks.</summary>
 /// <param name="Name">The Mod's path, or the preset's name.</param>
-/// <param name="ModPath">The Mod, or the slot's Mod; empty for a combination preset.</param>
-/// <param name="PresetId">The slot or the combination preset; empty for a Mod.</param>
+/// <param name="ModPath">The Mod, the slot's Mod or the outfit's character; empty for a combination preset.</param>
+/// <param name="PresetId">The slot, the combination preset or the outfit; empty for a Mod.</param>
 /// <param name="Mod">The Mod to browse, or the slot's Mod; null for a combination preset and when the Mod is gone.</param>
 /// <param name="Available">The Mod or preset still exists.</param>
 internal sealed record OverlayRecentUse(
@@ -36,8 +41,9 @@ internal sealed record OverlayRecentUse(
 /// Its only line names the Mods a replace disables: nothing else to know, so stepping to the next Mod runs it at once
 /// (OV-17); the Enable button still shows it first.
 /// </param>
+/// <param name="Wears">It changes the character to an outfit (OV-30).</param>
 internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
-    bool Restores = false, bool OnlyReplaces = false, bool Undoes = false);
+    bool Restores = false, bool OnlyReplaces = false, bool Undoes = false, bool Wears = false);
 
 internal interface IShortcutOverlayActions
 {
@@ -178,6 +184,15 @@ internal interface IShortcutOverlayActions
     /// It counts once it is enabled; nothing is changed here.
     /// </summary>
     (ShortcutModOption? Mod, string? Reason) PickRandomMod(string character);
+
+    /// <summary>The character's outfits in the selected repository, by name (OV-30).</summary>
+    IReadOnlyList<OverlayOutfit> Outfits(string character);
+
+    /// <summary>What applying the outfit changes and what it leaves, run with <see cref="RunModToggleAsync"/>. Writes nothing.</summary>
+    Task<OverlayModToggleCheck> CheckOutfitAsync(string outfitId);
+
+    /// <summary>Asks for a name and saves what is enabled as an outfit of the character.</summary>
+    Task SaveOutfitAsync(string character);
 
     /// <summary>The Mod never comes at random (OV-24).</summary>
     bool IsShuffleExcluded(string relativePath);

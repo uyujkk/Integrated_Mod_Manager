@@ -216,6 +216,9 @@ internal sealed class ConfigurationService(AppServices services)
                     .Where(profile => !string.IsNullOrWhiteSpace(profile.Id)
                         && !string.IsNullOrWhiteSpace(profile.RepositoryId)));
             }
+            _services.Outfits.Items.Clear();
+            _services.Outfits.Items.AddRange((config?.CharacterOutfits ?? []).Where(outfit => outfit is
+                { Id.Length: > 0, RepositoryId.Length: > 0, Character.Length: > 0, Name: not null, ModRelativePaths: not null, PersistentStates: not null }));
             if (config?.ModPersistentSlots is { Count: > 0 })
             {
                 _services.Slots.Items.AddRange(config.ModPersistentSlots.Where(slot =>
@@ -540,6 +543,7 @@ internal sealed class ConfigurationService(AppServices services)
                 EnableConflictDetection = Settings.EnableConflictDetection,
                 LastInstallTransactionPath = _services.Install.LastTransactionPath,
                 ConfigurationProfiles = [.. _services.Combinations.Profiles],
+                CharacterOutfits = _services.Outfits.Items.Count == 0 ? null : [.. _services.Outfits.Items],
                 ModPersistentSlots = [.. _services.Slots.Items],
                 CopyDeployments = _services.Install.CopyRecordsSnapshot(),
                 DefaultSlotSeeds = _services.Slots.DefaultSeeds.ToDictionary(pair => pair.Key, pair => pair.Value.Order(StringComparer.OrdinalIgnoreCase).ToList()),

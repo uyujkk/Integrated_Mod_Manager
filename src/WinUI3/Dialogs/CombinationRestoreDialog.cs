@@ -18,7 +18,7 @@ public sealed record CombinationPreviewRow(string Title, string Detail, string V
 internal static class CombinationRestoreDialog
 {
     public static async Task<CombinationRestoreChoice> ConfirmAsync(AppServices services, string name, CombinationRestorePreview preview,
-        CombinationRestoreMode mode, UIElement? savedLook, double windowWidth, double windowHeight)
+        CombinationRestoreMode mode, UIElement? savedLook, double windowWidth, double windowHeight, CharacterOutfitChange? outfit = null)
     {
         string T(string key, params object?[] values) => services.Language.T(key, values);
         CombinationRestoreChoice choice = CombinationRestoreChoice.Cancel;
@@ -32,6 +32,8 @@ internal static class CombinationRestoreDialog
         int skipped = preview.Mods.Count(mod => mod.Action == CombinationModAction.NotDeployed);
         string summary = !preview.CanRestore
             ? T("CombinationPresets.IssuesMustBeResolvedRestoreHas", name, preview.Issues.Count)
+            : outfit is not null
+                ? T("Outfits.Summary", name, outfit.Enable.Count, outfit.Disable.Count, outfit.Keep.Count)
             : mode == CombinationRestoreMode.ValuesOnly
                 ? T("CombinationPresets.ValuesOnlySummary", name, preview.Mods.Count(mod => mod.Action == CombinationModAction.Keep), skipped)
                 : T("CombinationPresets.ModsEnableRemove", name, preview.Deployment!.DesiredSources.Count, preview.Deployment.InstallSources.Count, preview.Deployment.RemoveTargets.Count);
@@ -56,16 +58,23 @@ internal static class CombinationRestoreDialog
         Grid.SetRow(tabs, 1);
         panel.Children.Add(tabs);
         // The Mods grouped by what the restore does with them (J8): added, removed, kept, skipped.
+        // An outfit's restore knows every Mod, as all others stay enabled: only the character's part is listed (OV-30).
+        CombinationModPreview[] listed = outfit is null ? [.. preview.Mods] : [.. preview.Mods.Where(mod => mod.Action switch
+        {
+            CombinationModAction.Keep or CombinationModAction.Pending => outfit.Keep.Concat(outfit.Enable).Contains(mod.ModRelativePath, StringComparer.OrdinalIgnoreCase),
+            CombinationModAction.PreserveExternal or CombinationModAction.UnownedCopy => false,
+            _ => true
+        })];
         CombinationPreviewRow Row(CombinationModPreview mod) => new(mod.ModRelativePath, mod.Path, ActionText(services, mod.Action));
         PreviewGroup Group(Func<int, string> header, params CombinationModAction[] actions)
         {
-            var rows = preview.Mods.Where(mod => actions.Contains(mod.Action)).Select(Row).ToArray();
+            var rows = listed.Where(mod => actions.Contains(mod.Action)).Select(Row).ToArray();
             return new PreviewGroup(header(rows.Length), rows);
         }
         tabs.TabItems.Add(new TabViewItem
         {
-            Header = T("CombinationPresets.Mods", preview.Mods.Count), IsClosable = false,
-            Content = preview.Mods.Count == 0
+            Header = T("CombinationPresets.Mods", listed.Length), IsClosable = false,
+            Content = listed.Length == 0
                 ? new TextBlock { Text = T("CombinationPresets.NoItems"), Margin = new Thickness(8) }
                 : DialogLayout.GroupedPreview(
                 [
@@ -83,6 +92,12 @@ internal static class CombinationRestoreDialog
                     + (item.Change.Kind == ModPersistentChangeKind.Unchanged ? T("CombinationPresets.Unchanged") : ""))));
         var checks = preview.Issues.Select(issue => new CombinationPreviewRow(
             IssueText(services, issue.Code), issue.Subject, T("CombinationPresets.RestoreBlocked"))).ToList();
+        if (outfit is not null)
+        {
+            checks.Add(new(T("Outfits.OthersKept"), T("Outfits.OthersKeptDetail"), ""));
+            checks.AddRange(outfit.Shared.Select(shared => new CombinationPreviewRow(shared.Kept ? T("Outfits.SharedKept") : T("Outfits.SharedUsed"),
+                shared.Mod, T("Outfits.SharedWith", string.Join(T("Common.ListSeparator"), shared.Characters)))));
+        }
         checks.Add(new(T("CombinationPresets.ProtectionScope"), T("CombinationPresets.OnlyRecognizedDeploymentsAreManagedExternal"), ""));
         // OV-28: the manager writes no value, but the loader keeps its own; OV-27: no Mod is added, removed or relinked.
         if (mode == CombinationRestoreMode.ModsOnly)
@@ -93,7 +108,8 @@ internal static class CombinationRestoreDialog
         checks.Add(new(T("CombinationPresets.ParametersAndBackups"), runtime?.Edit.Path ?? T("CombinationPresets.ThisPreviewHasNoParameterWrite"),
             T("CombinationPresets.WriteSelectedKeysOnlyBackUp")));
         AddTab(T("CombinationPresets.Checks", preview.Issues.Count), checks);
-        if (!preview.CanRestore) tabs.SelectedIndex = 2;
+        // Something shared with another character is for the user to see before agreeing.
+        if (!preview.CanRestore || outfit is { Shared.Count: > 0 }) tabs.SelectedIndex = 2;
         closed.IsEnabled = preview.CanRestore;
         Grid.SetRow(closed, 2);
         panel.Children.Add(closed);
@@ -154,7 +170,8 @@ internal static class CombinationRestoreDialog
         };
     }
 
-    private static string IssueText(AppServices services, CombinationPreviewIssueCode code)
+    /// <summary>Why the restore is blocked, for this dialog and the overlay's check of an outfit.</summary>
+    internal static string IssueText(AppServices services, CombinationPreviewIssueCode code)
     {
         string T(string key) => services.Language.T(key);
         return code switch

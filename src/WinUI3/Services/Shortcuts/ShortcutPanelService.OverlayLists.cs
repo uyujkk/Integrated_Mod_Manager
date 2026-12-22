@@ -36,10 +36,11 @@ internal sealed partial class ShortcutPanelService
         _services.Configuration.SaveShell();
     }
 
-    /// <summary>A combination preset was restored and its deployment checked.</summary>
-    public void RecordCombinationUse(WorkspaceRepository repository, string presetId, string name)
+    /// <summary>A combination preset, or an outfit of <paramref name="character"/>, was restored and its deployment checked.</summary>
+    public void RecordCombinationUse(WorkspaceRepository repository, string presetId, string name, string? character = null)
     {
-        AddRecentUse(new RecentUse(repository.Id, RecentUseKind.Combination, string.Empty, presetId, name, DateTimeOffset.UtcNow));
+        AddRecentUse(new RecentUse(repository.Id, character is null ? RecentUseKind.Combination : RecentUseKind.Outfit, character ?? string.Empty,
+            presetId, name, DateTimeOffset.UtcNow));
         _services.Configuration.SaveShell();
     }
 
@@ -55,11 +56,12 @@ internal sealed partial class ShortcutPanelService
             .FirstOrDefault(option => string.Equals(option.Label, path, StringComparison.OrdinalIgnoreCase));
         return OverlayRecents.Of(_shortcuts.OverlayRecents, ListRepository).Select(use =>
         {
-            ShortcutModOption? mod = use.Kind == RecentUseKind.Combination ? null : Option(use.ModPath);
+            ShortcutModOption? mod = use.Kind is RecentUseKind.Mod or RecentUseKind.Slot ? Option(use.ModPath) : null;
             // The name a preset has now; its name then when it was deleted.
             string? preset = use.Kind switch
             {
                 RecentUseKind.Slot => _services.Slots.Items.FirstOrDefault(slot => slot.Id == use.PresetId && slot.RepositoryId == use.RepositoryId)?.Name,
+                RecentUseKind.Outfit => _services.Outfits.For(use.ModPath).FirstOrDefault(outfit => outfit.Id == use.PresetId)?.Name,
                 RecentUseKind.Combination => _services.Combinations.CurrentRepositoryProfiles().FirstOrDefault(profile => profile.Id == use.PresetId)?.Name,
                 _ => null
             };
