@@ -47,6 +47,7 @@ A combination preset covers the whole repository. An **outfit** covers one chara
 - **What is disabled:** Mods in the character's folder that the outfit does not have, and weapons and effects its other outfits use. Every other enabled Mod and value stays.
 - **Shared Mods:** a weapon or effect that another character's outfit uses too is named and stays enabled.
 - **Missing Mods**, deleted or with a renamed folder, are named, and the outfit cannot be applied until you save it again with **Update or rename…**. Renaming a character in the app updates its outfits.
+- **Pictures and stars:** each outfit's menu has **Star** and **Set preview**, from what the game shows now or a local file. The app keeps only its own reduced copy: changing or clearing it touches neither the original file, the outfit nor any other outfit, also one of the same name. Starred outfits come first, and **Only starred outfits** at the end of the menu hides the others.
 - The overlay's **Mods** page saves and applies outfits as well, changing only the Mods; see [Shortcut Panel](Shortcut-Panel.md).
 
 ## Sharing a preset without Mod files

@@ -42,11 +42,19 @@ public sealed class PresetPictureTests
                 ["Id"] = "slot-with-picture", ["RepositoryId"] = "ui-repository", ["ModRelativePath"] = @"TestCharacter\TestModA", ["Name"] = "Pictured",
                 ["Values"] = new JsonArray(), ["PreviewFile"] = "ui-repository/slot-with-picture.jpg"
             });
+            shell["CharacterOutfits"] = new JsonArray(new JsonObject
+            {
+                ["Id"] = "outfit-with-picture", ["RepositoryId"] = "ui-repository", ["Character"] = "TestCharacter", ["Name"] = "Pictured",
+                ["ModRelativePaths"] = new JsonArray(@"TestCharacter\TestModB"), ["IncludesPersistentState"] = false, ["PersistentStates"] = new JsonArray(),
+                ["PreviewFile"] = "ui-repository/outfit-with-picture.jpg"
+            });
         });
         Directory.CreateDirectory(Previews(app));
         byte[] picture = File.ReadAllBytes(Path.Combine(app.TestData, "OnlineFixtures", "img", "mod-01.png"));
-        foreach (string name in new[] { "with-picture.jpg", "slot-with-picture.jpg", "nobody-names-me.jpg", "recent-orphan.jpg" })
+        foreach (string name in new[] { "with-picture.jpg", "slot-with-picture.jpg", "outfit-with-picture.jpg", "nobody-names-me.jpg", "recent-orphan.jpg" })
             File.WriteAllBytes(Path.Combine(Previews(app), name), picture);
+        // An outfit's picture is named as well (OV-31), however old it is.
+        File.SetLastWriteTimeUtc(Path.Combine(Previews(app), "outfit-with-picture.jpg"), DateTime.UtcNow.AddDays(-90));
         File.SetLastWriteTimeUtc(Path.Combine(Previews(app), "nobody-names-me.jpg"), DateTime.UtcNow.AddDays(-40));
         app.Start();
 
@@ -54,6 +62,7 @@ public sealed class PresetPictureTests
         WaitUntil(() => !File.Exists(Path.Combine(Previews(app), "nobody-names-me.jpg")), "the old orphan picture removed");
         Assert.True(File.Exists(Path.Combine(Previews(app), "with-picture.jpg")));
         Assert.True(File.Exists(Path.Combine(Previews(app), "slot-with-picture.jpg")));
+        Assert.True(File.Exists(Path.Combine(Previews(app), "outfit-with-picture.jpg")));
 
         AppSession.Invoke(app.Find("DeleteConfigurationProfileButton", TimeSpan.FromSeconds(15)));
         AppSession.Invoke(app.FindByName(app.Text("Dialogs.Delete"), TimeSpan.FromSeconds(10)));

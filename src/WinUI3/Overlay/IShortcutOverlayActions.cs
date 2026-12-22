@@ -16,7 +16,7 @@ internal sealed record OverlayCombinationPreset(string Id, string Name, string? 
 /// <summary>A character's outfit on the Mods page (OV-30).</summary>
 /// <param name="IsCurrent">The character wears exactly it, as far as Mods go.</param>
 /// <param name="Missing">How many of its Mods the repository no longer has.</param>
-internal sealed record OverlayOutfit(string Id, string Name, bool IsCurrent, int Missing);
+internal sealed record OverlayOutfit(string Id, string Name, bool IsCurrent, int Missing, bool Favorite, string? PreviewFile);
 
 /// <summary>One of the Mods and presets switched to last (OV-06). Showing it changes nothing: using it again goes through the usual checks.</summary>
 /// <param name="Name">The Mod's path, or the preset's name.</param>
@@ -193,6 +193,15 @@ internal interface IShortcutOverlayActions
 
     /// <summary>Asks for a name and saves what is enabled as an outfit of the character.</summary>
     Task SaveOutfitAsync(string character);
+
+    /// <summary>Stars the outfit, or takes its star away (OV-31).</summary>
+    void ToggleOutfitFavorite(string outfitId);
+
+    /// <summary>Takes what the game shows now as the outfit's picture; the outfit itself does not change (OV-31).</summary>
+    Task PictureOutfitAsync(string outfitId);
+
+    /// <summary>Removes the manager's copy of the outfit's picture (OV-31).</summary>
+    void ClearOutfitPicture(string outfitId);
 
     /// <summary>The Mod never comes at random (OV-24).</summary>
     bool IsShuffleExcluded(string relativePath);

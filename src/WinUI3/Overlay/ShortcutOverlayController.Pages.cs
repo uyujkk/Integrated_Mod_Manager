@@ -418,7 +418,8 @@ internal sealed partial class ShortcutOverlayController
         bool[] enabled = shown.Select(_actions.IsModDeployed).ToArray();
         bool currentEnabled = current is not null && _actions.IsModDeployed(current);
         bool currentReplaces = current is not null && _actions.ReplacesOnEnable(current);
-        IReadOnlyList<OverlayOutfit> outfits = _galleryCharacter is { } wearer ? _actions.Outfits(wearer) : [];
+        // "Only favourites" counts for the outfits as well (OV-31).
+        IReadOnlyList<OverlayOutfit> outfits = _galleryCharacter is { } wearer ? [.. _actions.Outfits(wearer).Where(outfit => outfit.Favorite || !favoritesOnly)] : [];
         string signature = string.Join("|", outfits) + "#" + string.Join("|", characters) + "#" + _galleryCharacter + "#" + _gallerySearch + "#" + current?.Path + currentEnabled + currentReplaces + "#"
             + string.Join("|", shown.Select((option, index) => (enabled[index] ? "+" : "-") + option.Label))
             + "#" + _galleryList + "#" + string.Join("|", starred) + "#" + string.Join("|", recents.Select(use =>
@@ -544,6 +545,9 @@ internal sealed partial class ShortcutOverlayController
         await BeginModToggleAsync(next, stepping: true);
     }
 
+    /// <summary>Draws the Mods page again although nothing in its list changed: a picture was replaced under its name.</summary>
+    public void InvalidateGallery() => _modsSignature = string.Empty;
+
     private static string OutfitKey(string? character) => "outfit:" + character + ":";
 
     // Each outfit as a button; what it would change is always shown first. The one worn is marked, and one whose Mods are
@@ -554,13 +558,37 @@ internal sealed partial class ShortcutOverlayController
         _outfitRow.Visibility = _galleryCharacter is null ? Visibility.Collapsed : Visibility.Visible;
         _outfitButtons.Children.Clear();
         if (_galleryCharacter is not { } character) return;
+        bool pictured = outfits.Any(outfit => outfit.PreviewFile is not null);
         _outfitButtons.Children.Add(new TextBlock { Text = T("Outfits.Title"), FontSize = 12, Foreground = TextBrush, Opacity = .8, VerticalAlignment = VerticalAlignment.Center });
         foreach (OverlayOutfit outfit in outfits)
         {
-            Button apply = Chip((outfit.IsCurrent ? "● " : outfit.Missing > 0 ? "⚠ " : string.Empty) + outfit.Name, "OverlayOutfit", outfit.Name);
+            Button apply = Chip((outfit.IsCurrent ? "● " : outfit.Missing > 0 ? "⚠ " : string.Empty) + (outfit.Favorite ? "★ " : string.Empty) + outfit.Name, "OverlayOutfit", outfit.Name);
+            // With pictures the outfits are cards, and one without a picture keeps its place among them.
+            if (pictured)
+            {
+                var card = new StackPanel { Spacing = 3, Width = OutfitPictureWidth };
+                var frame = new Border
+                {
+                    Width = OutfitPictureWidth, Height = OutfitPictureHeight, CornerRadius = new CornerRadius(4), Background = ElementBrush,
+                    Child = new FontIcon { Glyph = "\uE8B9", FontSize = 18, Foreground = TextBrush, Opacity = .55 }
+                };
+                if (_actions.CreatePresetPreviewImage(outfit.PreviewFile, OutfitPictureWidth, OutfitPictureHeight) is { } picture)
+                {
+                    picture.HorizontalAlignment = HorizontalAlignment.Center;
+                    AutomationProperties.SetAutomationId(picture, "OverlayOutfitPicture");
+                    frame.Child = picture;
+                }
+                var label = (TextBlock)apply.Content;
+                apply.Content = card;
+                label.MaxWidth = OutfitPictureWidth;
+                card.Children.Add(frame);
+                card.Children.Add(label);
+                apply.Padding = new Thickness(5, 5, 5, 4);
+            }
+            apply.ContextFlyout = OutfitMenu(outfit);
             string state = outfit.IsCurrent ? T("Outfits.Worn") : outfit.Missing > 0 ? T("Outfits.MissingCount", outfit.Missing) : T("Outfits.ChipHint");
             AutomationProperties.SetHelpText(apply, state);
-            ToolTipService.SetToolTip(apply, outfit.Name + "\n" + state);
+            ToolTipService.SetToolTip(apply, outfit.Name + "\n" + state + "\n" + T("Outfits.ContextHint"));
             apply.Click += async (_, _) => await BeginOutfitAsync(character, outfit);
             _outfitButtons.Children.Add(apply);
         }
@@ -580,6 +608,25 @@ internal sealed partial class ShortcutOverlayController
             AutomationProperties.SetName(chip, name);
             return chip;
         }
+    }
+
+    private const int OutfitPictureWidth = 84, OutfitPictureHeight = 64;
+
+    // A right-click on an outfit: its star and its picture. Neither changes what the outfit holds.
+    private MenuFlyout OutfitMenu(OverlayOutfit outfit)
+    {
+        var menu = new MenuFlyout();
+        void Add(string text, string id, Action run)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            AutomationProperties.SetAutomationId(item, id);
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        Add(outfit.Favorite ? T("Outfits.Unstar") : T("Outfits.Star"), "OverlayOutfitStar", () => _actions.ToggleOutfitFavorite(outfit.Id));
+        Add(T("Outfits.PictureFromGame"), "OverlayOutfitPictureFromGame", () => _ = _actions.RunAsync("Outfit picture", () => _actions.PictureOutfitAsync(outfit.Id)));
+        if (outfit.PreviewFile is not null) Add(T("PresetPreview.Clear"), "OverlayOutfitPictureClear", () => _actions.ClearOutfitPicture(outfit.Id));
+        return menu;
     }
 
     private async Task BeginOutfitAsync(string character, OverlayOutfit outfit)

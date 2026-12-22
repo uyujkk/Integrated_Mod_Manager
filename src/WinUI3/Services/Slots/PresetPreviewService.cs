@@ -136,13 +136,27 @@ internal sealed partial class PresetPreviewService(AppServices services)
         var panel = new StackPanel { Spacing = 6 };
         if (CreatePresetPreviewImage(previewFile, 320, 180) is { } image) panel.Children.Add(image);
         var menu = new MenuFlyout();
-        void Add(string text, Func<Task> action)
+        AddPresetPreviewItems(menu.Items, repositoryId, presetId, previewFile, assign, refresh);
+        panel.Children.Add(new DropDownButton
+        {
+            Content = T("PresetPreview.SetPreview"), Flyout = menu,
+            IsEnabled = !_services.Slots.IsRestoring && !_applyingCombinationProfile
+        });
+        return panel;
+    }
+
+    // Choosing or clearing a picture, as menu items: under a selected preset, and in an outfit's menu (OV-31). The picture
+    // is the store's own copy, named by the preset: the file it came from and other presets' pictures are never touched.
+    internal void AddPresetPreviewItems(IList<MenuFlyoutItemBase> items, string repositoryId, string presetId, string? previewFile, Action<string?> assign, Action refresh)
+    {
+        void Add(string text, string id, Func<Task> action)
         {
             var item = new MenuFlyoutItem { Text = text };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(item, id);
             item.Click += async (_, _) => await RunUiActionAsync("Preset preview", action);
-            menu.Items.Add(item);
+            items.Add(item);
         }
-        Add(T("PresetPreview.FromGame"), async () =>
+        Add(T("PresetPreview.FromGame"), "PresetPreviewFromGame", async () =>
         {
             if (_shortcuts.SelectedTarget is not ShortcutTarget target)
             {
@@ -154,7 +168,7 @@ internal sealed partial class PresetPreviewService(AppServices services)
             _activateWindow();
             await ReplacePresetPreviewAsync(repositoryId, presetId, frame, previewFile, assign, refresh);
         });
-        Add(T("PresetPreview.FromFile"), async () =>
+        Add(T("PresetPreview.FromFile"), "PresetPreviewFromFile", async () =>
         {
             string? path = await PickFileAsync([".jpg", ".jpeg", ".png", ".bmp"]);
             if (path is null) return;
@@ -163,7 +177,7 @@ internal sealed partial class PresetPreviewService(AppServices services)
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException) { LogApplicationIssue("Preset preview file", ex); }
             await ReplacePresetPreviewAsync(repositoryId, presetId, frame, previewFile, assign, refresh);
         });
-        if (previewFile is not null) Add(T("PresetPreview.Clear"), () =>
+        if (previewFile is not null) Add(T("PresetPreview.Clear"), "PresetPreviewClear", () =>
         {
             assign(null);
             SaveShellConfig();
@@ -171,12 +185,6 @@ internal sealed partial class PresetPreviewService(AppServices services)
             refresh();
             return Task.CompletedTask;
         });
-        panel.Children.Add(new DropDownButton
-        {
-            Content = T("PresetPreview.SetPreview"), Flyout = menu,
-            IsEnabled = !_services.Slots.IsRestoring && !_applyingCombinationProfile
-        });
-        return panel;
     }
 
     internal async Task ReplacePresetPreviewAsync(string repositoryId, string presetId, CharacterFrame? frame, string? previous, Action<string?> assign, Action refresh)
@@ -293,7 +301,8 @@ internal sealed partial class PresetPreviewService(AppServices services)
 
     internal void RemoveOrphanPresetPreviews(BetaShellConfig config)
     {
-        string?[] kept = [.. config.ModPersistentSlots.Select(slot => slot.PreviewFile), .. config.ConfigurationProfiles.Select(profile => profile.PreviewFile)];
+        string?[] kept = [.. config.ModPersistentSlots.Select(slot => slot.PreviewFile), .. config.ConfigurationProfiles.Select(profile => profile.PreviewFile),
+            .. (config.CharacterOutfits ?? []).Select(outfit => outfit?.PreviewFile)];
         _ = Task.Run(() =>
         {
             try
