@@ -155,6 +155,15 @@ internal interface IShortcutOverlayActions
     /// <summary>Opens a Mod's folder in Explorer.</summary>
     void OpenModFolder(string modPath);
 
+    /// <summary>The paths ("Character\Mod") starred in the selected repository, in the order they were starred (OV-05).</summary>
+    IReadOnlyList<string> FavoriteMods();
+
+    /// <summary>Stars a Mod of the selected repository, or takes its star away; saved at once (OV-05).</summary>
+    void ToggleFavoriteMod(string relativePath);
+
+    /// <summary>Takes away the star of a Mod that is gone from the selected repository (OV-05).</summary>
+    void RemoveFavoriteMod(string relativePath);
+
     /// <summary>
     /// The Mods page's search box needs the keyboard: the overlay takes it while the box is used and gives it back to
     /// the game afterwards. Clicking keys never takes it.
