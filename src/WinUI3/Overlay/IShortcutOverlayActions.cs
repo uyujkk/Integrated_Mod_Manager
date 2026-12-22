@@ -173,6 +173,19 @@ internal interface IShortcutOverlayActions
     /// <summary>Takes away the star of a Mod that is gone from the selected repository (OV-05).</summary>
     void RemoveFavoriteMod(string relativePath);
 
+    /// <summary>
+    /// A random Mod of the character that is not in use and has not come yet in this round (OV-24), or why there is none.
+    /// It counts once it is enabled; nothing is changed here.
+    /// </summary>
+    (ShortcutModOption? Mod, string? Reason) PickRandomMod(string character);
+
+    /// <summary>The Mod never comes at random (OV-24).</summary>
+    bool IsShuffleExcluded(string relativePath);
+
+    void ToggleShuffleExcluded(string relativePath);
+
+    void SetShuffleFavoritesOnly(bool value);
+
     /// <summary>The Mods and presets switched to last in the selected repository, newest first (OV-06). Reads no file.</summary>
     IReadOnlyList<OverlayRecentUse> RecentUses();
 

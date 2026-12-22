@@ -109,6 +109,7 @@ internal sealed partial class ShortcutPanelService
         OverlayHotkeyAction.PreviousSlot => T("ActionHotkeys.PreviousSlot"),
         OverlayHotkeyAction.Favorite => T("ActionHotkeys.Favorite"),
         OverlayHotkeyAction.OriginalLook => T("ActionHotkeys.OriginalLook"),
+        OverlayHotkeyAction.RandomMod => T("ActionHotkeys.RandomMod"),
         _ => T("ActionHotkeys.UndoLast")
     };
 
@@ -126,6 +127,7 @@ internal sealed partial class ShortcutPanelService
             {
                 case OverlayHotkeyAction.NextMod: await StepModByHotkeyAsync(action, 1); break;
                 case OverlayHotkeyAction.PreviousMod: await StepModByHotkeyAsync(action, -1); break;
+                case OverlayHotkeyAction.RandomMod: await ShuffleByHotkeyAsync(action); break;
                 case OverlayHotkeyAction.NextSlot: await StepSlotByHotkeyAsync(action, 1); break;
                 case OverlayHotkeyAction.PreviousSlot: await StepSlotByHotkeyAsync(action, -1); break;
                 case OverlayHotkeyAction.Favorite when _shortcuts.SelectedMod is { } mod:

@@ -115,7 +115,7 @@ public sealed class OverlayHotkeyTests
             shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
             string mods = Path.Combine(session.TestData, "Loader", "Mods");
             foreach (string folder in Directory.GetDirectories(mods)) Directory.Delete(folder, recursive: true);
-            shell["OverlayActionHotkeys"] = new JsonArray(Hotkey(0, 7, 0x70), Hotkey(4, 7, 0x71), Hotkey(5, 7, 0x72), Hotkey(6, 7, 0x74));
+            shell["OverlayActionHotkeys"] = new JsonArray(Hotkey(0, 7, 0x70), Hotkey(4, 7, 0x71), Hotkey(5, 7, 0x72), Hotkey(6, 7, 0x74), Hotkey(7, 7, 0x75));
         }).Start();
         string loader = Path.Combine(app.TestData, "Loader", "Mods");
         string[] Loaded() => [.. Directory.GetDirectories(loader).Select(path => Path.GetFileName(path)!).Order()];
@@ -161,6 +161,14 @@ public sealed class OverlayHotkeyTests
         Thread.Sleep(800);
         Press(VirtualKeyShort.F1);
         WaitUntil(() => Loaded().SequenceEqual(["TestModA"]), "TestModA switched to", State);
+        Thread.Sleep(800);
+
+        // Random (OV-24): the only other Mod; then back.
+        Press(VirtualKeyShort.F6);
+        WaitUntil(() => Loaded().SequenceEqual(["TestModB"]), "a random Mod", State);
+        Thread.Sleep(800);
+        Press(VirtualKeyShort.F1);
+        WaitUntil(() => Loaded().SequenceEqual(["TestModA"]), "TestModA again", State);
         Thread.Sleep(800);
 
         // Undo, star, original look.

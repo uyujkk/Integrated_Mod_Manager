@@ -84,6 +84,7 @@ public sealed partial class ShortcutsPage
     {
         OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot => T("ActionHotkeys.SlotNeeds"),
         OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod => T("ActionHotkeys.ModNeeds"),
+        OverlayHotkeyAction.RandomMod => T("ActionHotkeys.RandomNeeds"),
         _ => null
     };
 

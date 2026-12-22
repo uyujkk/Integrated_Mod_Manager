@@ -244,7 +244,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     /// Opens the overlay with the check of a hotkey's action (OV-23): something is for the user to decide or to know, so
     /// the action did not run. Slots are shown on their page, where switching is turned on and says what is missing.
     /// </summary>
-    public async Task ReviewAsync(OverlayHotkeyAction action)
+    /// <param name="reason">Why the action has nothing to do, shown as it is.</param>
+    public async Task ReviewAsync(OverlayHotkeyAction action, string? reason = null)
     {
         if (_clickThrough) SetClickThrough(false);
         if (!_shortcuts.OverlayVisible) Open();
@@ -252,9 +253,14 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         bool slots = action is OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot;
         ShowPage(slots ? OverlayPage.Presets : OverlayPage.Mods);
         Refresh(bindingsChanged: true);
+        if (reason is not null)
+        {
+            ShowModCheck(ShuffleKey, [reason], null);
+            return;
+        }
         switch (action)
         {
-            case OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod: await BeginModToggleAsync(_shortcuts.SelectedMod, stepping: true); break;
+            case OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod or OverlayHotkeyAction.RandomMod: await BeginModToggleAsync(_shortcuts.SelectedMod, stepping: true); break;
             case OverlayHotkeyAction.OriginalLook: await BeginRestoreOriginalAsync(); break;
             case OverlayHotkeyAction.UndoLast: await BeginUndoLastAsync(); break;
         }
