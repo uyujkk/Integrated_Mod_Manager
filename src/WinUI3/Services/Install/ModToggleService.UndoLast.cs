@@ -77,7 +77,7 @@ internal sealed partial class ModToggleService
                 services.Workspace.Status = message;
                 ShowAppNotification(message);
                 await services.ShortcutPanel.RefreshDeployedModsAsync(null);
-                return new(true, Message: message);
+                return new(true, Message: message, Undone: true);
             }
             catch (Exception ex)
             {

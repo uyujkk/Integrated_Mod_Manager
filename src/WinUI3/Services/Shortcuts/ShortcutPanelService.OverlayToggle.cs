@@ -92,12 +92,15 @@ internal sealed partial class ShortcutPanelService
     }
 
     async Task<string> IShortcutOverlayActions.RunModToggleAsync(OverlayModToggleCheck check)
+        => (await RunModToggleCheckAsync(check)).Message ?? string.Empty;
+
+    private async Task<ModToggleOutcome> RunModToggleCheckAsync(OverlayModToggleCheck check)
     {
         if (check.Plan is UndoLastPlan undo)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;
             ModToggleOutcome undone = await _services.ModToggle.RunUndoLastAsync(undo);
-            if (_services.IsClosing) return undone.Message ?? string.Empty;
+            if (_services.IsClosing) return undone;
             if (browsed is not null && _shortcuts.SelectedMod is null
                 && _shortcuts.ModOptions.FirstOrDefault(option => string.Equals(option.Path, browsed, StringComparison.OrdinalIgnoreCase)) is { } kept)
             {
@@ -106,13 +109,13 @@ internal sealed partial class ShortcutPanelService
             }
             _shortcuts.StatusText = undone.Message ?? string.Empty;
             RefreshShortcutOverlay();
-            return undone.Message ?? string.Empty;
+            return undone;
         }
         if (check.Plan is RestoreOriginalPlan restore)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;
             ModToggleOutcome restored = await _services.ModToggle.RunRestoreOriginalAsync(restore);
-            if (_services.IsClosing) return restored.Message ?? string.Empty;
+            if (_services.IsClosing) return restored;
             // The overlay keeps showing the Mod it showed, now disabled, rather than none.
             if (browsed is not null && _shortcuts.SelectedMod is null
                 && _shortcuts.ModOptions.FirstOrDefault(option => string.Equals(option.Path, browsed, StringComparison.OrdinalIgnoreCase)) is { } kept)
@@ -122,12 +125,12 @@ internal sealed partial class ShortcutPanelService
             }
             _shortcuts.StatusText = restored.Message ?? string.Empty;
             RefreshShortcutOverlay();
-            return restored.Message ?? string.Empty;
+            return restored;
         }
-        if (check.Plan is not ModTogglePlan plan) return string.Empty;
+        if (check.Plan is not ModTogglePlan plan) return new(false);
         ModToggleOutcome outcome = await _services.ModToggle.RunCheckedAsync(plan);
         string text = outcome.Message ?? string.Empty;
-        if (_services.IsClosing) return text;
+        if (_services.IsClosing) return outcome;
         // The overlay keeps showing the Mod it changed, also once it is disabled; the window's own refresh moves on
         // to another enabled Mod of the character instead.
         if (!string.Equals(_shortcuts.SelectedMod?.Path, plan.ModPath, StringComparison.OrdinalIgnoreCase)
@@ -138,6 +141,6 @@ internal sealed partial class ShortcutPanelService
         }
         _shortcuts.StatusText = text;
         RefreshShortcutOverlay();
-        return text;
+        return outcome;
     }
 }

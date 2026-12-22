@@ -349,6 +349,42 @@ public sealed class StateSlotTests
         app.AssertNoErrors();
     }
 
+    // OV-23: a hotkey switches to the previous slot from the game window: its values are written and F10 is sent once the
+    // hotkey's own Ctrl and Alt are up. Held down, it switches once.
+    [Fact]
+    public void Overlay_AHotkeySwitchesToThePreviousSlotOnce_AndRefreshesTheGame()
+    {
+        string keys = Path.Combine(Path.GetTempPath(), "imm-ui-keys-" + Guid.NewGuid().ToString("N") + ".txt");
+        using var target = TestTargetWindow.Start(keys);
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            ValidSlots(shell, session);
+            shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 3, ["Modifiers"] = 7, ["Key"] = 0x75 });
+        }).Start();
+        Window overlay = OpenOverlay(app);
+        ArmTarget(overlay);
+        var panel = overlay.BoundingRectangle;
+        TestTargetWindow.BringToFront(panel.Left > 700 ? panel.Left - 660 : panel.Right + 40, panel.Top + 60);
+        Thread.Sleep(600);
+
+        // By name before "Everyday", the current one, comes "Casual".
+        using (Keyboard.Pressing(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.SHIFT))
+        {
+            Keyboard.Press(VirtualKeyShort.F6);
+            Thread.Sleep(900);
+            Keyboard.Release(VirtualKeyShort.F6);
+        }
+        string title = "Casual · " + app.Text("Overlay.HotApplyCheckInGame");
+        WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) == title, "the switch by hotkey");
+        Assert.Equal("0", Value(app, "TestModA", "hair"));
+        Assert.Equal(1, File.ReadAllLines(keys).Count(key => key == "F10"));
+        Thread.Sleep(1500);
+        Assert.Equal(title, HotApplyBar(overlay).Title);
+        AssertOthersUntouched(app);
+        app.AssertNoErrors();
+        File.Delete(keys);
+    }
+
     // OV-08: F10 that did not go out (the window closed) is a failure, not "applied"; the values stay written and
     // "Send F10 again" sends only the key, without writing the file again.
     [Fact]

@@ -19,6 +19,18 @@ public enum ShortcutPageAction
     SetHotkey,
     DisableHotkey,
 
+    /// <summary>Argument: true while the page records a chord, so that no hotkey of the app takes its keys (OV-23).</summary>
+    RecordActionHotkey,
+
+    /// <summary>Argument: the <see cref="OverlayHotkeyBinding"/> chosen; refused with <see cref="ShortcutPageViewModel.ActionHotkeyProblem"/>.</summary>
+    SetActionHotkey,
+
+    /// <summary>Argument: the <see cref="OverlayHotkeyAction"/> to leave without a hotkey.</summary>
+    ClearActionHotkey,
+
+    /// <summary>Back to the default: no action has a hotkey.</summary>
+    ClearActionHotkeys,
+
     /// <summary>The repository has no Mods: go to the dashboard to set its folders.</summary>
     OpenDashboard,
 
@@ -38,6 +50,9 @@ public enum ShortcutPageAction
 
 public sealed record ShortcutPageRequest(ShortcutPageAction Action, object? Argument = null);
 
+/// <summary>Why the chord just recorded for an action was not taken (OV-23).</summary>
+public sealed record ActionHotkeyProblem(OverlayHotkeyAction Action, string Text);
+
 /// <summary>
 /// The Shortcuts page and its overlay: the saved settings, the Mod and window to send to, whether input may be
 /// sent, the bindings the selected Mod has and the last status. The page (Pages/ShortcutsPage) and the overlay
@@ -56,6 +71,9 @@ public sealed partial class ShortcutPageViewModel : ObservableObject
     private uint _hotkeyModifiers = DefaultHotkeyModifiers;
     private uint _hotkeyKey = DefaultHotkeyKey;
     private bool _hotkeyRegistered;
+    private IReadOnlyList<OverlayHotkeyBinding> _actionHotkeys = [];
+    private IReadOnlyList<OverlayHotkeyAction> _actionHotkeysRefused = [];
+    private ActionHotkeyProblem? _actionHotkeyProblem;
     private bool _inputEnabled;
     private bool _sendInProgress;
     private bool _overlayVisible;
@@ -144,6 +162,15 @@ public sealed partial class ShortcutPageViewModel : ObservableObject
     public bool HotkeyRejected { get => _hotkeyRejected; set => SetProperty(ref _hotkeyRejected, value); }
 
     // Saved settings.
+    /// <summary>The hotkeys of the overlay's actions, none by default (OV-23).</summary>
+    public IReadOnlyList<OverlayHotkeyBinding> ActionHotkeys { get => _actionHotkeys; set => SetProperty(ref _actionHotkeys, value ?? []); }
+
+    /// <summary>Actions whose keys another program held when the game last came to the front.</summary>
+    public IReadOnlyList<OverlayHotkeyAction> ActionHotkeysRefused { get => _actionHotkeysRefused; set => SetProperty(ref _actionHotkeysRefused, value ?? []); }
+
+    /// <summary>The last chord that was refused, until the next try.</summary>
+    public ActionHotkeyProblem? ActionHotkeyProblem { get => _actionHotkeyProblem; set => SetProperty(ref _actionHotkeyProblem, value); }
+
     public ShortcutInputMode InputMode { get => _inputMode; set => SetProperty(ref _inputMode, Enum.IsDefined(value) ? value : ShortcutInputMode.ScanCode); }
 
     /// <summary>Background opacity of the overlay in percent; the overlay never goes fully transparent.</summary>

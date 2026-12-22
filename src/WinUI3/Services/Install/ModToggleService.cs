@@ -17,7 +17,12 @@ internal interface IModToggleView
 /// <param name="Result">The change itself, when it got that far.</param>
 /// <param name="BusyWith">Another change to the same loader folder was running, so this one did not start (OV-13).</param>
 /// <param name="Message">What to tell the user: the status after a change, why it stopped, or why it did not start.</param>
-internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null, DeploymentContext? BusyWith = null, string? Message = null);
+/// <param name="Undone">The last change was undone (OV-19), which has no <paramref name="Result"/>.</param>
+internal sealed record ModToggleOutcome(bool Ran, ModToggleResult? Result = null, DeploymentContext? BusyWith = null, string? Message = null, bool Undone = false)
+{
+    /// <summary>The change was made; <see cref="Message"/> says what it did. Otherwise it says why not.</summary>
+    public bool Succeeded => Undone || Result is { Succeeded: true };
+}
 
 /// <summary>
 /// What enabling or disabling one Mod would do, read without asking anything or writing anything (OV-14): what is at

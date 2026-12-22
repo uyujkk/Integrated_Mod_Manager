@@ -35,6 +35,7 @@ public sealed partial class ShortcutsPage : UserControl
             ShortcutHotkeyModifiersPicker.Items.Add(new ComboBoxItem { Content = item.Item1, Tag = item.Item2 });
         foreach (uint key in Enumerable.Range('A', 26).Concat(Enumerable.Range(0x70, 12)).Select(k => (uint)k))
             ShortcutHotkeyKeyPicker.Items.Add(new ComboBoxItem { Content = key >= 0x70 ? "F" + (key - 0x6F) : ((char)key).ToString(), Tag = key });
+        BuildActionHotkeyRows();
         ViewModel.PropertyChanged += OnViewModelChanged;
         // Binding rows are recreated so their colours follow the theme.
         services.Appearance.ThemeChanged += (_, _) =>
@@ -147,6 +148,7 @@ public sealed partial class ShortcutsPage : UserControl
         ShortcutsOverlayBehaviorNoteTextBlock.Text = T("ShortcutPanel.TheOverlaySupportsWindowedBorderlessMode");
         ShortcutsOverlayLookExpander.Header = T("ShortcutPanel.OverlayLookTitle");
         ShortcutsSlotsExpander.Header = T("ShortcutPanel.SlotsAndPresetsTitle");
+        UpdateActionHotkeyTexts();
         ShortcutsOverlayPresetCard.Header = T("ShortcutPanel.AppearanceGroup");
         ShortcutsOverlayPresetButtons.Children.Clear();
         foreach (OverlayAppearancePreset preset in OverlayAppearancePreset.All)
@@ -395,6 +397,11 @@ public sealed partial class ShortcutsPage : UserControl
             case nameof(ShortcutPageViewModel.IsElevated):
             case nameof(ShortcutPageViewModel.PrivilegeWarning):
                 SyncPrivilege();
+                break;
+            case nameof(ShortcutPageViewModel.ActionHotkeys):
+            case nameof(ShortcutPageViewModel.ActionHotkeysRefused):
+            case nameof(ShortcutPageViewModel.ActionHotkeyProblem):
+                SyncActionHotkeys();
                 break;
             case nameof(ShortcutPageViewModel.HotkeyRegistered):
             case nameof(ShortcutPageViewModel.HotkeyRejected):

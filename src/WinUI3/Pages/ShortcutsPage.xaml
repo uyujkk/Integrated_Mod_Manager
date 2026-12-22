@@ -133,6 +133,17 @@
                         </toolkit:SettingsExpander.ItemsFooter>
                     </toolkit:SettingsExpander>
 
+                    <!-- Hotkeys of the overlay's actions, none by default; the rows are built in code, one per action. -->
+                    <toolkit:SettingsExpander x:Name="ShortcutsActionHotkeysExpander">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE92E;" />
+                        </toolkit:SettingsExpander.HeaderIcon>
+                        <Button x:Name="ShortcutActionHotkeysResetButton" Click="OnActionHotkeysResetClicked" />
+                        <toolkit:SettingsExpander.ItemsFooter>
+                            <TextBlock x:Name="ShortcutsActionHotkeysNoteTextBlock" Margin="58,10,44,12" Style="{StaticResource ShortcutsCaptionStyle}" />
+                        </toolkit:SettingsExpander.ItemsFooter>
+                    </toolkit:SettingsExpander>
+
                     <!-- How the overlay looks in game; the description sums it up while folded. -->
                     <toolkit:SettingsExpander x:Name="ShortcutsOverlayLookExpander">
                         <toolkit:SettingsExpander.HeaderIcon>

@@ -181,6 +181,16 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case ShortcutPageAction.SetLoaderAutoSave when request.Argument is int seconds:
                 _ = _runUiAction("Change loader auto-save interval", () => _services.Slots.SetLoaderAutoSaveAsync(seconds));
                 break;
+            case ShortcutPageAction.RecordActionHotkey when request.Argument is bool recording: RecordActionHotkey(recording); break;
+            case ShortcutPageAction.SetActionHotkey when request.Argument is OverlayHotkeyBinding chosen: SetActionHotkey(chosen.Action, chosen.Chord); break;
+            case ShortcutPageAction.ClearActionHotkey when request.Argument is OverlayHotkeyAction cleared:
+                _shortcuts.ActionHotkeyProblem = null;
+                SaveActionHotkeys(OverlayHotkeyMap.Clear(_shortcuts.ActionHotkeys, cleared));
+                break;
+            case ShortcutPageAction.ClearActionHotkeys:
+                _shortcuts.ActionHotkeyProblem = null;
+                SaveActionHotkeys([]);
+                break;
             case ShortcutPageAction.DisableHotkey:
                 _shortcutPanelHotkey?.Disable();
                 _shortcuts.HotkeyEnabled = false;
@@ -194,7 +204,8 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     // A choice takes effect at once; when it cannot be registered the previous hotkey stays and the page says so.
     private void SetShortcutHotkey(uint modifiers, uint key)
     {
-        if (_shortcutPanelHotkey?.TrySet(modifiers, key) == true)
+        // An action's keys (OV-23) are not registered now, so Windows would not object to giving them out twice.
+        if (_shortcuts.ActionHotkeys.All(binding => binding.Chord != new HotkeyChord(modifiers, key)) && _shortcutPanelHotkey?.TrySet(modifiers, key) == true)
         {
             _shortcuts.HotkeyModifiers = modifiers;
             _shortcuts.HotkeyKey = key;
@@ -452,6 +463,8 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     {
         ++_shortcuts.ScanRevision;
         _shortcutPanelHotkey?.Dispose();
+        _actionHotkeyWatch?.Stop();
+        _actionHotkeys?.Dispose();
         _characterFollowTimer?.Dispose();
         _shortcutInput.Dispose();
         _overlay.Close();
@@ -468,6 +481,8 @@ internal sealed partial class ShortcutPanelService(AppServices services)
                 _shortcuts.HotkeyRegistered = _shortcutPanelHotkey.TrySet(_shortcuts.HotkeyModifiers, _shortcuts.HotkeyKey);
         }
         catch (Exception ex) { _log("Shortcut panel hotkey", ex); }
+        try { StartActionHotkeys(); }
+        catch (Exception ex) { _log("Action hotkeys", ex); }
     }
 
     private void UpdateShortcutPrivilegeNotice()

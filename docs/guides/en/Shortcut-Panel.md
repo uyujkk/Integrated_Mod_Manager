@@ -58,6 +58,19 @@ The page is one column of cards. At the top are the Mod, the target game window 
 
 The overlay supports windowed and borderless full-screen modes; whether it shows over exclusive full screen depends on the game.
 
+## Outfit hotkeys
+
+Switch without opening the overlay. On the Shortcuts page open **Outfit hotkeys** and give keys to the actions you want; none is set by default.
+
+- **Actions:** next and previous Mod, next and previous state slot, star the shown Mod, original look, undo the last change. The hotkey that shows and hides the overlay is set under **In-game overlay**.
+- **Recording:** choose the button beside an action and press the keys; Esc cancels. They need Ctrl or Alt with a letter, digit, function key, numpad digit or navigation key. Keys already used by another action, by the overlay or by another program are refused in that row, and the previous ones stay.
+- **Clearing:** **×** clears one, **Reset** clears all; they stop at once.
+- **Only in the game:** the keys are taken only while the chosen game window is in front and given back when you switch to another program. When no window was chosen, a known game's window is chosen by itself.
+- **Holding them acts once**, and a press while something is being switched is ignored rather than queued.
+- **Mods** are switched like **Previous** and **Next** on the overlay, with the same checks and backup; press F10 in the game afterwards. In a character that allows several Mods only the shown Mod changes.
+- **Slots** need slot switching on the overlay and sending turned on; once you let the keys go, the values are written and F10 is sent to the game.
+- **When you should decide** (a conflict, a folder IMM did not put there, a change that cannot be undone) nothing runs, and the overlay opens with the reason and the choices; it also opens to say why something failed.
+
 ## Recognising the active character
 
 > 4.9.0 improves this feature and makes it available in the overlay. It has not been checked in a real game yet, and results may differ with the game's interface and resolution.
