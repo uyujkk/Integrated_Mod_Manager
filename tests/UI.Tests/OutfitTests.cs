@@ -46,7 +46,7 @@ public sealed class OutfitTests
     };
 
     // Link mode; TestCharacter wears one outfit, Mia hers, and both outfits of TestCharacter are saved.
-    private static AppSession Start(string[] enabled)
+    private static AppSession Start(string[] enabled, Action<JsonObject>? configure = null)
     {
         AppSession app = AppSession.Configured((shell, session) =>
         {
@@ -76,6 +76,7 @@ public sealed class OutfitTests
                 Outfit("battle", "TestCharacter", "Battle", [@"TestCharacter\TestModA", @"Weapons\Sword"], ("TestModA", "hair", "2"), ("TestModA", "coat", "1")),
                 Outfit("casual", "TestCharacter", "Casual", [@"TestCharacter\TestModB", @"Weapons\Umbrella"]),
                 Outfit("mia-casual", "Mia", "Casual", [@"Mia\Coat", @"Weapons\Sword"]));
+            configure?.Invoke(shell);
         });
         try { return app.Start(); }
         catch { app.Dispose(); throw; }
@@ -363,5 +364,124 @@ public sealed class OutfitTests
         AppSession.Invoke(app.Find("CloseButton"));
         Assert.Equal(5, Outfits().Length);
         Assert.Equal(["Coat", "Sword", "TestModA"], Loaded(app));
+    }
+
+    // OV-33: a random outfit is one of the shown character's with all its Mods, and its check comes first. With only
+    // favourites to pick from and none, it says so; another character's outfits are never among them.
+    [Fact]
+    public void Overlay_ARandomOutfitSkipsMissingOnes_ShowsItsCheck_AndFollowsTheCharacter()
+    {
+        using AppSession app = Start([@"TestCharacter\TestModA", @"Weapons\Sword", @"Mia\Coat"], shell => shell["CharacterOutfits"]!.AsArray().Add(
+            Outfit("lost", "TestCharacter", "Lost", [@"TestCharacter\Gone"])));
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
+        Window? opened = null;
+        WaitUntil(() => (opened = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay");
+        Window overlay = opened!;
+        Thread.Sleep(1200);
+        AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
+        void Show(string character)
+        {
+            ComboBox characters = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCharacterPicker"), "characters").AsComboBox();
+            characters.Expand();
+            Thread.Sleep(400);
+            characters.Items.First(item => item.Name == character).Patterns.SelectionItem.Pattern.Select();
+            characters.Collapse();
+            Thread.Sleep(600);
+        }
+        AutomationElement? Find(string id) => overlay.FindFirstDescendant(cf => cf.ByAutomationId(id));
+        string[] Lines() => [.. overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModCheckLine")).Select(line => line.Name)];
+        string State() => $"loaded {string.Join(",", Loaded(app))}; lines {string.Join(" / ", Lines())}; errors {string.Join(" / ", app.Errors())}";
+        void Shuffle()
+        {
+            WaitUntil(() => Find("OverlayOutfitShuffle") is { IsEnabled: true }, "the random outfit button", State);
+            Find("OverlayOutfitShuffle")!.Click();
+        }
+
+        // Battle is worn and Lost has a missing Mod: Casual, also when asked again over its check.
+        Show("TestCharacter");
+        string title = app.Text("Outfits.CheckTitle").Replace("{0}", "Casual");
+        for (int turn = 0; turn < 2; turn++)
+        {
+            Shuffle();
+            WaitUntil(() => Lines() is [{ } first, ..] && first == title && Find("OverlayModConfirm") is not null, "the check of Casual", State);
+        }
+        Assert.Equal(["Coat", "Sword", "TestModA"], Loaded(app));
+
+        // Another character: the check belongs to the first and goes; with one outfit there is nothing to pick.
+        Show("Mia");
+        WaitUntil(() => Lines().Length == 0 && Find("OverlayOutfitShuffle") is null, "nothing of TestCharacter's", State);
+
+        Show("TestCharacter");
+        Shuffle();
+        WaitUntil(() => Find("OverlayModConfirm") is not null, "the check again", State);
+        Find("OverlayModConfirm")!.Click();
+        WaitUntil(() => Loaded(app).SequenceEqual(["Coat", "Sword", "TestModB", "Umbrella"]), "Casual worn", State);
+        Thread.Sleep(800);
+        AutomationElement options = Find("OverlayModShuffle")!;
+        options.Patterns.ExpandCollapse.Pattern.Expand();
+        Thread.Sleep(800);
+        (Find("OverlayShuffleFavoritesOnly") ?? overlay.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId("OverlayShuffleFavoritesOnly"))).Click();
+        Thread.Sleep(300);
+        options.Patterns.ExpandCollapse.Pattern.Collapse();
+        Thread.Sleep(600);
+        Shuffle();
+        WaitUntil(() => Lines().SequenceEqual([app.Text("Outfits.ShuffleNoFavorites").Replace("{0}", "TestCharacter")]), "no starred outfit", State);
+        Assert.Equal(["Coat", "Sword", "TestModB", "Umbrella"], Loaded(app));
+        app.AssertNoErrors();
+    }
+
+    // OV-33: the random outfit's hotkey, from the game window. With nothing shared or in conflict it is worn at once and the
+    // overlay stays closed; with a Mod another character's outfit uses, the overlay opens with the check and nothing changes.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Overlay_TheRandomOutfitHotkey_ChangesAtOnce_OrAsksWhenAModIsShared(bool shared)
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = Start([@"TestCharacter\TestModA", @"Weapons\Sword"], shell =>
+        {
+            if (!shared) shell["CharacterOutfits"]!.AsArray().RemoveAt(2);
+            shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 9, ["Modifiers"] = 7, ["Key"] = 0x74 });
+        });
+        Window? Overlay() => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal));
+        string[] Lines() => Overlay()?.FindAllDescendants(cf => cf.ByAutomationId("OverlayModCheckLine")).Select(line => line.Name).ToArray() ?? [];
+        string State() => $"loaded {string.Join(",", Loaded(app))}; lines {string.Join(" / ", Lines())}; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
+        WaitUntil(() => Overlay() is not null, "the overlay", State);
+        Thread.Sleep(1200);
+        Window overlay = Overlay()!;
+        AppSession.ShowOverlayPage(overlay, "OverlayModsTab");
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayRefreshTargetsButton"), "refresh windows"));
+        ComboBox picker = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayTargetPicker"), "target picker").AsComboBox();
+        picker.Expand();
+        Thread.Sleep(500);
+        picker.Items.First(entry => entry.Name.Contains(TestTargetWindow.Title, StringComparison.Ordinal)).Patterns.SelectionItem.Pattern.Select();
+        picker.Collapse();
+        ComboBox characters = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModCharacterPicker"), "characters").AsComboBox();
+        characters.Expand();
+        Thread.Sleep(400);
+        characters.Items.First(item => item.Name == "TestCharacter").Patterns.SelectionItem.Pattern.Select();
+        characters.Collapse();
+        Thread.Sleep(600);
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName("TestModA")), "TestModA"));
+        var panel = overlay.BoundingRectangle;
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayCloseButton"), "close"));
+        TestTargetWindow.BringToFront(panel.Left > 700 ? panel.Left - 660 : panel.Right + 40, panel.Top + 60);
+        WaitUntil(() => TestTargetWindow.IsInFront, "the game window in front", State);
+        Thread.Sleep(600);
+
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.SHIFT, VirtualKeyShort.F5);
+        if (shared)
+        {
+            WaitUntil(() => Lines() is [{ } first, ..] && first == app.Text("Outfits.CheckTitle").Replace("{0}", "Casual"), "the check on the overlay", State);
+            Assert.Equal(["Sword", "TestModA"], Loaded(app));
+        }
+        else
+        {
+            WaitUntil(() => Loaded(app).SequenceEqual(["TestModB", "Umbrella"]), "Casual worn at once", State);
+            Thread.Sleep(800);
+            Assert.True(Overlay() is null or { IsOffscreen: true }, "the overlay stayed closed — " + State());
+        }
+        app.AssertNoErrors();
     }
 }

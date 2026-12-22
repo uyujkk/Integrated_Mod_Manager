@@ -82,7 +82,8 @@ public sealed partial class ShortcutsPage
     // What an action needs besides its keys.
     private string? ActionHotkeyNeeds(OverlayHotkeyAction action) => action switch
     {
-        OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot => T("ActionHotkeys.SlotNeeds"),
+        OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot or OverlayHotkeyAction.RandomSlot => T("ActionHotkeys.SlotNeeds"),
+        OverlayHotkeyAction.RandomOutfit => T("ActionHotkeys.RandomOutfitNeeds"),
         OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod => T("ActionHotkeys.ModNeeds"),
         OverlayHotkeyAction.RandomMod => T("ActionHotkeys.RandomNeeds"),
         _ => null

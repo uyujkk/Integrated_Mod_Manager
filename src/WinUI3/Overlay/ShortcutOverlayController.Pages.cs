@@ -592,6 +592,23 @@ internal sealed partial class ShortcutOverlayController
             apply.Click += async (_, _) => await BeginOutfitAsync(character, outfit);
             _outfitButtons.Children.Add(apply);
         }
+        // Which outfits come follows the shown character and the options beside the shuffle button (OV-33); the pick is shown
+        // like a chosen one, so what it changes is seen before it does.
+        if (outfits.Count > 1)
+        {
+            Button shuffle = Chip(string.Empty, "OverlayOutfitShuffle", T("Outfits.Shuffle"));
+            shuffle.Content = new FontIcon { Glyph = "\uE8B1", FontSize = 12 };
+            ToolTipService.SetToolTip(shuffle, T("Outfits.Shuffle") + "\n" + T("Outfits.ShuffleHint"));
+            shuffle.Click += async (_, _) =>
+            {
+                string prefix = OutfitKey(character);
+                string? open = _modToggleFor?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true ? _modToggleFor[prefix.Length..] : null;
+                (OverlayOutfit? pick, string? reason) = _actions.PickRandomOutfit(character, open);
+                if (pick is null) ShowModCheck(ShuffleKey, [reason ?? string.Empty], null);
+                else await BeginOutfitAsync(character, pick);
+            };
+            _outfitButtons.Children.Add(shuffle);
+        }
         Button save = Chip(outfits.Count == 0 ? "＋ " + T("Outfits.SaveShort") : "＋", "OverlayOutfitSave", T("Outfits.SaveCurrent"));
         ToolTipService.SetToolTip(save, T("Outfits.SaveCurrent") + "\n" + T("Outfits.Hint", character));
         save.Click += (_, _) => _ = _actions.RunAsync("Save outfit", () => _actions.SaveOutfitAsync(character));
