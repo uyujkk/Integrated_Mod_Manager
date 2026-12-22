@@ -179,7 +179,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             {
                 UIElement content = BuildContent();
                 var overlay = new ShortcutOverlayWindow(content, _titleBar!, TitleBarControls, TextBrush, ElementBrush, T("Common.ModShortcuts"),
-                    () => _shortcuts.OverlayPlacements, () => _shortcuts.SelectedTarget?.Handle ?? 0, Theme, TokenColor("AppElevatedBackgroundBrush"));
+                    () => _shortcuts.OverlayPlacements, () => _shortcuts.SelectedTarget?.Handle ?? 0, Theme, TokenColor("AppElevatedBackgroundBrush"), ToolbarShown);
                 // Moved or resized by the user: remembered for that display (saved with the settings).
                 overlay.PlacementChanged += (bounds, display, maxHeight) =>
                     _shortcuts.OverlayPlacements = OverlayLayoutPolicy.Remember(_shortcuts.OverlayPlacements, bounds, display, maxHeight);
@@ -194,7 +194,10 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                     _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
                 };
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
+                ApplyToolbar();
             }
+            // Opened again, the row is back although a check was left open.
+            if (!_shortcuts.OverlayVisible) ResumeToolbar();
             // The game may have started after the window list was read.
             if (_shortcuts.SelectedTarget is not ShortcutTarget) _actions.RefreshTargets();
             Window.ShowPanel(Animate);
@@ -251,6 +254,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         if (_clickThrough) SetClickThrough(false);
         if (!_shortcuts.OverlayVisible) Open();
         if (Window is null) return;
+        SuspendToolbar();
         bool slots = action is OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot or OverlayHotkeyAction.RandomSlot;
         ShowPage(slots ? OverlayPage.Presets : OverlayPage.Mods);
         Refresh(bindingsChanged: true);
@@ -347,6 +351,10 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 UpdateContrastTimer();
                 if (!_shortcuts.OverlayAutoContrast) RestoreTextColor();
                 break;
+            case nameof(ShortcutPageViewModel.OverlayToolbar):
+                _toolbarSuspended = false;
+                ApplyToolbar();
+                break;
             case nameof(ShortcutPageViewModel.OverlaySlotSwitchEnabled):
             case nameof(ShortcutPageViewModel.OverlayCompactSlots):
                 InvalidateSlots();
@@ -387,6 +395,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _stateDot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(NoTargetColor) };
         AutomationProperties.SetAutomationId(_stateDot, "OverlayStateDot");
         _titleText = new TextBlock
@@ -420,7 +429,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Content = _statusIcon, Width = 36, Height = 32, Padding = new Thickness(0),
             Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), BorderThickness = new Thickness(0),
             Foreground = TextBrush, AllowFocusOnInteraction = false, VerticalAlignment = VerticalAlignment.Center,
-            Flyout = new Flyout { Content = _statusDetails, Placement = FlyoutPlacementMode.Bottom }
+            Flyout = new Flyout { Content = _statusDetails, Placement = FlyoutPlacementMode.Bottom, ShouldConstrainToRootBounds = false }
         };
         AutomationProperties.SetAutomationId(_statusButton, "OverlayStatusButton");
         AutomationProperties.SetAutomationId(_moreButton, "OverlayMoreButton");
@@ -429,20 +438,30 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         Grid.SetColumn(_titleText, 1);
         Grid.SetColumn(_statusButton, 2);
         Grid.SetColumn(_moreButton, 3);
-        Grid.SetColumn(_closeButton, 4);
+        Button restore = BuildToolbarRestoreButton();
+        Grid.SetColumn(restore, 4);
+        Grid.SetColumn(_closeButton, 5);
         _titleBar.Children.Add(_stateDot);
-        FrameworkElement titleHost = WithTextShadow(_titleText);
-        Grid.SetColumn(titleHost, 1);
-        _titleBar.Children.Add(titleHost);
+        _titleHost = WithTextShadow(_titleText);
+        Grid.SetColumn(_titleHost, 1);
+        _titleBar.Children.Add(_titleHost);
+        Grid toolbar = BuildToolbar();
+        Grid.SetColumn(toolbar, 1);
+        _titleBar.Children.Add(toolbar);
         _titleBar.Children.Add(_statusButton);
         _titleBar.Children.Add(_moreButton);
+        _titleBar.Children.Add(restore);
         _titleBar.Children.Add(_closeButton);
+        _titleBar.SizeChanged += (_, _) => ArrangeToolbar();
         return _titleBar;
     }
 
     private IEnumerable<FrameworkElement> TitleBarControls()
     {
         if (_statusButton is not null) yield return _statusButton;
+        if (ToolbarShown)
+            foreach (Button? button in new[] { _toolbarPrevious, _toolbarNext, _toolbarShuffle, _toolbarUndo, _toolbarRestore })
+                if (button is not null) yield return button;
         if (_moreButton is not null) yield return _moreButton;
         if (_closeButton is not null) yield return _closeButton;
     }
@@ -461,6 +480,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         AutomationProperties.SetName(_compactToggle, T("OverlayView.Compact"));
         _compactToggle.Toggled += (_, _) => _shortcuts.OverlayCompactView = _compactToggle.IsOn;
         menu.Children.Add(_compactToggle);
+        menu.Children.Add(BuildToolbarToggle());
         // The keys' text size in the compact view, where the panel is small and the text should still read well.
         var fontSize = new ComboBox { Header = T("Overlay.CompactFontSize"), HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (int size in OverlayLayoutPolicy.CompactFontSizes) fontSize.Items.Add(size);
@@ -518,7 +538,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             StartGuide();
         };
         menu.Children.Add(_guideMenuButton);
-        _moreFlyout = new Flyout { Content = menu, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        // Outside the window as well: the toolbar is one row high.
+        _moreFlyout = new Flyout { Content = menu, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight, ShouldConstrainToRootBounds = false };
         return _moreFlyout;
     }
 
@@ -687,6 +708,11 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             _fitQueued = false;
+            if (ToolbarShown)
+            {
+                Window?.FitToolbar();
+                return;
+            }
             if (Window is null || _contentRoot is null || _headerPanel is null || ShownPageContent is not { } page || _footer is null) return;
             // The grid keeps the spacing between its three rows even when a row is empty or collapsed (the compact view).
             double height = _contentRoot.Padding.Top + _headerPanel.ActualHeight + page.ActualHeight
@@ -944,12 +970,15 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _statusBar.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
         bool warning = _shortcuts.SelectedTarget is null;
         _statusIcon.Glyph = warning ? "\uE7BA" : "\uE946";
-        _statusButton.Visibility = text.Length == 0 || error ? Visibility.Collapsed : Visibility.Visible;
+        // The toolbar has no footer: a failure is behind the icon there, and only that is.
+        _statusButton.Visibility = text.Length > 0 && error == ToolbarShown ? Visibility.Visible : Visibility.Collapsed;
+        if (ToolbarShown && error) _statusIcon.Glyph = ((char)0xE7BA).ToString();
         _statusDetails.Text = text;
         ToolTipService.SetToolTip(_statusButton, text);
         string name = T("Overlay.Status");
         AutomationProperties.SetName(_statusButton, name);
         AutomationProperties.SetHelpText(_statusButton, text);
+        ArrangeToolbar();
         QueueFit();
     }
 
@@ -1231,6 +1260,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             action.HorizontalAlignment = HorizontalAlignment.Stretch;
             _slotActions.Children.Add(action);
         }
+        StackWhenNarrow(_slotActions, _galleryButton, _frameButton);
         panel.Children.Add(_slotActions);
         _slotSignature = string.Empty;
     }

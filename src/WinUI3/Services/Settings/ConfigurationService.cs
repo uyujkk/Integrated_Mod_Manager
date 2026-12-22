@@ -166,6 +166,7 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Shortcuts.CapturePresetPreviews = config?.CapturePresetPreviews ?? false;
             _services.Shortcuts.OverlayCompactSlots = config?.OverlayCompactSlots ?? false;
             _services.Shortcuts.OverlayCompactView = config?.OverlayCompactView ?? false;
+            _services.Shortcuts.OverlayToolbar = config?.OverlayToolbar ?? false;
             _services.Shortcuts.OverlayPlacements = config?.OverlayPlacements ?? [];
             _services.Shortcuts.OverlayFavorites = config?.OverlayFavoriteMods?
                 .Where(favorite => favorite is { RepositoryId.Length: > 0, RelativePath.Length: > 0 }).ToList() ?? [];
@@ -497,6 +498,7 @@ internal sealed class ConfigurationService(AppServices services)
                 CapturePresetPreviews = _services.Shortcuts.CapturePresetPreviews,
                 OverlayCompactSlots = _services.Shortcuts.OverlayCompactSlots,
                 OverlayCompactView = _services.Shortcuts.OverlayCompactView,
+                OverlayToolbar = _services.Shortcuts.OverlayToolbar,
                 OverlayPlacements = _services.Shortcuts.OverlayPlacements.Count == 0 ? null : _services.Shortcuts.OverlayPlacements.ToList(),
                 OverlayFavoriteMods = _services.Shortcuts.OverlayFavorites.Count == 0 ? null : _services.Shortcuts.OverlayFavorites.ToList(),
                 OverlayShuffleExcluded = _services.Shortcuts.ShuffleExcluded.Count == 0 ? null : _services.Shortcuts.ShuffleExcluded.ToList(),

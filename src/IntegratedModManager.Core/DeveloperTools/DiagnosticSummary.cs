@@ -27,7 +27,7 @@ public static class DiagnosticSummary
         text.AppendLine("[Overlay]");
         foreach (string key in new[]
                  {
-                     "ShortcutOverlayOpacity", "ShortcutOverlayElementOpacity", "OverlayCompactView", "OverlayCompactFontSize", "OverlayAutoContrast",
+                     "ShortcutOverlayOpacity", "ShortcutOverlayElementOpacity", "OverlayCompactView", "OverlayToolbar", "OverlayCompactFontSize", "OverlayAutoContrast",
                      "OverlaySlotSwitchEnabled", "OverlayCompactSlots", "ShortcutPanelHotkeyEnabled"
                  })
             text.AppendLine($"{key}: {Scalar(shell?[key])}");

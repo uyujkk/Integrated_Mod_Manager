@@ -18,6 +18,7 @@ public sealed partial class ShortcutPageViewModel
     private int _overlayElementOpacity = OverlayAppearancePolicy.DefaultElementOpacity;
     private string _overlayTextColor = "#FFFFFF";
     private bool _overlayCompactView;
+    private bool _overlayToolbar;
     private IReadOnlyList<OverlayPlacement> _overlayPlacements = [];
     private IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> _overlayFavorites = [];
     private IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> _shuffleExcluded = [];
@@ -76,6 +77,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>The overlay shows only the Mod picker, the view row and the bindings.</summary>
     public bool OverlayCompactView { get => _overlayCompactView; set => SetProperty(ref _overlayCompactView, value); }
+
+    /// <summary>The overlay is one row: character, position, previous and next, and the way back (OV-09).</summary>
+    public bool OverlayToolbar { get => _overlayToolbar; set => SetProperty(ref _overlayToolbar, value); }
 
     /// <summary>The overlay text turns dark over bright scenes.</summary>
     public bool OverlayAutoContrast { get => _overlayAutoContrast; set => SetProperty(ref _overlayAutoContrast, value); }

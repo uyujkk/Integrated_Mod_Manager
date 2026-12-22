@@ -102,7 +102,7 @@ internal sealed partial class ShortcutOverlayController
     }
 
     // Slot pictures widen the panel, but only while the Presets page shows them.
-    private void ApplyPictureWidth() => Window?.SetPictureWidth(_slotPicturesShown && _page == OverlayPage.Presets ? PictureModeWidth : null);
+    private void ApplyPictureWidth() => Window?.SetPictureWidth(_slotPicturesShown && _page == OverlayPage.Presets && !ToolbarShown ? PictureModeWidth : null);
 
     // What the shown page holds: the window is as tall as the controls, this and the footer (QueueFit).
     private FrameworkElement? ShownPageContent => _pages.TryGetValue(_page, out ScrollViewer? scroll) ? scroll.Content as FrameworkElement : null;
@@ -338,12 +338,6 @@ internal sealed partial class ShortcutOverlayController
     // tooltips and for screen readers. The width the words need is measured once here, not during layout.
     private void ShortenWhenNarrow(FrameworkElement row, (Button Button, string Sign)[] buttons)
     {
-        double TextWidth(string text)
-        {
-            var block = new TextBlock { Text = text, FontSize = 12 };
-            block.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            return Math.Ceiling(block.DesiredSize.Width);
-        }
         const double ButtonFrame = 18, Gap = 6;
         string[] words = [.. buttons.Select(item => (string)item.Button.Content)];
         // The buttons, the position between them and the two list toggles.
@@ -357,6 +351,33 @@ internal sealed partial class ShortcutOverlayController
                 string content = full ? words[index] : buttons[index].Sign;
                 if (!Equals(buttons[index].Button.Content, content)) buttons[index].Button.Content = content;
             }
+        };
+    }
+
+    private static double TextWidth(string text, double size = 12)
+    {
+        var block = new TextBlock { Text = text, FontSize = size };
+        block.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Ceiling(block.DesiredSize.Width);
+    }
+
+    // Two buttons side by side while both texts fit, else one below the other, so that no word is cut off (OV-09).
+    private void StackWhenNarrow(Grid row, Button first, Button second)
+    {
+        const double ButtonFrame = 26;
+        double needed = Math.Max(TextWidth((string)first.Content, 14), TextWidth((string)second.Content, 14)) + ButtonFrame;
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.SizeChanged += (_, args) =>
+        {
+            bool fits = (args.NewSize.Width - row.ColumnSpacing) / 2 >= needed;
+            if (fits == (Grid.GetRow(second) == 0)) return;
+            Grid.SetRow(second, fits ? 0 : 1);
+            Grid.SetColumn(second, fits ? 1 : 0);
+            Grid.SetColumnSpan(first, fits ? 1 : 2);
+            Grid.SetColumnSpan(second, fits ? 1 : 2);
+            row.RowSpacing = fits ? 0 : 6;
+            QueueFit();
         };
     }
 
@@ -530,6 +551,7 @@ internal sealed partial class ShortcutOverlayController
         _galleryPosition.Text = shown.Count == 0 ? string.Empty : T("Overlay.ModPosition", index >= 0 ? (index + 1).ToString() : "–", shown.Count);
         _galleryPrevious.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, -1, StillThere) >= 0;
         _galleryNext.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, 1, StillThere) >= 0;
+        UpdateToolbar();
     }
 
     // OV-17: browse the previous or next Mod; in a character that allows one Mod, switch to it as well.
@@ -796,14 +818,22 @@ internal sealed partial class ShortcutOverlayController
 
     private async Task RunModToggleAsync(string key, string name, OverlayModToggleCheck check)
     {
+        bool succeeded;
         string message;
         SetModToggleBusy(true);
         try
         {
             ShowModCheck(key, [T("Overlay.ToggleRunning", name)], null);
-            message = await _actions.RunModToggleAsync(check);
+            (succeeded, message) = await _actions.RunModToggleAsync(check);
         }
         finally { SetModToggleBusy(false); }
+        // Done: nothing is left to read, so the toolbar comes back or stays (OV-09). A failure is read in the whole panel.
+        if (succeeded && _shortcuts.OverlayToolbar)
+        {
+            HideModCheck();
+            ResumeToolbar();
+            return;
+        }
         // The result stays until it is closed or another Mod or character is shown.
         ShowModCheck(key, [message], null);
     }
@@ -822,6 +852,13 @@ internal sealed partial class ShortcutOverlayController
         string modPath = key;
         name ??= OverlayModGallery.NameOf(Path.GetFileName(key));
         _modToggleFor = key;
+        // A question, or a reason why nothing was done; "checking" and "running" need no reading.
+        bool progress = check is null && _modToggleBusy;
+        if (!progress && ToolbarShown)
+        {
+            SuspendToolbar();
+            ShowPage(OverlayPage.Mods);
+        }
         _galleryCheck.Children.Clear();
         var text = new StackPanel { Spacing = 2 };
         foreach (string line in lines.Where(line => line.Length > 0))
@@ -861,8 +898,9 @@ internal sealed partial class ShortcutOverlayController
             AutomationProperties.SetAutomationId(close, "OverlayModCancel");
             close.Click += (_, _) =>
             {
-                if (check is { CanRun: true }) ShowModCheck(modPath, [T("Overlay.ToggleCancelled")], null);
+                if (check is { CanRun: true } && !_toolbarSuspended) ShowModCheck(modPath, [T("Overlay.ToggleCancelled")], null);
                 else HideModCheck();
+                ResumeToolbar();
             };
             buttons.Children.Add(close);
             _galleryCheck.Children.Add(buttons);

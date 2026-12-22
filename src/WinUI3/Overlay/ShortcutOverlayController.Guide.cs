@@ -48,6 +48,8 @@ internal sealed partial class ShortcutOverlayController
     {
         if (Window is null || !_shortcuts.OverlayVisible || _clickThrough || Window.ShowsLayer) return;
         _actions.OverlayGuideSeen = true;
+        // The tour points at the panel's parts.
+        SuspendToolbar();
         _guideSteps = GuideSteps();
         _guideIndex = -1;
         if (_guideLayer is null)
@@ -75,6 +77,13 @@ internal sealed partial class ShortcutOverlayController
         _guideLayer = null;
     }
 
+    // Over or skipped by the user: the toolbar comes back, unless a check is waiting below the tour.
+    private void FinishGuide()
+    {
+        EndGuide();
+        if (_modToggleFor is null) ResumeToolbar();
+    }
+
     // Next shown part from the current one, in the given direction; past the end the tour is over.
     private void ShowGuideStep(int direction)
     {
@@ -85,7 +94,7 @@ internal sealed partial class ShortcutOverlayController
             BuildGuideStep(_guideSteps[index], target);
             return;
         }
-        EndGuide();
+        FinishGuide();
     }
 
     private static bool IsGuideTargetShown(FrameworkElement element)
@@ -121,7 +130,7 @@ internal sealed partial class ShortcutOverlayController
         bool last = shownIndex == shownCount;
         var skip = new Button { Content = T("OverlayGuide.Skip"), AllowFocusOnInteraction = false };
         AutomationProperties.SetAutomationId(skip, GuideSkipId);
-        skip.Click += (_, _) => EndGuide();
+        skip.Click += (_, _) => FinishGuide();
         var next = new Button
         {
             Content = last ? T("OverlayGuide.Done") : T("OverlayGuide.Next"), AllowFocusOnInteraction = false,

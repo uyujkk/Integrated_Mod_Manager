@@ -26,6 +26,18 @@ public static class OverlayLayoutPolicy
 {
     public const double DefaultWidth = 420, DefaultMaxHeight = 860, MinimumWidth = 300, MinimumHeight = 120, Margin = 20, SnapDistance = 16;
 
+    /// <summary>The panel as one row (OV-09): its height, and the widths its parts are laid out with.</summary>
+    public const double ToolbarHeight = 40, ToolbarButtonWidth = 32, ToolbarPositionWidth = 34;
+
+    /// <summary>
+    /// How many of the row's less needed buttons (random, undo, menu) fit in a row this wide (DIP, without the window's
+    /// invisible resize frame): none in the narrowest panel, where the character still has room for a short name, and one
+    /// more for every 40 DIP. The default width has two and a readable name.
+    /// </summary>
+    /// <param name="status">A failure's icon is shown and takes the room of one.</param>
+    public static int ToolbarExtras(double width, bool status)
+        => Math.Clamp((int)Math.Floor((width - MinimumWidth) / 40) - (status ? 1 : 0), 0, 3);
+
     /// <summary>Text sizes the compact view offers for the keys; the full view uses the body size (14).</summary>
     public static readonly int[] CompactFontSizes = [12, 14, 16, 18, 20];
 
@@ -43,20 +55,21 @@ public static class OverlayLayoutPolicy
     /// (first use, or its display was unplugged), the top right of <paramref name="fallback"/> at the default size:
     /// the game's display when known (OV-11), else the primary display.
     /// </summary>
+    /// <param name="height">The panel's height when it is not its largest one: a toolbar at the bottom stays there.</param>
     public static (WindowRect Bounds, double MaxHeight, OverlayDisplay Display) Restore(
-        IReadOnlyList<OverlayPlacement> placements, IReadOnlyList<OverlayDisplay> displays, OverlayDisplay fallback)
+        IReadOnlyList<OverlayPlacement> placements, IReadOnlyList<OverlayDisplay> displays, OverlayDisplay fallback, double? height = null)
     {
         OverlayDisplay primary = fallback;
         foreach (OverlayPlacement placement in placements)
         {
             if (Find(displays, placement.Display) is not { } display) continue;
             double maxHeight = Math.Max(MinimumHeight, placement.MaxHeight > 0 ? placement.MaxHeight : DefaultMaxHeight);
-            return (Clamp(Bounds(display, placement.Left, placement.Top, placement.Width, maxHeight), display), maxHeight, display);
+            return (Clamp(Bounds(display, placement.Left, placement.Top, placement.Width, height ?? maxHeight), display), maxHeight, display);
         }
         double scale = primary.Scale;
         double width = Math.Min(DefaultWidth, primary.WorkArea.Width / scale);
         double left = primary.WorkArea.Width / scale - width - Margin;
-        return (Clamp(Bounds(primary, left, Margin, width, DefaultMaxHeight), primary), DefaultMaxHeight, primary);
+        return (Clamp(Bounds(primary, left, Margin, width, height ?? DefaultMaxHeight), primary), DefaultMaxHeight, primary);
     }
 
     /// <summary>The placement to remember for a window on a display (replacing that display's, moved to the front).</summary>
