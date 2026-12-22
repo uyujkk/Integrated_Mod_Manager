@@ -31,7 +31,7 @@ internal sealed partial class ShortcutPanelService
     {
         string relative = Path.GetRelativePath(repository.SourcePath, modPath);
         if (Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal)) return;
-        CountShuffled(relative);
+        CountShuffled(RecentUseKind.Mod, relative);
         AddRecentUse(new RecentUse(repository.Id, RecentUseKind.Mod, relative, string.Empty, relative, DateTimeOffset.UtcNow));
         _services.Configuration.SaveShell();
     }
@@ -39,6 +39,7 @@ internal sealed partial class ShortcutPanelService
     /// <summary>A combination preset, or an outfit of <paramref name="character"/>, was restored and its deployment checked.</summary>
     public void RecordCombinationUse(WorkspaceRepository repository, string presetId, string name, string? character = null)
     {
+        if (character is not null) CountShuffled(RecentUseKind.Outfit, presetId);
         AddRecentUse(new RecentUse(repository.Id, character is null ? RecentUseKind.Combination : RecentUseKind.Outfit, character ?? string.Empty,
             presetId, name, DateTimeOffset.UtcNow));
         _services.Configuration.SaveShell();
@@ -46,7 +47,10 @@ internal sealed partial class ShortcutPanelService
 
     /// <summary>A state slot became the game's current one. The caller saves the settings, with the slot's own change.</summary>
     public void RecordSlotUse(ModPersistentSlot slot)
-        => AddRecentUse(new RecentUse(slot.RepositoryId, RecentUseKind.Slot, slot.ModRelativePath, slot.Id, slot.Name, DateTimeOffset.UtcNow));
+    {
+        CountShuffled(RecentUseKind.Slot, slot.Id);
+        AddRecentUse(new RecentUse(slot.RepositoryId, RecentUseKind.Slot, slot.ModRelativePath, slot.Id, slot.Name, DateTimeOffset.UtcNow));
+    }
 
     private void AddRecentUse(RecentUse use) => _shortcuts.OverlayRecents = OverlayRecents.Add(_shortcuts.OverlayRecents, use);
 

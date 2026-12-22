@@ -80,8 +80,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private StackPanel? _slotList;
     private ScrollViewer? _slotScroll;
     private TextBlock? _slotHeader;
-    private Border? _slotHeaderLabel;
+    private Grid? _slotHeaderRow;
     private Button? _frameButton, _galleryButton, _slotSwitchOnButton;
+    private Button? _slotShuffleButton;
     private Grid? _slotActions;
     private string _slotSignature = string.Empty;
     // Automatic contrast: the user's colour comes back as soon as the condition ends.
@@ -250,7 +251,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         if (_clickThrough) SetClickThrough(false);
         if (!_shortcuts.OverlayVisible) Open();
         if (Window is null) return;
-        bool slots = action is OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot;
+        bool slots = action is OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot or OverlayHotkeyAction.RandomSlot;
         ShowPage(slots ? OverlayPage.Presets : OverlayPage.Mods);
         Refresh(bindingsChanged: true);
         if (reason is not null)
@@ -264,6 +265,13 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case OverlayHotkeyAction.OriginalLook: await BeginRestoreOriginalAsync(); break;
             case OverlayHotkeyAction.UndoLast: await BeginUndoLastAsync(); break;
         }
+    }
+
+    /// <summary>Opens the overlay with the check of an outfit a hotkey picked (OV-33).</summary>
+    public async Task ReviewOutfitAsync(string character, OverlayOutfit outfit)
+    {
+        await ReviewAsync(OverlayHotkeyAction.RandomOutfit);
+        if (Window is not null) await BeginOutfitAsync(character, outfit);
     }
 
     public void Refresh(bool bindingsChanged = false)
@@ -1185,8 +1193,23 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled
         };
-        _slotHeaderLabel = Label(_slotHeader);
-        panel.Children.Add(_slotHeaderLabel);
+        // A random slot (OV-33), beside the header: a third button in the row below left the other two no room for their
+        // text in a narrow panel. Values only: which Mods are enabled does not change.
+        _slotShuffleButton = ActionButton(string.Empty, () => _ = _actions.RunAsync("Overlay random slot", _actions.SwitchRandomSlotAsync));
+        _slotShuffleButton.Content = new FontIcon { Glyph = "\uE8B1", FontSize = 12 };
+        _slotShuffleButton.Foreground = TextBrush;
+        _slotShuffleButton.Padding = new Thickness(10, 4, 10, 5);
+        _slotShuffleButton.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetAutomationId(_slotShuffleButton, "OverlaySlotShuffle");
+        AutomationProperties.SetName(_slotShuffleButton, T("Overlay.ShuffleSlot"));
+        ToolTipService.SetToolTip(_slotShuffleButton, T("Overlay.ShuffleSlot") + "\n" + T("Overlay.ShuffleSlotHint"));
+        _slotHeaderRow = new Grid { ColumnSpacing = 8 };
+        _slotHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _slotHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_slotShuffleButton, 1);
+        _slotHeaderRow.Children.Add(Label(_slotHeader));
+        _slotHeaderRow.Children.Add(_slotShuffleButton);
+        panel.Children.Add(_slotHeaderRow);
         // With slots saved and hot switching off, one click turns it on: the same setting as on the Shortcuts page,
         // saved with the others. Turning it on only lists the slots; nothing is written or sent until one is clicked.
         _slotSwitchOnButton = ActionButton(T("Overlay.TurnOnSlotSwitching"), () => _shortcuts.OverlaySlotSwitchEnabled = true);
@@ -1239,11 +1262,12 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         // Three cases say what to do next (OV-02): no Mod chosen, no slots saved for it, or slots saved with switching
         // off. With switching off and no Mod chosen there is nothing to say.
         bool listed = switching && slots.Length > 0;
-        _slotHeaderLabel!.Visibility = switching || relative is not null ? Visibility.Visible : Visibility.Collapsed;
+        _slotHeaderRow!.Visibility = switching || relative is not null ? Visibility.Visible : Visibility.Collapsed;
         _slotSwitchOnButton!.Visibility = !switching && relative is not null && saved.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _slotScroll.Visibility = listed ? Visibility.Visible : Visibility.Collapsed;
         _slotActions!.Visibility = listed ? Visibility.Visible : Visibility.Collapsed;
         _galleryButton!.IsEnabled = slots.Length > 0;
+        _slotShuffleButton!.Visibility = slots.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         _frameButton!.IsEnabled = current is not null;
         _slotHeader.Text = relative is null ? T("Overlay.SlotsChooseAMod")
             : saved.Length == 0 ? T("Overlay.SlotsSaveOneFirst", T("ShortcutPanel.SavePreset"), T("ShortcutPanel.SaveSingleModPreset"))

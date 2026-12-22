@@ -11,8 +11,9 @@ public enum ShuffleEmpty
 }
 
 /// <summary>
-/// Picks one of a character's Mods at random (OV-24). In a round each Mod comes once before any comes again, and the one
-/// in use is never picked. Which Mods can come is worked out anew each time, so a change of the favourites or the
+/// Picks one of a character's Mods at random (OV-24), and one of its outfits or a Mod's slots (OV-33). In a round each comes
+/// once before any comes again. The one in use is never picked, and the one in use when the round began counts as having
+/// come: going back to it at the second press would look like a repeat. Which Mods can come is worked out anew each time, so a change of the favourites or the
 /// exclusions counts at once and a round goes on with what is left. A pick counts only once it was switched to
 /// (<see cref="Count"/>): one that failed or was cancelled can come again. Rounds are kept while the app runs.
 /// </summary>
@@ -46,10 +47,12 @@ public sealed class ModShuffle
     }
 
     /// <summary>The Mod was switched to. One that came before in this round is the first of the next.</summary>
-    public void Count(string round, string mod)
+    /// <param name="before">What was in use until then.</param>
+    public void Count(string round, string mod, IEnumerable<string> before)
     {
         if (!_rounds.TryGetValue(round, out HashSet<string>? used)) _rounds[round] = used = new(StringComparer.OrdinalIgnoreCase);
         if (used.Contains(mod)) used.Clear();
+        used.UnionWith(before);
         used.Add(mod);
     }
 }

@@ -185,6 +185,16 @@ internal interface IShortcutOverlayActions
     /// </summary>
     (ShortcutModOption? Mod, string? Reason) PickRandomMod(string character);
 
+    /// <summary>
+    /// A random outfit of the character that is not worn, has all its Mods and has not come yet in this round (OV-33), or why
+    /// there is none. It counts once it is worn; nothing is changed here.
+    /// </summary>
+    /// <param name="shown">The outfit whose check is open, so that asking again brings another.</param>
+    (OverlayOutfit? Outfit, string? Reason) PickRandomOutfit(string character, string? shown);
+
+    /// <summary>Switches to another slot of the shown Mod at random (OV-33): values only, no Mod changes.</summary>
+    Task SwitchRandomSlotAsync();
+
     /// <summary>The character's outfits in the selected repository, by name (OV-30).</summary>
     IReadOnlyList<OverlayOutfit> Outfits(string character);
 

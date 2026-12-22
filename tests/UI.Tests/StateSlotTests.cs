@@ -359,7 +359,8 @@ public sealed class StateSlotTests
         using AppSession app = AppSession.Configured((shell, session) =>
         {
             ValidSlots(shell, session);
-            shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 3, ["Modifiers"] = 7, ["Key"] = 0x75 });
+            shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 3, ["Modifiers"] = 7, ["Key"] = 0x75 },
+                new JsonObject { ["Action"] = 8, ["Modifiers"] = 7, ["Key"] = 0x76 });
         }).Start();
         Window overlay = OpenOverlay(app);
         ArmTarget(overlay);
@@ -382,9 +383,48 @@ public sealed class StateSlotTests
         Assert.Equal(1, File.ReadAllLines(keys).Count(key => key == "F10"));
         Thread.Sleep(1500);
         Assert.Equal(title, HotApplyBar(overlay).Title);
+
+        // The random slot's hotkey (OV-33) does the same with a slot that is not the current one.
+        WaitUntil(() => !File.GetAttributes(UserIni(app)).HasFlag(FileAttributes.ReadOnly), "ready for the next", 20);
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.SHIFT, VirtualKeyShort.F7);
+        WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) != title && _lastSeen.EndsWith(" · " + app.Text("Overlay.HotApplyCheckInGame"), StringComparison.Ordinal),
+            "a random slot by hotkey");
+        Assert.Equal(2, File.ReadAllLines(keys).Count(key => key == "F10"));
         AssertOthersUntouched(app);
         app.AssertNoErrors();
         File.Delete(keys);
+    }
+
+    // OV-33: the random slot button goes through the Mod's other slots, each once, and changes values only: no file of the
+    // loader's Mods folder is written.
+    [Fact]
+    public void Overlay_ARandomSlotIsAnotherEachTime_AndDeploysNothing()
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = AppSession.Configured(ValidSlots).Start();
+        string mods = Path.Combine(app.TestData, "Loader", "Mods");
+        string Deployed() => string.Join("|", new DirectoryInfo(mods).EnumerateFileSystemInfos("*", SearchOption.AllDirectories)
+            .Select(entry => entry.FullName + entry.LastWriteTimeUtc.Ticks + entry.CreationTimeUtc.Ticks).Order(StringComparer.Ordinal));
+        string before = Deployed();
+        Window overlay = OpenOverlay(app);
+        ArmTarget(overlay);
+        AutomationElement shuffle = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySlotShuffle"), "the random slot button");
+
+        // Everyday is the current one; Battle, Casual and the automatic Default slot come before it does again.
+        string check = " · " + app.Text("Overlay.HotApplyCheckInGame");
+        var picks = new List<string> { "Everyday" };
+        for (int turn = 0; turn < 3; turn++)
+        {
+            WaitUntil(() => shuffle.IsEnabled && !File.GetAttributes(UserIni(app)).HasFlag(FileAttributes.ReadOnly), "ready for the next", 20);
+            Thread.Sleep(400);
+            shuffle.Click();
+            WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title).EndsWith(check, StringComparison.Ordinal) && _lastSeen != picks[^1] + check, "another slot", 20);
+            picks.Add(_lastSeen![..^check.Length]);
+        }
+        Assert.Equal(4, picks.Distinct().Count());
+        Assert.Equal(before, Deployed());
+        AssertOthersUntouched(app);
+        app.AssertNoErrors();
     }
 
     // OV-08: F10 that did not go out (the window closed) is a failure, not "applied"; the values stay written and

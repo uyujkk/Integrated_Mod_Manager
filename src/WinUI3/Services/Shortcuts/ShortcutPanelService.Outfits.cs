@@ -43,9 +43,11 @@ internal sealed partial class ShortcutPanelService
         foreach (SharedOutfitMod shared in change.Shared)
             lines.Add(shared.Kept ? T("Outfits.WillKeepShared", OverlayModGallery.NameOf(shared.Mod), string.Join(separator, shared.Characters))
                 : T("Outfits.WillUseShared", OverlayModGallery.NameOf(shared.Mod), string.Join(separator, shared.Characters)));
+        bool plain = change.Shared.Count == 0;
         if (plan.Restore.Preview.CanRestore && _services.ShellSettings.EnableConflictDetection)
         {
             CombinationConflicts conflicts = await _services.CombinationRestore.FindConflictsAsync(plan.Restore);
+            plain &= !conflicts.Any;
             foreach ((string heading, IReadOnlyList<string> found) in _services.Install.ConflictSections(conflicts.Files, conflicts.Ini))
             {
                 lines.Add(heading);
@@ -54,7 +56,7 @@ internal sealed partial class ShortcutPanelService
             }
         }
         if (outfit.IncludesPersistentState && outfit.PersistentStates.Any(state => state.Values.Count > 0)) lines.Add(T("Outfits.ValuesInMainWindow"));
-        return new(true, title, lines, plan.Restore.Preview.CanRestore, plan, Wears: true);
+        return new(true, title, lines, plan.Restore.Preview.CanRestore, plan, OnlyReplaces: plain, Wears: true);
     }
 
     private async Task<ModToggleOutcome> RunOutfitAsync(OutfitApplyPlan plan)
