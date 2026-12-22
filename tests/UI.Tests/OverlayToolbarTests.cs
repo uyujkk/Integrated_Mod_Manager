@@ -80,10 +80,10 @@ public sealed class OverlayToolbarTests
         Assert.Null(Find(overlay, "OverlayModsTab"));
 
         string[] always = ["OverlayToolbarPrevious", "OverlayToolbarNext", "OverlayToolbarRestore", "OverlayCloseButton"];
-        string[] extras = ["OverlayToolbarShuffle", "OverlayToolbarUndo", "OverlayMoreButton"];
+        string[] extras = ["OverlayToolbarShuffle", "OverlayToolbarUndo", "OverlayMoreButton", "OverlayBallButton"];
         // The window's width with its invisible frame, from the narrowest on.
-        int[] widths = [300, 360, 400, 440];
-        for (int fits = 0; fits <= 3; fits++)
+        int[] widths = [300, 360, 400, 440, 480];
+        for (int fits = 0; fits < widths.Length; fits++)
         {
             Width(overlay, widths[fits]);
             string at = $"with {fits} more — {Row(overlay)}";

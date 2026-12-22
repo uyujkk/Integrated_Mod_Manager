@@ -28,6 +28,8 @@ public sealed class BetaShellConfig
     public int? OverlayCompactFontSize { get; set; }
     /// <summary>The overlay's place and size on each display, last used first.</summary>
     public List<IntegratedModManager.Core.Layout.OverlayPlacement>? OverlayPlacements { get; set; }
+    /// <summary>Where the overlay's ball was on each display (OV-10).</summary>
+    public List<IntegratedModManager.Core.Layout.OverlayPlacement>? OverlayBallPlacements { get; set; }
     /// <summary>The Mods starred on the overlay's Mods page, by repository and path (OV-05).</summary>
     public List<IntegratedModManager.Core.Shortcuts.OverlayFavorite>? OverlayFavoriteMods { get; set; }
     /// <summary>

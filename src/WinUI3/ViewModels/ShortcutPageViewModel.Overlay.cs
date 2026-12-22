@@ -19,6 +19,7 @@ public sealed partial class ShortcutPageViewModel
     private string _overlayTextColor = "#FFFFFF";
     private bool _overlayCompactView;
     private bool _overlayToolbar;
+    private IReadOnlyList<OverlayPlacement> _overlayBallPlacements = [];
     private IReadOnlyList<OverlayPlacement> _overlayPlacements = [];
     private IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> _overlayFavorites = [];
     private IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> _shuffleExcluded = [];
@@ -50,6 +51,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Where the overlay was on each display, last used first (OverlayLayoutPolicy).</summary>
     public IReadOnlyList<OverlayPlacement> OverlayPlacements { get => _overlayPlacements; set => SetProperty(ref _overlayPlacements, value ?? []); }
+
+    /// <summary>Where the overlay was on each display while put away as a ball (OV-10); only the place counts.</summary>
+    public IReadOnlyList<OverlayPlacement> OverlayBallPlacements { get => _overlayBallPlacements; set => SetProperty(ref _overlayBallPlacements, value ?? []); }
 
     /// <summary>The Mods starred on the overlay's Mods page, by repository and path (OV-05).</summary>
     public IReadOnlyList<IntegratedModManager.Core.Shortcuts.OverlayFavorite> OverlayFavorites

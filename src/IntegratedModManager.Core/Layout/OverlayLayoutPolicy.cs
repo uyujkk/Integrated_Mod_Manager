@@ -30,13 +30,37 @@ public static class OverlayLayoutPolicy
     public const double ToolbarHeight = 40, ToolbarButtonWidth = 32, ToolbarPositionWidth = 34;
 
     /// <summary>
-    /// How many of the row's less needed buttons (random, undo, menu) fit in a row this wide (DIP, without the window's
+    /// How many of the row's less needed buttons (random, undo, menu, ball) fit in a row this wide (DIP, without the window's
     /// invisible resize frame): none in the narrowest panel, where the character still has room for a short name, and one
     /// more for every 40 DIP. The default width has two and a readable name.
     /// </summary>
     /// <param name="status">A failure's icon is shown and takes the room of one.</param>
     public static int ToolbarExtras(double width, bool status)
-        => Math.Clamp((int)Math.Floor((width - MinimumWidth) / 40) - (status ? 1 : 0), 0, 3);
+        => Math.Clamp((int)Math.Floor((width - MinimumWidth) / 40) - (status ? 1 : 0), 0, 4);
+
+    /// <summary>The panel put away as a ball (OV-10): its size, and how far the pointer goes before that is a drag and no click (DIP).</summary>
+    public const double BallSize = 48, DragDistance = 4;
+
+    public static bool IsDrag(int x, int y, double scale) => Math.Max(Math.Abs(x), Math.Abs(y)) > DragDistance * scale;
+
+    /// <summary>
+    /// Where the ball appears: its last place on the panel's display, else the panel's top right corner, where the button
+    /// that puts it away is; wholly inside the work area. Without places it keeps a ball itself on a connected display.
+    /// </summary>
+    public static WindowRect BallBounds(IReadOnlyList<OverlayPlacement> places, IReadOnlyList<OverlayDisplay> displays, WindowRect panel, int width, int height)
+    {
+        var ball = new WindowRect(panel.X + panel.Width - width, panel.Y, width, height);
+        if (DisplayOf(displays, panel) is not { } display) return ball;
+        if (places.FirstOrDefault(place => place.Display == display.Key) is { } place)
+        {
+            ball = ball with
+            {
+                X = display.WorkArea.X + (int)Math.Round(place.Left * display.Scale),
+                Y = display.WorkArea.Y + (int)Math.Round(place.Top * display.Scale)
+            };
+        }
+        return Clamp(ball, display);
+    }
 
     /// <summary>Text sizes the compact view offers for the keys; the full view uses the body size (14).</summary>
     public static readonly int[] CompactFontSizes = [12, 14, 16, 18, 20];

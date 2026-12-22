@@ -168,6 +168,7 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Shortcuts.OverlayCompactView = config?.OverlayCompactView ?? false;
             _services.Shortcuts.OverlayToolbar = config?.OverlayToolbar ?? false;
             _services.Shortcuts.OverlayPlacements = config?.OverlayPlacements ?? [];
+            _services.Shortcuts.OverlayBallPlacements = config?.OverlayBallPlacements ?? [];
             _services.Shortcuts.OverlayFavorites = config?.OverlayFavoriteMods?
                 .Where(favorite => favorite is { RepositoryId.Length: > 0, RelativePath.Length: > 0 }).ToList() ?? [];
             _services.Shortcuts.ShuffleExcluded = config?.OverlayShuffleExcluded?
@@ -500,6 +501,7 @@ internal sealed class ConfigurationService(AppServices services)
                 OverlayCompactView = _services.Shortcuts.OverlayCompactView,
                 OverlayToolbar = _services.Shortcuts.OverlayToolbar,
                 OverlayPlacements = _services.Shortcuts.OverlayPlacements.Count == 0 ? null : _services.Shortcuts.OverlayPlacements.ToList(),
+                OverlayBallPlacements = _services.Shortcuts.OverlayBallPlacements.Count == 0 ? null : _services.Shortcuts.OverlayBallPlacements.ToList(),
                 OverlayFavoriteMods = _services.Shortcuts.OverlayFavorites.Count == 0 ? null : _services.Shortcuts.OverlayFavorites.ToList(),
                 OverlayShuffleExcluded = _services.Shortcuts.ShuffleExcluded.Count == 0 ? null : _services.Shortcuts.ShuffleExcluded.ToList(),
                 OverlayShuffleFavoritesOnly = _services.Shortcuts.ShuffleFavoritesOnly,

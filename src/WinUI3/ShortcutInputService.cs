@@ -178,6 +178,9 @@ internal sealed class ShortcutInputService : IDisposable
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
     }
 
+    /// <summary>The key is down now, whichever window gets it.</summary>
+    internal static bool IsKeyDown(uint key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
+
     /// <summary>The usable chord the user holds down now, read from the keys themselves; null when there is none.</summary>
     internal static HotkeyChord? HeldChord()
     {

@@ -46,7 +46,7 @@ internal sealed partial class ShortcutOverlayController
     /// <summary>Starts the tour (again). The first open starts it once; the ⋯ menu starts it any time.</summary>
     public void StartGuide()
     {
-        if (Window is null || !_shortcuts.OverlayVisible || _clickThrough || Window.ShowsLayer) return;
+        if (Window is null || !_shortcuts.OverlayVisible || _clickThrough || Window.ShowsLayer || BallShown) return;
         _actions.OverlayGuideSeen = true;
         // The tour points at the panel's parts.
         SuspendToolbar();

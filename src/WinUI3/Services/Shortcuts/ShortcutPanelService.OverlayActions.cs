@@ -146,6 +146,9 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
         if (!active && _shortcuts.SelectedTarget is ShortcutTarget target) ShortcutInputService.FocusTarget(target);
     }
 
+    ImageSource? IShortcutOverlayActions.CharacterPicture(string character)
+        => _services.Workspace.Characters.All.FirstOrDefault(item => string.Equals(item.Name, character, StringComparison.OrdinalIgnoreCase))?.AvatarImageSource;
+
     Task IShortcutOverlayActions.SwitchSlotAsync(string slotId, string modPath) => _services.Slots.SwitchSlotFromOverlayAsync(slotId, modPath);
 
     Task IShortcutOverlayActions.RetryReloadAsync() => _services.Slots.RetryOverlayReloadAsync();

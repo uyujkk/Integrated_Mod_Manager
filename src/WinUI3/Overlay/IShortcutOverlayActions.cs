@@ -130,6 +130,9 @@ internal interface IShortcutOverlayActions
     /// <summary>A Mod's picture for the Mods page (OV-04), decoded small; null when it has none or it cannot be read.</summary>
     Task<ImageSource?> LoadModPictureAsync(string modPath, int decodeWidth);
 
+    /// <summary>The avatar the main window shows for the character's folder; null when it has none or it is not loaded yet (OV-10).</summary>
+    ImageSource? CharacterPicture(string character);
+
     /// <summary>
     /// Reads what enabling or disabling the Mod would do, with the main window's checks (OV-14): its links of the same
     /// character, shared files and INI sections, and folders IMM did not make, which only the main window handles.
