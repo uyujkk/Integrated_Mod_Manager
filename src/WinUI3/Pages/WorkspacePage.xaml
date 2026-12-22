@@ -303,12 +303,9 @@
                                         </Button>
                                         <TextBlock x:Name="RepositoryModTitleTextBlock" Grid.Column="1" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
                                                 MaxLines="1" TextTrimming="CharacterEllipsis" />
-                                        <!-- The character's outfits (OV-30): the menu is filled when it opens. -->
-                                        <DropDownButton x:Name="CharacterOutfitsButton" Grid.Column="2" Height="32" MinHeight="32" Padding="10,2,8,3" CornerRadius="4">
-                                            <DropDownButton.Flyout>
-                                                <MenuFlyout x:Name="CharacterOutfitsMenu" Placement="BottomEdgeAlignedRight" Opening="OnCharacterOutfitsOpening" />
-                                            </DropDownButton.Flyout>
-                                        </DropDownButton>
+                                        <!-- The character's outfits (OV-30): each click makes a new menu. -->
+                                        <DropDownButton x:Name="CharacterOutfitsButton" Grid.Column="2" Height="32" MinHeight="32" Padding="10,2,8,3" CornerRadius="4"
+                                                Click="OnCharacterOutfitsClicked" />
                                         <Button x:Name="RenameFirstLevelButton" x:FieldModifier="internal" Grid.Column="3" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="5" CornerRadius="4"
                                                 Click="OnRenameFirstLevelClicked" Style="{StaticResource SecondaryButtonStyle}">
                                             <FontIcon FontSize="16" Glyph="&#xE70F;" />

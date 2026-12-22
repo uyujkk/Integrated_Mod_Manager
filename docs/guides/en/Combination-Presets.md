@@ -48,6 +48,7 @@ A combination preset covers the whole repository. An **outfit** covers one chara
 - **Shared Mods:** a weapon or effect that another character's outfit uses too is named and stays enabled.
 - **Missing Mods**, deleted or with a renamed folder, are named, and the outfit cannot be applied until you save it again with **Update or rename…**. Renaming a character in the app updates its outfits.
 - **Pictures and stars:** each outfit's menu has **Star** and **Set preview**, from what the game shows now or a local file. The app keeps only its own reduced copy: changing or clearing it touches neither the original file, the outfit nor any other outfit, also one of the same name. Starred outfits come first, and **Only starred outfits** at the end of the menu hides the others.
+- **To another computer:** each outfit's menu has **Export to a file…**, and the menu ends with **Import an outfit from a file…**. The file (`.imm-outfit.json`) holds the Mods' relative paths and values, not the Mods, the picture, the star or where your folders are. On import you choose the character, so its folder may have another name there; missing Mods are listed and stay in the outfit, which can be applied once they are in the repository. A taken name gets a number and nothing is replaced, and importing enables no Mod. A file from a newer version, or with a path outside the repository, is refused.
 - The overlay's **Mods** page saves and applies outfits as well, changing only the Mods; see [Shortcut Panel](Shortcut-Panel.md).
 
 ## Sharing a preset without Mod files
