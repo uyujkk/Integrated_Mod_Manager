@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
@@ -68,6 +69,37 @@ public sealed class OverlayTests
         AppSession.Invoke(SmokeTests.OverlayMenuItem(app, overlay, "OverlayCompactButton"));
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         WaitUntil(() => Math.Abs(Bounds(overlay).Height - full) <= 4, "as tall as before");
+        app.AssertNoErrors();
+    }
+
+    // At 10 % the background is a tenth of the theme's colour over what is behind the overlay, whatever that is.
+    [Theory]
+    [InlineData("light", 0xF9)]
+    [InlineData("dark", 0x28)]
+    public void Overlay_ShowsWhatIsBehindIt_InEveryTheme(string theme, int background)
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            shell["ThemePreference"] = theme;
+            shell["ShortcutOverlayOpacity"] = 10;
+        }).Start();
+        using Bitmap before = Capture.Screen().Bitmap;
+        Window overlay = OpenOverlay(app);
+        Rectangle box = Bounds(overlay);
+        // Between the panel's controls and its right edge, inside the window's invisible frame.
+        AutomationElement close = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayCloseButton"), "close");
+        int inset = (box.Right - close.BoundingRectangle.Right) / 2 + 4;
+        using Bitmap shown = Capture.Screen().Bitmap;
+        foreach (int part in new[] { 2, 3, 4 })
+        {
+            var at = new Point(box.Right - inset, box.Top + box.Height * part / 5);
+            Color behind = before.GetPixel(at.X, at.Y), seen = shown.GetPixel(at.X, at.Y);
+            void Mixed(int was, int now) => Assert.True(Math.Abs(was * .9 + background * .1 - now) <= 20, $"{theme} at {at} of {box}: {behind} became {seen}");
+            Mixed(behind.R, seen.R);
+            Mixed(behind.G, seen.G);
+            Mixed(behind.B, seen.B);
+        }
         app.AssertNoErrors();
     }
 

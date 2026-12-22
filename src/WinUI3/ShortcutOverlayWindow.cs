@@ -85,7 +85,9 @@ internal sealed class ShortcutOverlayWindow : Window
         Grid.SetRow((FrameworkElement)content, 1);
         rootGrid.Children.Add(titleBar);
         rootGrid.Children.Add(content);
-        Content = rootGrid;
+        // The window itself is dark in every theme, the panel in it has the app's: under a light one the system fills the
+        // window with white first, and only black leaves the game to be seen through the background.
+        Content = new Grid { RequestedTheme = ElementTheme.Dark, Children = { rootGrid } };
         handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         titleBar.SizeChanged += (_, _) => UpdateDragRegions();
         rootGrid.LayoutUpdated += (_, _) => UpdateDragRegions();
