@@ -240,6 +240,26 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         catch (Exception ex) { _actions.LogIssue("Toggle shortcut overlay", ex); }
     }
 
+    /// <summary>
+    /// Opens the overlay with the check of a hotkey's action (OV-23): something is for the user to decide or to know, so
+    /// the action did not run. Slots are shown on their page, where switching is turned on and says what is missing.
+    /// </summary>
+    public async Task ReviewAsync(OverlayHotkeyAction action)
+    {
+        if (_clickThrough) SetClickThrough(false);
+        if (!_shortcuts.OverlayVisible) Open();
+        if (Window is null) return;
+        bool slots = action is OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot;
+        ShowPage(slots ? OverlayPage.Presets : OverlayPage.Mods);
+        Refresh(bindingsChanged: true);
+        switch (action)
+        {
+            case OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod: await BeginModToggleAsync(_shortcuts.SelectedMod, stepping: true); break;
+            case OverlayHotkeyAction.OriginalLook: await BeginRestoreOriginalAsync(); break;
+            case OverlayHotkeyAction.UndoLast: await BeginUndoLastAsync(); break;
+        }
+    }
+
     public void Refresh(bool bindingsChanged = false)
     {
         if (Window is not null && _shortcuts.OverlayVisible) UpdateControls(bindingsChanged);

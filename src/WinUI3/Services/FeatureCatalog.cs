@@ -151,6 +151,8 @@ internal static class FeatureCatalog
             "ShortcutsOpenOverlayButton", "ShortcutsOverlayExpander", "", null, Wide: true),
         new("OverlayHotkey", 6, PrimarySection.Shortcuts, "\uE765", T("Features.OverlayHotkey"), T("Features.OverlayHotkey.Where"), T("Features.OverlayHotkey.Words"),
             "ShortcutsHotkeyCard", "ShortcutsOverlayExpander", "", null),
+        new("ActionHotkeys", 6, PrimarySection.Shortcuts, "\uE92E", T("Features.ActionHotkeys"), T("Features.ActionHotkeys.Where"), T("Features.ActionHotkeys.Words"),
+            "ShortcutsActionHotkeysExpander", null, "", null),
         new("OverlayLook", 6, PrimarySection.Shortcuts, "\uE790", T("Features.OverlayLook"), T("Features.OverlayLook.Where"), T("Features.OverlayLook.Words"),
             "ShortcutsOverlayLookExpander", null, "", null),
         new("OverlaySlots", 6, PrimarySection.Shortcuts, "\uE8AB", T("Features.OverlaySlots"), T("Features.OverlaySlots.Where"), T("Features.OverlaySlots.Words"),

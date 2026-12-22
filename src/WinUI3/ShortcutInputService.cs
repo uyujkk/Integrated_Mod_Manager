@@ -160,6 +160,47 @@ internal sealed class ShortcutInputService : IDisposable
     }
 
     internal static bool IsTargetForeground(ShortcutTarget target) => Matches(target) && GetForegroundWindow() == target.Handle;
+    internal static nint ForegroundWindow => GetForegroundWindow();
+
+    /// <summary>The chosen window is still the same process's window.</summary>
+    internal static bool IsRunning(ShortcutTarget target) => Matches(target);
+
+    /// <summary>The window belongs to a game the manager knows by its process.</summary>
+    internal static bool IsGameWindow(nint window)
+    {
+        GetWindowThreadProcessId(window, out uint pid);
+        if (pid == 0 || pid == Environment.ProcessId) return false;
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            return GameWindowDetection.Find([new GameWindowCandidate(process.ProcessName, string.Empty)]) == 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>The usable chord the user holds down now, read from the keys themselves; null when there is none.</summary>
+    internal static HotkeyChord? HeldChord()
+    {
+        static bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+        uint modifiers = (Down(0x11) ? HotkeyChord.Control : 0) | (Down(0x12) ? HotkeyChord.Alt : 0) | (Down(0x10) ? HotkeyChord.Shift : 0);
+        if (modifiers == 0) return null;
+        for (uint key = 0x21; key <= 0x7B; key++)
+            if (new HotkeyChord(modifiers, key) is { IsValid: true } chord && Down((int)key)) return chord;
+        return null;
+    }
+
+    /// <summary>Waits until Ctrl, Alt, Shift and the Windows keys are up; false when one is still held at the end.</summary>
+    internal static async Task<bool> WaitForModifiersReleasedAsync(TimeSpan limit)
+    {
+        long until = Environment.TickCount64 + (long)limit.TotalMilliseconds;
+        while (new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0))
+        {
+            if (Environment.TickCount64 >= until) return false;
+            await Task.Delay(25);
+        }
+        return true;
+    }
+
     internal static bool FocusTarget(ShortcutTarget target)
     {
         if (!Matches(target)) return false;
