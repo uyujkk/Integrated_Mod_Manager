@@ -80,6 +80,12 @@ public sealed class CharacterRenameTests
                 })
             });
             shell["DefaultSlotSeeds"] = new JsonObject { ["ui-repository"] = new JsonArray(@"TestCharacter\TestModA") };
+            // Another character's outfit that borrows the Mod, and one of the renamed character (OV-30).
+            shell["CharacterOutfits"] = new JsonArray(new[] { "TestCharacter", "Mia" }.Select(character => (JsonNode)new JsonObject
+            {
+                ["Id"] = "of-" + character, ["RepositoryId"] = "ui-repository", ["Character"] = character, ["Name"] = "Look",
+                ["ModRelativePaths"] = new JsonArray(@"TestCharacter\TestModA"), ["IncludesPersistentState"] = false, ["PersistentStates"] = new JsonArray()
+            }).ToArray());
             // The overlay's lists (OV-05, OV-06): the same path in another repository is another Mod.
             shell["OverlayFavoriteMods"] = new JsonArray(new[] { "ui-repository", "other-repository" }.Select(repository => (JsonNode)new JsonObject
             {
@@ -120,6 +126,9 @@ public sealed class CharacterRenameTests
 
         Assert.Equal([@"RenamedCharacter\TestModA", @"TestCharacter\TestModA"], saved["OverlayFavoriteMods"]!.AsArray().Select(item => (string?)item!["RelativePath"]));
         Assert.Equal([@"RenamedCharacter\TestModA", @"TestCharacter\TestModA"], saved["OverlayRecentUses"]!.AsArray().Select(item => (string?)item!["ModPath"]));
+
+        Assert.Equal([@"RenamedCharacter: RenamedCharacter\TestModA", @"Mia: RenamedCharacter\TestModA"],
+            saved["CharacterOutfits"]!.AsArray().Select(outfit => $"{outfit!["Character"]}: {outfit["ModRelativePaths"]![0]}"));
 
         string[] config = File.ReadAllLines(Path.Combine(app.AppFolder, "config.ini"));
         string[] Decoded(string key) => [.. config.Where(line => line.StartsWith(key, StringComparison.Ordinal))

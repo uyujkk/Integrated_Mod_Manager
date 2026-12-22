@@ -37,6 +37,7 @@ internal sealed class CharacterRenameReferences(AppServices services, WorkspaceR
     private void MigrateCharacterReferences(CharacterRenamePlan plan)
     {
         services.Combinations.RenameCharacter(repository, plan, _log);
+        services.Outfits.RenameCharacter(repository, plan, _log);
         services.Slots.RenameCharacter(repository, plan, _log);
         services.ShortcutPanel.RenameCharacterInOverlayLists(repository, plan, _log);
 

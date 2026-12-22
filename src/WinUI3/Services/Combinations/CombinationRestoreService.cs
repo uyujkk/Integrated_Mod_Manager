@@ -10,7 +10,7 @@ namespace ModFolderCopier.WinUI;
 /// </summary>
 internal sealed record CombinationRestorePlan(
     string ProfileId, string ProfileName, WorkspaceRepository Repository, CombinationRestoreRequest Request, CombinationRestorePreview Preview,
-    IReadOnlyDictionary<string, string> PreviewedExternal);
+    IReadOnlyDictionary<string, string> PreviewedExternal, string? Character = null);
 
 /// <summary>Files and INI sections the preset's Mods share with what stays or with each other.</summary>
 internal sealed record CombinationConflicts(IReadOnlyList<string> Files, IReadOnlyList<(string? Candidate, ModIniConflictSummary Summary)> Ini)
@@ -58,7 +58,7 @@ internal sealed class CombinationRestoreService(AppServices services)
         _services.Install.SaveCopyRecordsIfChanged();
         foreach (var issue in preview.Issues.Where(issue => issue.Error is not null))
             AppLog.LogApplicationIssue("Combination preview: " + issue.Code, issue.Error!);
-        return new(profile.Id, profile.Name, repository, request, preview, previewedExternal);
+        return new(profile.Id, profile.Name, repository, request, preview, previewedExternal, profile.Character);
     }
 
     /// <summary>
@@ -196,7 +196,7 @@ internal sealed class CombinationRestoreService(AppServices services)
             ReviewMarksSaved recordsSaved = affected.Length > 0 && _services.Install.CopyRecordsChangedSince(recordsBefore)
                 ? _services.Install.SaveRecordsOrMarkForReview(repository, affected)
                 : ReviewMarksSaved.InSettings;
-            _services.ShortcutPanel.RecordCombinationUse(repository, plan.ProfileId, plan.ProfileName);
+            _services.ShortcutPanel.RecordCombinationUse(repository, plan.ProfileId, plan.ProfileName, plan.Character);
             await _services.ShortcutPanel.RefreshDeployedModsAsync();
             return new(true, true, actual.Count, runtimePlan?.Values.Count ?? 0, stateBackup, _services.Install.RecordsNotSavedNote(recordsSaved, affected), []);
         }

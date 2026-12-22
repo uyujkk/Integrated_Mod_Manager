@@ -64,6 +64,9 @@ public sealed partial class WorkspacePage
         Visibility characterVisibility = item is null ? Visibility.Collapsed : Visibility.Visible;
         CharacterAvatarButton.Visibility = characterVisibility;
         RenameFirstLevelButton.Visibility = characterVisibility;
+        CharacterOutfitsButton.Visibility = item is null || repository is null ? Visibility.Collapsed : Visibility.Visible;
+        CharacterOutfitsButton.Content = T("Outfits.Title");
+        if (item is not null) ToolTipService.SetToolTip(CharacterOutfitsButton, T("Outfits.Hint", item.Name));
         OpenCharacterFolderButton.Visibility = characterVisibility;
         CharacterMultipleModsToggle.Visibility = item is null || repository is null ? Visibility.Collapsed : Visibility.Visible;
         if (item is not null)

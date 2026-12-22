@@ -1,16 +1,17 @@
 namespace IntegratedModManager.Core.Shortcuts;
 
-/// <summary>What was switched to: a Mod that was enabled, a state slot, or a combination preset.</summary>
+/// <summary>What was switched to: a Mod that was enabled, a state slot, a combination preset, or a character's outfit.</summary>
 public enum RecentUseKind
 {
     Mod,
     Slot,
-    Combination
+    Combination,
+    Outfit
 }
 
 /// <summary>One successful switch in a repository (OV-06). It only points at the Mod or preset and holds none of it.</summary>
-/// <param name="ModPath">The Mod, "Character\Mod"; a slot's Mod; empty for a combination.</param>
-/// <param name="PresetId">The slot or the combination preset; empty for a Mod.</param>
+/// <param name="ModPath">The Mod, "Character\Mod"; a slot's Mod; an outfit's character; empty for a combination.</param>
+/// <param name="PresetId">The slot, the combination preset or the outfit; empty for a Mod.</param>
 /// <param name="Name">The name when it was used, shown when what it points at is gone.</param>
 public sealed record RecentUse(string RepositoryId, RecentUseKind Kind, string ModPath, string PresetId, string Name, DateTimeOffset UsedAtUtc);
 

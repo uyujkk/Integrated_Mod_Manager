@@ -96,6 +96,7 @@ internal sealed partial class ShortcutPanelService
 
     private async Task<ModToggleOutcome> RunModToggleCheckAsync(OverlayModToggleCheck check)
     {
+        if (check.Plan is OutfitApplyPlan outfit) return await RunOutfitAsync(outfit);
         if (check.Plan is UndoLastPlan undo)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;

@@ -22,6 +22,7 @@ internal sealed class AppServices
         PresetPreviews = new(this);
         Combinations = new(this);
         CombinationRestore = new(this);
+        Outfits = new(this);
         Workspace = new(this);
         Configuration = new(this);
         Launcher = new(this);
@@ -86,6 +87,9 @@ internal sealed class AppServices
 
     /// <summary>Restores a combination preset: preview, take-over, conflicts and the run, asking nothing (OV-25).</summary>
     public CombinationRestoreService CombinationRestore { get; }
+
+    /// <summary>Outfits of single characters, for the workspace and the overlay (OV-30).</summary>
+    public CharacterOutfitService Outfits { get; }
 
     /// <summary>The Settings page's state; the window writes results here and answers its requests.</summary>
     public SettingsViewModel Settings { get; } = new();

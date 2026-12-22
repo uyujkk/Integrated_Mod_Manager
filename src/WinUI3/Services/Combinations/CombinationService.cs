@@ -89,6 +89,22 @@ internal sealed class CombinationService(AppServices services)
         return [.. ModCombinationDeploymentPolicy.Capture(repository.SourcePath, repository.TargetPath, _services.Install.OwnsCopy(repository))];
     }
 
+    /// <summary>The loader's values of these enabled Mods, for a preset or an outfit. Reads only; throws when they do not fit.</summary>
+    public async Task<IReadOnlyList<ModPersistentSourceState>> CaptureStatesAsync(WorkspaceRepository repository, IReadOnlyList<string> paths, string userIni)
+    {
+        IReadOnlyList<ModPersistentSourceState> captured = await Task.Run(() => ModPersistentPresetEngine.CaptureCombination(paths.Select(relative =>
+            (Path.Combine(repository.SourcePath, relative), Path.GetFileName(relative))).ToArray(), userIni));
+        // Validate copy deployments too: their INIs may have changed independently. A deployment that is a
+        // link back to its own source Mod has no separate INIs (it may predate switching the repository to copies).
+        ModPersistentSourceState[] copies = captured
+            .Where(state => !ModDeploymentLinks.IsLinkTo(Path.Combine(repository.TargetPath, state.DeployedRelativePath), state.ModDirectory))
+            .Select(state => state with { ModDirectory = Path.Combine(repository.TargetPath, state.DeployedRelativePath) })
+            .ToArray();
+        if (copies.Any(state => state.Values.Count > 0) && !repository.UseDirectoryLinks)
+            await Task.Run(() => ModPersistentPresetEngine.PlanCombinationRuntimeRestore(copies, userIni));
+        return captured;
+    }
+
     /// <summary>
     /// Read-only capture of the enabled combination (and loader state) into a preset. Shared by the workspace and the
     /// in-game overlay, which cannot show dialogs; returns null when an empty set is declined.
@@ -99,18 +115,7 @@ internal sealed class CombinationService(AppServices services)
         List<string> paths = await Task.Run(CaptureCurrentConfigurationProfile);
         if (paths.Count == 0 && !await confirmEmpty()) return null;
 
-        IReadOnlyList<ModPersistentSourceState> captured = includeState
-            ? await Task.Run(() => ModPersistentPresetEngine.CaptureCombination(paths.Select(relative =>
-                (Path.Combine(repository.SourcePath, relative), Path.GetFileName(relative))).ToArray(), userIni))
-            : [];
-        // Validate copy deployments too: their INIs may have changed independently. A deployment that is a
-        // link back to its own source Mod has no separate INIs (it may predate switching the repository to copies).
-        ModPersistentSourceState[] copies = captured
-            .Where(state => !ModDeploymentLinks.IsLinkTo(Path.Combine(repository.TargetPath, state.DeployedRelativePath), state.ModDirectory))
-            .Select(state => state with { ModDirectory = Path.Combine(repository.TargetPath, state.DeployedRelativePath) })
-            .ToArray();
-        if (copies.Any(state => state.Values.Count > 0) && !repository.UseDirectoryLinks)
-            await Task.Run(() => ModPersistentPresetEngine.PlanCombinationRuntimeRestore(copies, userIni));
+        IReadOnlyList<ModPersistentSourceState> captured = includeState ? await CaptureStatesAsync(repository, paths, userIni) : [];
         var stillEnabled = await Task.Run(() => ModCombinationDeploymentPolicy.Capture(repository.SourcePath, repository.TargetPath, _services.Install.OwnsCopy(repository)));
         if (!stillEnabled.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(paths))
             throw new IOException(T("CombinationPresets.DeploymentChangedDuringCaptureTheCombination"));

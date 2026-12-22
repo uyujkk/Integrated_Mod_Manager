@@ -28,6 +28,11 @@ public sealed class BetaShellConfig
     public List<IntegratedModManager.Core.Layout.OverlayPlacement>? OverlayPlacements { get; set; }
     /// <summary>The Mods starred on the overlay's Mods page, by repository and path (OV-05).</summary>
     public List<IntegratedModManager.Core.Shortcuts.OverlayFavorite>? OverlayFavoriteMods { get; set; }
+    /// <summary>
+    /// The outfits of single characters (OV-30). Not among the combination presets: a version that does not know outfits
+    /// would restore one as the whole repository and disable everyone else's Mods.
+    /// </summary>
+    public List<ModConfigurationProfile>? CharacterOutfits { get; set; }
     /// <summary>The Mods that never come at random, and whether only starred ones do (OV-24).</summary>
     public List<IntegratedModManager.Core.Shortcuts.OverlayFavorite>? OverlayShuffleExcluded { get; set; }
     public bool OverlayShuffleFavoritesOnly { get; set; }

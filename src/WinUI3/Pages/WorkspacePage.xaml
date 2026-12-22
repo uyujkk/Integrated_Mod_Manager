@@ -286,6 +286,7 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Button x:Name="CharacterAvatarButton" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" CornerRadius="17"
                                                 Click="OnCharacterAvatarButtonClicked" Style="{StaticResource SecondaryButtonStyle}">
@@ -302,16 +303,22 @@
                                         </Button>
                                         <TextBlock x:Name="RepositoryModTitleTextBlock" Grid.Column="1" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
                                                 MaxLines="1" TextTrimming="CharacterEllipsis" />
-                                        <Button x:Name="RenameFirstLevelButton" x:FieldModifier="internal" Grid.Column="2" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="5" CornerRadius="4"
+                                        <!-- The character's outfits (OV-30): the menu is filled when it opens. -->
+                                        <DropDownButton x:Name="CharacterOutfitsButton" Grid.Column="2" Height="32" MinHeight="32" Padding="10,2,8,3" CornerRadius="4">
+                                            <DropDownButton.Flyout>
+                                                <MenuFlyout x:Name="CharacterOutfitsMenu" Placement="BottomEdgeAlignedRight" Opening="OnCharacterOutfitsOpening" />
+                                            </DropDownButton.Flyout>
+                                        </DropDownButton>
+                                        <Button x:Name="RenameFirstLevelButton" x:FieldModifier="internal" Grid.Column="3" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="5" CornerRadius="4"
                                                 Click="OnRenameFirstLevelClicked" Style="{StaticResource SecondaryButtonStyle}">
                                             <FontIcon FontSize="16" Glyph="&#xE70F;" />
                                         </Button>
-                                        <Button x:Name="OpenCharacterFolderButton" x:FieldModifier="internal" Grid.Column="3" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="5" CornerRadius="4"
+                                        <Button x:Name="OpenCharacterFolderButton" x:FieldModifier="internal" Grid.Column="4" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="5" CornerRadius="4"
                                                 Click="OnOpenCharacterFolderClicked" Style="{StaticResource SecondaryButtonStyle}">
                                             <FontIcon FontSize="16" Glyph="&#xE838;" />
                                         </Button>
-                                        <TextBlock x:Name="RepositoryModCountTextBlock" Grid.Column="4" Margin="4,0,0,0" FontSize="12" VerticalAlignment="Center" />
-                                        <Button x:Name="DeleteSecondLevelButton" x:FieldModifier="internal" Grid.Column="5" Width="32" Height="32" MinHeight="32" Padding="6" CornerRadius="4"
+                                        <TextBlock x:Name="RepositoryModCountTextBlock" Grid.Column="5" Margin="4,0,0,0" FontSize="12" VerticalAlignment="Center" />
+                                        <Button x:Name="DeleteSecondLevelButton" x:FieldModifier="internal" Grid.Column="6" Width="32" Height="32" MinHeight="32" Padding="6" CornerRadius="4"
                                                 Click="OnDeleteSecondLevelClicked" Style="{StaticResource DangerButtonStyle}">
                                             <FontIcon FontSize="16" Glyph="&#xE74D;" />
                                         </Button>

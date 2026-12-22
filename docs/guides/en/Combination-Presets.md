@@ -38,6 +38,17 @@ Turn state capture off to save only the enabled set. The left panel lists this r
 - Unknown target folders, namespace conflicts, duplicate deployment names or concurrent changes stop the restore and leave things as they were.
 - Restoring never rewrites a Mod's original INI and never sends keys to the game.
 
+## Outfits of one character
+
+A combination preset covers the whole repository. An **outfit** covers one character: the clothes with the weapon and effects that go with them, changed together without touching anyone else.
+
+- **Saving:** select the character in the workspace and choose **Outfits** beside the Mod list's heading, then **Save what is enabled as an outfit…**. The character's enabled Mods are checked; choose the weapons and effects from other folders yourself (those an earlier outfit used are checked already). Their values can be saved too. One character cannot have two outfits of the same name; two characters can.
+- **Applying:** the same menu applies an outfit, with its values when it has some, or **Only the Mods**. The preview, conflict warnings, backup and rollback are those of combination presets, showing only this character's changes. Close the game and loader before values are written.
+- **What is disabled:** Mods in the character's folder that the outfit does not have, and weapons and effects its other outfits use. Every other enabled Mod and value stays.
+- **Shared Mods:** a weapon or effect that another character's outfit uses too is named and stays enabled.
+- **Missing Mods**, deleted or with a renamed folder, are named, and the outfit cannot be applied until you save it again with **Update or rename…**. Renaming a character in the app updates its outfits.
+- The overlay's **Mods** page saves and applies outfits as well, changing only the Mods; see [Shortcut Panel](Shortcut-Panel.md).
+
 ## Sharing a preset without Mod files
 
 **Share preset** writes the selected preset to a small `.imm-share.json` file: the Mods it uses (by their path in the repository, such as `Character/Mod`) and, if the preset saved them, their values. It contains no Mod files.

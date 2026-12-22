@@ -11,6 +11,9 @@ public sealed class ModConfigurationProfile
 
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>The character folder an outfit belongs to (OV-30); null for a combination preset of the whole repository.</summary>
+    public string? Character { get; set; }
+
     public List<string> ModRelativePaths { get; set; } = [];
 
     public bool IncludesPersistentState { get; set; }
