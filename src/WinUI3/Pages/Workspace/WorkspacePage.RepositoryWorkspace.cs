@@ -79,6 +79,9 @@ public sealed partial class WorkspacePage
     private TextBlock? _combinationRecoveryTitle;
     private TextBlock? _combinationRecoveryHint;
     private TextBlock? _combinationNoProfiles;
+
+    // What a restore changes: Mods and values, only the Mods (OV-28) or only the values (OV-27).
+    private ComboBox? _combinationRestoreMode;
     private Border? _combinationRecoveryCard;
 
     // Reuse the real controls and handlers. No parallel deployment or persistence implementation.
@@ -601,6 +604,11 @@ public sealed partial class WorkspacePage
         RepositoryMove(BrowseCombinationUserIniButton, path, 0, 1);
         RepositoryDecorateButton(BrowseCombinationUserIniButton, "\uE8B7", true);
         recoveryBody.Children.Add(path);
+        _combinationRestoreMode = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+        AutomationProperties.SetAutomationId(_combinationRestoreMode, "CombinationRestoreModeComboBox");
+        for (int index = 0; index < 3; index++) _combinationRestoreMode.Items.Add(new ComboBoxItem());
+        _combinationRestoreMode.SelectedIndex = 0;
+        recoveryBody.Children.Add(_combinationRestoreMode);
         _combinationNoProfiles = RepositoryText(12); _combinationNoProfiles.TextWrapping = TextWrapping.Wrap;
         recoveryBody.Children.Add(_combinationNoProfiles);
         var recoveryScroll = new ScrollViewer
@@ -687,6 +695,15 @@ public sealed partial class WorkspacePage
         _combinationRecoveryTitle!.Text = T("RepositoryWorkspace.SaveRestore");
         _combinationRecoveryHint!.Text = T("RepositoryWorkspace.N1CloseTheGameAndLoader");
         _combinationNoProfiles!.Text = T("RepositoryWorkspace.OnlyRecognizedDeploymentsInThisRepository");
+        _combinationRestoreMode!.Header = T("CombinationPresets.RestoreMode");
+        ToolTipService.SetToolTip(_combinationRestoreMode, T("CombinationPresets.RestoreModeHint"));
+        string[] restoreModes = [T("CombinationPresets.RestoreModeFull"), T("CombinationPresets.RestoreModeModsOnly"), T("CombinationPresets.RestoreModeValuesOnly")];
+        for (int index = 0; index < restoreModes.Length; index++)
+        {
+            var item = (ComboBoxItem)_combinationRestoreMode.Items[index];
+            item.Content = restoreModes[index];
+            AutomationProperties.SetName(item, restoreModes[index]);
+        }
         foreach (var mod in _services.Workspace.SecondLevelItems) mod.CoverPlaceholder = T("RepositoryWorkspace.NoPreviewImage");
         string[] chipLabels = [T("RepositoryWorkspace.FilterAll"), T("RepositoryWorkspace.FilterDeployed"), T("RepositoryWorkspace.FilterNotDeployed")];
         for (int index = 0; index < _repositoryStateChips.Length; index++)

@@ -193,6 +193,75 @@ public sealed class CombinationPresetTests
         app.AssertNoErrors();
     }
 
+    private static void ChooseRestoreMode(AppSession app, string key)
+    {
+        ComboBox combo = app.Find("CombinationRestoreModeComboBox").AsComboBox();
+        combo.Expand();
+        Thread.Sleep(400);
+        combo.Items.First(item => item.Name == app.Text(key)).Patterns.SelectionItem.Pattern.Select();
+        combo.Collapse();
+        Thread.Sleep(300);
+    }
+
+    private static void RestoreThroughThePreview(AppSession app)
+    {
+        AppSession.Invoke(app.Find("ApplyConfigurationProfileButton"));
+        app.FindByName(app.Text("Common.IHaveFullyClosedTheGame"), TimeSpan.FromSeconds(15)).Patterns.Toggle.Pattern.Toggle();
+        AppSession.Invoke(app.FindByName(app.Text("CombinationPresets.BackUpAndRestore")));
+        app.FindByName(app.Text("CombinationPresets.CombinationRestored"), TimeSpan.FromSeconds(30));
+        AppSession.Invoke(app.Find("CloseButton"));
+    }
+
+    // OV-28: switching only the Mods deploys the preset's Mods and leaves d3dx_user.ini byte for byte, saved values or not.
+    [Fact]
+    public void Restore_OnlyTheMods_SwitchesTheModsAndWritesNoValue()
+    {
+        using AppSession app = StartOnPresets(shell =>
+        {
+            shell["ConfigurationProfiles"] = new JsonArray(Profile("only-b", "Only B", ["TestModB"], ("TestModB", [StateValue("TestModB", "style", "5")])));
+            shell["SelectedConfigurationProfileId"] = "only-b";
+        });
+        byte[] before = File.ReadAllBytes(UserIni(app));
+        ChooseRestoreMode(app, "CombinationPresets.RestoreModeModsOnly");
+        RestoreThroughThePreview(app);
+
+        Assert.False(Directory.Exists(Deployed(app, "TestModA")), "A Mod outside the preset is removed");
+        Assert.True(File.Exists(Path.Combine(Deployed(app, "TestModB"), "mod.ini")));
+        Assert.Equal(before, File.ReadAllBytes(UserIni(app)));
+        Assert.True(app.IsRunning);
+        app.AssertNoErrors();
+    }
+
+    // OV-27: restoring only the values writes those of the preset's deployed Mods, skips a Mod that is gone, and leaves
+    // every folder and copy record where it was, a deployed Mod outside the preset included.
+    [Fact]
+    public void Restore_OnlyTheValues_WritesTheDeployedModsValuesAndKeepsEveryFolder()
+    {
+        using AppSession app = StartOnPresets(shell =>
+        {
+            shell["ConfigurationProfiles"] = new JsonArray(Profile("a-look", "A look", ["TestModA", "TestModGone"],
+                ("TestModA", [StateValue("TestModA", "hair", "3")]), ("TestModGone", [StateValue("TestModGone", "hair", "7")])));
+            shell["SelectedConfigurationProfileId"] = "a-look";
+        });
+        ChooseRestoreMode(app, "CombinationPresets.RestoreModeValuesOnly");
+        AppSession.Invoke(app.Find("ApplyConfigurationProfileButton"));
+        app.FindByName(app.Text("CombinationPresets.NotDeployedValuesSkipped"), TimeSpan.FromSeconds(15));
+        app.FindByName(app.Text("Common.IHaveFullyClosedTheGame")).Patterns.Toggle.Pattern.Toggle();
+        AppSession.Invoke(app.FindByName(app.Text("CombinationPresets.BackUpAndRestore")));
+        app.FindByName(app.Text("CombinationPresets.CombinationRestored"), TimeSpan.FromSeconds(30));
+        AppSession.Invoke(app.Find("CloseButton"));
+
+        Assert.Equal("3", Value(app, "TestModA", "hair"));
+        Assert.Equal("2", Value(app, "TestModB", "style"));
+        Assert.Equal("88", Value(app, "Unrelated", "hair"));
+        Assert.True(File.Exists(Path.Combine(Deployed(app, "TestModA"), "mod.ini")));
+        Assert.True(File.Exists(Path.Combine(Deployed(app, "TestModB"), "mod.ini")), "A deployed Mod outside the preset stays");
+        Assert.False(Directory.Exists(Deployed(app, "TestModGone")));
+        Assert.Equal(2, app.ReadSaved()["CopyDeployments"]!.AsArray().Count);
+        Assert.True(app.IsRunning);
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Bundle_ExportThenInstallSavesTheBundleAsANewPreset()
     {

@@ -39,15 +39,17 @@ internal sealed class CombinationRestoreService(AppServices services)
 
     /// <summary>
     /// The preview of restoring <paramref name="profile"/> into <paramref name="repository"/>'s loader folder. Nothing is
-    /// written but the copy records' own bookkeeping; problems the preview met are logged.
+    /// written but the copy records' own bookkeeping; problems the preview met are logged. <paramref name="mode"/> restores
+    /// the Mods and values, only the Mods (OV-28) or only the values of the preset's deployed Mods (OV-27).
     /// </summary>
-    public async Task<CombinationRestorePlan> PrepareAsync(ModConfigurationProfile profile, WorkspaceRepository repository, string userIni)
+    public async Task<CombinationRestorePlan> PrepareAsync(ModConfigurationProfile profile, WorkspaceRepository repository, string userIni,
+        CombinationRestoreMode mode = CombinationRestoreMode.Full)
     {
         // Freeze the selected preset: asynchronous dialogs must not read a mutable profile.
         var request = new CombinationRestoreRequest(repository.SourcePath, repository.TargetPath,
             profile.ModRelativePaths.ToArray(), repository.UseDirectoryLinks, profile.IncludesPersistentState,
             profile.PersistentStates.Select(state => new CombinationPresetState(state.ModRelativePath, state.Values.ToArray())).ToArray(), userIni,
-            _services.Install.OwnsCopy(repository));
+            _services.Install.OwnsCopy(repository), mode);
         CombinationRestorePreview preview = await Task.Run(() => CombinationRestorePreviewService.Prepare(request));
         // What the external folders were when the preview was made: a take-over is for those folders only.
         IReadOnlyDictionary<string, string> previewedExternal = await Task.Run(() => (IReadOnlyDictionary<string, string>)

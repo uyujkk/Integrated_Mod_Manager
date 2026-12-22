@@ -342,6 +342,93 @@ public sealed class CombinationRestorePreviewTests
         Assert.False(preview.CanRestore); Assert.Contains(preview.Issues, i => i.Code == CombinationPreviewIssueCode.LoaderStateInvalid);
     }
 
+    // OV-28: restoring only the Mods plans the same deployment and no value at all, saved values or not.
+    [Fact]
+    public void ModsOnly_PlansTheModsAndLeavesEveryValue()
+    {
+        using var f = new Fixture(); f.Copy("A");
+        var request = f.Request() with { States = [new("Character\\A", [f.Value("A", "x", "5")]), new("Character\\B", [f.Value("B", "x", "6")])] };
+        var before = f.Files();
+        var preview = CombinationRestorePreviewService.Prepare(request with { Mode = CombinationRestoreMode.ModsOnly });
+        Assert.True(preview.CanRestore);
+        Assert.Null(preview.Runtime); Assert.Empty(preview.Parameters);
+        var full = CombinationRestorePreviewService.Prepare(request);
+        Assert.Equal(full.Deployment!.InstallSources, preview.Deployment!.InstallSources);
+        Assert.Equal(full.Deployment.RemoveTargets, preview.Deployment.RemoveTargets);
+        Assert.NotNull(full.Runtime);
+        Assert.Equal(before, f.Files());
+    }
+
+    // OV-27: restoring only the values writes those of the preset's Mods deployed now and lists the others as skipped;
+    // the deployment is the folder as it is, nothing installed or removed.
+    [Fact]
+    public void ValuesOnly_RestoresTheDeployedModsValuesAndSkipsTheRest()
+    {
+        using var f = new Fixture(); f.Copy("A");
+        Directory.Delete(Path.Combine(f.Source, "Character", "B"), true);
+        var request = f.Request() with
+        {
+            States = [new("Character\\A", [f.Value("A", "x", "5")]), new("Character\\B", [f.Value("B", "x", "6")])],
+            Mode = CombinationRestoreMode.ValuesOnly
+        };
+        var before = f.Files();
+        var preview = CombinationRestorePreviewService.Prepare(request);
+        Assert.True(preview.CanRestore);
+        Assert.Empty(preview.Deployment!.InstallSources); Assert.Empty(preview.Deployment.RemoveTargets);
+        Assert.Equal([Path.Combine(f.Source, "Character", "A")], preview.Deployment.DesiredSources);
+        Assert.Equal([("Character\\A", CombinationModAction.Keep), ("Character\\B", CombinationModAction.NotDeployed)],
+            preview.Mods.Select(mod => (mod.ModRelativePath, mod.Action)));
+        var change = Assert.Single(preview.Parameters);
+        Assert.Equal("Character\\A", change.ModRelativePath); Assert.Equal("5", change.Change.Saved.Value);
+        Assert.Equal(before, f.Files());
+        ModPersistentPresetEngine.ApplyRuntimeRestore(preview.Runtime!);
+        string updated = File.ReadAllText(f.User);
+        Assert.Contains("\\A\\mod.ini\\x = 5", updated); Assert.Contains("\\B\\mod.ini\\x = 2", updated); Assert.Contains("\\Other\\mod.ini\\x=99", updated);
+        Assert.Equal(["A"], Directory.GetDirectories(f.Target).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void ValuesOnly_SaysSoWhenNoneOfThePresetsModsIsDeployed()
+    {
+        using var f = new Fixture();
+        var preview = CombinationRestorePreviewService.Prepare(f.Request() with { Mode = CombinationRestoreMode.ValuesOnly });
+        Assert.False(preview.CanRestore); Assert.Null(preview.Runtime);
+        Assert.Equal(CombinationPreviewIssueCode.NoValuesToRestore, Assert.Single(preview.Issues).Code);
+        Assert.All(preview.Mods, mod => Assert.Equal(CombinationModAction.NotDeployed, mod.Action));
+    }
+
+    [Fact]
+    public void ValuesOnly_NeedsThePresetsSavedValues()
+    {
+        using var f = new Fixture(); f.Copy("A");
+        var preview = CombinationRestorePreviewService.Prepare(f.Request() with { IncludeState = false, Mode = CombinationRestoreMode.ValuesOnly });
+        Assert.False(preview.CanRestore);
+        Assert.Equal(CombinationPreviewIssueCode.SnapshotMismatch, Assert.Single(preview.Issues).Code);
+    }
+
+    // A deployed copy that is not the manager's copy of the source is not that Mod: its values are skipped.
+    [Fact]
+    public void ValuesOnly_SkipsAFolderThatIsNotThisRepositorysCopy()
+    {
+        using var f = new Fixture(); f.Copy("A"); f.Copy("B");
+        var request = f.Request() with { Mode = CombinationRestoreMode.ValuesOnly, OwnsCopy = (source, _) => source.EndsWith("A", StringComparison.Ordinal) };
+        var preview = CombinationRestorePreviewService.Prepare(request);
+        Assert.True(preview.CanRestore);
+        Assert.Equal(CombinationModAction.NotDeployed, Assert.Single(preview.Mods, mod => mod.ModRelativePath == "Character\\B").Action);
+        Assert.Equal("Character\\A", Assert.Single(preview.Parameters).ModRelativePath);
+    }
+
+    [Fact]
+    public void ValuesOnly_ApprovalFailsWhenTheDeploymentChangedAfterThePreview()
+    {
+        using var f = new Fixture(); f.Copy("A");
+        var request = f.Request() with { Mode = CombinationRestoreMode.ValuesOnly };
+        var approved = CombinationRestorePreviewService.Prepare(request);
+        Assert.True(CombinationRestorePreviewService.IsStillApproved(approved, CombinationRestorePreviewService.Prepare(request)));
+        f.Copy("B");
+        Assert.False(CombinationRestorePreviewService.IsStillApproved(approved, CombinationRestorePreviewService.Prepare(request)));
+    }
+
     private sealed class Fixture : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "imm-preview-test-" + Guid.NewGuid().ToString("N"));

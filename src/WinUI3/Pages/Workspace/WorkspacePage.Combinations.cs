@@ -91,6 +91,14 @@ public sealed partial class WorkspacePage
         CaptureCombinationStateCheckBox.IsEnabled = hasRepository;
         BrowseCombinationUserIniButton.IsEnabled = hasRepository;
         CombinationUserIniTextBox.IsEnabled = hasRepository;
+        if (_combinationRestoreMode is { } restoreMode)
+        {
+            // Only the values needs a preset that saved some (OV-27).
+            bool hasValues = selected is { IncludesPersistentState: true } && selected.PersistentStates.Any(state => state.Values.Count > 0);
+            ((ComboBoxItem)restoreMode.Items[2]).IsEnabled = hasValues;
+            if (!hasValues && restoreMode.SelectedIndex == 2) restoreMode.SelectedIndex = 0;
+            restoreMode.IsEnabled = selected is not null && hasRepository;
+        }
         CombinationUserIniTextBox.Text = _services.Repositories.Selected?.PersistentUserIniPath is { Length: > 0 } userIni
             ? userIni : SlotService.TryGetDefaultPersistentIniPath(_services.Repositories.Selected) ?? string.Empty;
         ConfigurationProfileSummaryTextBlock.Text = selected is null
@@ -249,13 +257,19 @@ public sealed partial class WorkspacePage
         using DeploymentLease? lease = _services.DeploymentGate.TryEnter(new DeploymentContext("combination", repository.Id, repository.TargetPath));
         if (lease is null) return false;
         string userIni = CombinationUserIniTextBox.Text.Trim();
+        CombinationRestoreMode mode = _combinationRestoreMode?.SelectedIndex switch
+        {
+            1 => CombinationRestoreMode.ModsOnly,
+            2 => CombinationRestoreMode.ValuesOnly,
+            _ => CombinationRestoreMode.Full
+        };
         bool started = false;
         _services.Combinations.SetBusy(true);
         try
         {
-            CombinationRestorePlan plan = await _services.CombinationRestore.PrepareAsync(profile, repository, userIni);
+            CombinationRestorePlan plan = await _services.CombinationRestore.PrepareAsync(profile, repository, userIni, mode);
             CombinationRestorePreview preview = plan.Preview;
-            CombinationRestoreChoice choice = await CombinationRestoreDialog.ConfirmAsync(_services, profile.Name, preview,
+            CombinationRestoreChoice choice = await CombinationRestoreDialog.ConfirmAsync(_services, profile.Name, preview, mode,
                 _services.PresetPreviews.CreatePresetPreviewImage(profile.PreviewFile, 240, 135), _host.Root.ActualWidth, _host.Root.ActualHeight);
             if (choice == CombinationRestoreChoice.TakeOver)
             {
@@ -276,9 +290,10 @@ public sealed partial class WorkspacePage
                 return false;
             }
             if (choice != CombinationRestoreChoice.Restore) return false;
-            if (repository.UseDirectoryLinks
+            // Only the values changes no Mod: nothing to ask about enabled Mods or their files.
+            if (mode != CombinationRestoreMode.ValuesOnly && repository.UseDirectoryLinks
                 && !await ConfirmSingleSelectionViolationsAsync(repository, preview.Deployment!.DesiredSources)) return false;
-            if (_host.EnableConflictDetection)
+            if (mode != CombinationRestoreMode.ValuesOnly && _host.EnableConflictDetection)
             {
                 CombinationConflicts conflicts = await _services.CombinationRestore.FindConflictsAsync(plan);
                 if (conflicts.Any && !await _services.Install.ConfirmInstallConflictsAsync(conflicts.Files, conflicts.Ini)) return false;
@@ -294,7 +309,14 @@ public sealed partial class WorkspacePage
             }
             UpdateProgress(100, T("CombinationPresets.CombinationAndLoaderParametersVerified"));
             string recordsNote = outcome.RecordsNote;
-            await ShowMessageAsync(T("CombinationPresets.RestoredModsParameters", profile.Name, outcome.Mods, outcome.Values)
+            string restored = mode switch
+            {
+                CombinationRestoreMode.ModsOnly => T("CombinationPresets.RestoredModsOnly", profile.Name, outcome.Mods),
+                CombinationRestoreMode.ValuesOnly => T("CombinationPresets.RestoredValuesOnly", profile.Name, outcome.Values,
+                    preview.Mods.Count(mod => mod.Action == CombinationModAction.NotDeployed)),
+                _ => T("CombinationPresets.RestoredModsParameters", profile.Name, outcome.Mods, outcome.Values)
+            };
+            await ShowMessageAsync(restored
                 + (outcome.StateBackup is null ? T("CombinationPresets.StateWasUnchangedNoNewState") : T("CombinationPresets.StateBackup") + outcome.StateBackup)
                 + T("CombinationPresets.RestartTheLoaderAndGameTo")
                 + (recordsNote.Length > 0 ? "\n\n" + recordsNote : string.Empty),

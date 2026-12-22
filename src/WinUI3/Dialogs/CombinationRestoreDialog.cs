@@ -18,7 +18,7 @@ public sealed record CombinationPreviewRow(string Title, string Detail, string V
 internal static class CombinationRestoreDialog
 {
     public static async Task<CombinationRestoreChoice> ConfirmAsync(AppServices services, string name, CombinationRestorePreview preview,
-        UIElement? savedLook, double windowWidth, double windowHeight)
+        CombinationRestoreMode mode, UIElement? savedLook, double windowWidth, double windowHeight)
     {
         string T(string key, params object?[] values) => services.Language.T(key, values);
         CombinationRestoreChoice choice = CombinationRestoreChoice.Cancel;
@@ -29,10 +29,14 @@ internal static class CombinationRestoreDialog
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var runtime = preview.Runtime;
-        string summary = preview.CanRestore
-            ? T("CombinationPresets.ModsEnableRemove", name, preview.Deployment!.DesiredSources.Count, preview.Deployment.InstallSources.Count, preview.Deployment.RemoveTargets.Count)
-            : T("CombinationPresets.IssuesMustBeResolvedRestoreHas", name, preview.Issues.Count);
-        summary += runtime is null ? T("CombinationPresets.NoParameterWritePlan")
+        int skipped = preview.Mods.Count(mod => mod.Action == CombinationModAction.NotDeployed);
+        string summary = !preview.CanRestore
+            ? T("CombinationPresets.IssuesMustBeResolvedRestoreHas", name, preview.Issues.Count)
+            : mode == CombinationRestoreMode.ValuesOnly
+                ? T("CombinationPresets.ValuesOnlySummary", name, preview.Mods.Count(mod => mod.Action == CombinationModAction.Keep), skipped)
+                : T("CombinationPresets.ModsEnableRemove", name, preview.Deployment!.DesiredSources.Count, preview.Deployment.InstallSources.Count, preview.Deployment.RemoveTargets.Count);
+        summary += mode == CombinationRestoreMode.ModsOnly ? T("CombinationPresets.ModsOnlyKeepsValues")
+            : runtime is null ? T("CombinationPresets.NoParameterWritePlan")
             : T("CombinationPresets.ParametersChangeAddUnchanged", runtime.ChangedCount, runtime.AddedCount, runtime.UnchangedCount);
         var heading = new StackPanel { Spacing = 8 };
         if (savedLook is not null) heading.Children.Add(savedLook);
@@ -68,7 +72,7 @@ internal static class CombinationRestoreDialog
                     Group(n => T("Dialogs.PreviewAdded", n), CombinationModAction.Install),
                     Group(n => T("Dialogs.PreviewRemoved", n), CombinationModAction.Remove),
                     Group(n => T("Dialogs.PreviewKept", n), CombinationModAction.Keep, CombinationModAction.PreserveExternal, CombinationModAction.UnownedCopy),
-                    Group(n => T("Dialogs.PreviewSkipped", n), CombinationModAction.Pending, CombinationModAction.Unavailable)
+                    Group(n => T("Dialogs.PreviewSkipped", n), CombinationModAction.Pending, CombinationModAction.Unavailable, CombinationModAction.NotDeployed)
                 ], DialogLayout.PreviewRowTemplate())
         });
         AddTab(T("CombinationPresets.Parameters", preview.Parameters.Count), preview.Parameters
@@ -80,6 +84,12 @@ internal static class CombinationRestoreDialog
         var checks = preview.Issues.Select(issue => new CombinationPreviewRow(
             IssueText(services, issue.Code), issue.Subject, T("CombinationPresets.RestoreBlocked"))).ToList();
         checks.Add(new(T("CombinationPresets.ProtectionScope"), T("CombinationPresets.OnlyRecognizedDeploymentsAreManagedExternal"), ""));
+        // OV-28: the manager writes no value, but the loader keeps its own; OV-27: no Mod is added, removed or relinked.
+        if (mode == CombinationRestoreMode.ModsOnly)
+            checks.Add(new(T("CombinationPresets.ModsOnlyCheck"), T("CombinationPresets.ModsOnlyLoaderNote"), ""));
+        else if (mode == CombinationRestoreMode.ValuesOnly)
+            checks.Add(new(T("CombinationPresets.ValuesOnlyCheck"), T("CombinationPresets.ValuesOnlyDeploymentKept"),
+                skipped > 0 ? T("CombinationPresets.ValuesOnlySkipped", skipped) : ""));
         checks.Add(new(T("CombinationPresets.ParametersAndBackups"), runtime?.Edit.Path ?? T("CombinationPresets.ThisPreviewHasNoParameterWrite"),
             T("CombinationPresets.WriteSelectedKeysOnlyBackUp")));
         AddTab(T("CombinationPresets.Checks", preview.Issues.Count), checks);
@@ -139,6 +149,7 @@ internal static class CombinationRestoreDialog
             CombinationModAction.PreserveExternal => T("CombinationPresets.ExternalUnrecognizedFolderKeepUntouched"),
             CombinationModAction.UnownedCopy => T("CombinationPresets.UnownedCopyKept"),
             CombinationModAction.Pending => T("CombinationPresets.DeploymentUncheckedResolveBlockingIssuesFirst"),
+            CombinationModAction.NotDeployed => T("CombinationPresets.NotDeployedValuesSkipped"),
             _ => T("CombinationPresets.Unavailable")
         };
     }
@@ -162,6 +173,7 @@ internal static class CombinationRestoreDialog
             CombinationPreviewIssueCode.LoaderStateInvalid => T("CombinationPresets.CannotSafelyReadLoaderStateCheck"),
             CombinationPreviewIssueCode.DeploymentBlocked => T("CombinationPresets.DeploymentBlockedCheckAmbiguousNamesFiles"),
             CombinationPreviewIssueCode.UnownedCopyInTheWay => T("CombinationPresets.UnownedCopyInTheWay"),
+            CombinationPreviewIssueCode.NoValuesToRestore => T("CombinationPresets.NoValuesToRestore"),
             _ => T("CombinationPresets.ReadFailedCheckPermissionsAndRetry")
         };
     }
