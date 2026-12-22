@@ -29,6 +29,11 @@ Turn state capture off to save only the enabled set. The left panel lists this r
 2. Select a preset, choose **Preview and Restore** at the bottom right, and review the Mods to install or remove and the value changes.
 3. On confirmation, recognized deployments are restored first, then matching numeric persistent values are written; other Mods' values stay as they are.
 
+**What to restore** lets you restore only part of it:
+
+- **Only the Mods, keep my values**: Mods are installed and removed, and the manager does not change `d3dx_user.ini`. For a newly enabled Mod the loader decides the values itself (what it saved for that Mod before, or the Mod's defaults).
+- **Only the values, keep the Mods**: values are written only for the preset's Mods that are deployed now as this repository's Mods; a Mod that is not deployed is listed as skipped in the preview and is never installed, and nothing is disabled or relinked. The file is backed up first and put back if writing fails. This choice is off when the preset saved no values.
+
 - With directory links, if the preset enables several Mods of a single-selection character, you are asked first.
 - Unknown target folders, namespace conflicts, duplicate deployment names or concurrent changes stop the restore and leave things as they were.
 - Restoring never rewrites a Mod's original INI and never sends keys to the game.
