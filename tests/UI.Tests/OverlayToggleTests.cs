@@ -12,7 +12,7 @@ namespace IntegratedModManager.UI.Tests;
 // that allows one Mod, enabling another replaces the one enabled, in both modes, and leaves folders IMM did not make.
 // OV-18: restoring a character's original look disables all its Mods IMM put there, in one change. OV-17: previous and
 // next go round the character's Mods and switch to each, skipping one whose folder is gone. OV-19: the last change can
-// be undone, but never over a folder changed since. OV-06: only switches that succeeded are listed as recently used.
+// be undone, but never over a folder changed since. OV-24: a random Mod, each once in a round. OV-06: only switches that succeeded are listed as recently used.
 public sealed class OverlayToggleTests
 {
     private static void WaitUntil(Func<bool> condition, string what, int seconds = 20, Func<string>? state = null)
@@ -388,6 +388,81 @@ public sealed class OverlayToggleTests
         Directory.Delete(Path.Combine(repository, "TestCharacter", "TestModB"), recursive: true);
         Step(previous, "TestModA");
         Assert.True(Directory.Exists(Path.Combine(repository, "TestCharacter", "TestModA")));
+        app.AssertNoErrors();
+    }
+
+    // OV-24: three random switches bring each of the character's Mods once. Left out, starred only or alone, a Mod comes or
+    // does not as set, the reason is given when none can come, and a blocked pick changes nothing.
+    [Fact]
+    public void Overlay_SwitchesToARandomMod_EachOnceInARound_AndSaysWhenNoneCanCome()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
+            string mods = Path.Combine(session.TestData, "Loader", "Mods");
+            foreach (string folder in Directory.GetDirectories(mods)) Directory.Delete(folder, recursive: true);
+            WriteMod(session, "TestModC", "[TextureOverrideC]\nhash = 9abc1234\n");
+        }).Start();
+        string loader = Path.Combine(app.TestData, "Loader", "Mods");
+        string repositoryBefore = Files(Path.Combine(app.TestData, "ModRepository"));
+        string[] Loaded() => [.. Directory.GetDirectories(loader).Select(path => Path.GetFileName(path)!)];
+        Window overlay = OpenModsPage(app);
+        WaitUntil(() => overlay.FindAllDescendants(cf => cf.ByAutomationId("OverlayModItem")).Length == 3, "three Mods");
+        AutomationElement shuffle = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModShuffle"), "shuffle");
+
+        string Shuffle()
+        {
+            string before = string.Join(",", Loaded());
+            WaitUntil(() => shuffle.IsEnabled && Toggle(overlay).IsEnabled, "shuffle ready", state: () => State(app, overlay));
+            shuffle.Patterns.Invoke.Pattern.Invoke();
+            WaitUntil(() => Loaded() is { Length: 1 } now && now[0] != before && IsLink(Path.Combine(loader, now[0])) && Toggle(overlay).IsEnabled,
+                "another Mod", state: () => State(app, overlay) + "; loaded " + string.Join(",", Loaded()));
+            return Loaded()[0];
+        }
+        string[] round = [Shuffle(), Shuffle(), Shuffle()];
+        Assert.Equal(["TestModA", "TestModB", "TestModC"], round.Order());
+        string current = round[2], other = round[0], left = round[1];
+
+        // The options, in the arrow's flyout.
+        AutomationElement[] Options(string id) => overlay.FindAllDescendants(cf => cf.ByAutomationId(id)) is { Length: > 0 } inside ? inside
+            : overlay.Automation.GetDesktop().FindAllDescendants(cf => cf.ByAutomationId(id));
+        void Set(string id, string? name)
+        {
+            shuffle.Patterns.ExpandCollapse.Pattern.Expand();
+            AutomationElement? box = null;
+            WaitUntil(() => (box = Options(id).FirstOrDefault(option => name is null || option.Name == name)) is not null, id + " " + name);
+            box!.Patterns.Toggle.Pattern.Toggle();
+            Thread.Sleep(300);
+            shuffle.Patterns.ExpandCollapse.Pattern.Collapse();
+            Thread.Sleep(400);
+        }
+        string Reason()
+        {
+            shuffle.Patterns.Invoke.Pattern.Invoke();
+            string[] lines = [];
+            WaitUntil(() => (lines = Lines(overlay)).Length > 0, "a reason", state: () => State(app, overlay));
+            return string.Join(" ", lines);
+        }
+
+        // One left out: only the other can come. Its place taken by a folder of someone else's, nothing changes.
+        Set("OverlayShuffleMod", left);
+        app.WaitForSaved(shell => shell["OverlayShuffleExcluded"]?.AsArray() is [{ } only] && (string?)only["RelativePath"] == @"TestCharacter\" + left, "the exclusion saved");
+        string foreign = Path.Combine(loader, other);
+        Directory.CreateDirectory(foreign);
+        File.WriteAllText(Path.Combine(foreign, "note.txt"), "mine");
+        Assert.Contains(app.Text("Overlay.ToggleExternalFolder").Split("{0}")[0], Reason(), StringComparison.Ordinal);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(foreign, "note.txt")));
+        Assert.True(IsLink(Path.Combine(loader, current)), "the Mod in use stays");
+        Directory.Delete(foreign, recursive: true);
+        Assert.Equal(other, Shuffle());
+
+        // Both others out: only the one in use is left. Starred only, with no star: none.
+        Set("OverlayShuffleMod", current);
+        Assert.Equal(app.Text("Overlay.ShuffleOnlyCurrent").Replace("{0}", "TestCharacter"), Reason());
+        Set("OverlayShuffleFavoritesOnly", null);
+        WaitUntil(() => Reason() == app.Text("Overlay.ShuffleNoFavorites").Replace("{0}", "TestCharacter"), "no favourite", state: () => State(app, overlay));
+        Assert.Equal([other], Loaded());
+        Assert.Equal(repositoryBefore, Files(Path.Combine(app.TestData, "ModRepository")));
         app.AssertNoErrors();
     }
 

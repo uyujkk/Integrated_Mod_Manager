@@ -126,6 +126,9 @@ internal sealed partial class ShortcutOverlayController
     // OV-19: undoing the last change; its check and result use the same panel.
     private Button? _galleryUndo;
     private const string UndoKey = "undo-last";
+    // OV-24: why there is nothing to pick at random; it belongs to no Mod.
+    private const string ShuffleKey = "shuffle";
+    private SplitButton? _galleryShuffle;
     private TextBlock? _galleryPosition;
     private IReadOnlyList<ShortcutModOption> _galleryShown = [];
     private StackPanel? _galleryCheck;
@@ -211,6 +214,7 @@ internal sealed partial class ShortcutOverlayController
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _galleryDetails = new TextBlock
         {
             FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, Opacity = .85, VerticalAlignment = VerticalAlignment.Center
@@ -219,11 +223,16 @@ internal sealed partial class ShortcutOverlayController
         details.Children.Add(_galleryDetails);
         var open = _galleryOpenFolder = new Button
         {
-            Content = T("Overlay.OpenModFolder"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
-            Padding = new Thickness(8, 2, 8, 3), FontSize = 12
+            Content = new FontIcon { Glyph = "\uE838", FontSize = 12 }, Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), FontSize = 12, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetAutomationId(open, "OverlayModOpenFolder");
-        Grid.SetColumn(open, 2);
+        AutomationProperties.SetName(open, T("Overlay.OpenModFolder"));
+        ToolTipService.SetToolTip(open, T("Overlay.OpenModFolder"));
+        Grid.SetColumn(open, 3);
+        _galleryShuffle = BuildShuffleButton();
+        Grid.SetColumn(_galleryShuffle, 2);
+        details.Children.Add(_galleryShuffle);
         var toggle = _galleryToggle = new Button
         {
             Content = T("Overlay.EnableMod"), Style = SecondaryButton, Foreground = TextBrush, AllowFocusOnInteraction = false,
@@ -429,7 +438,7 @@ internal sealed partial class ShortcutOverlayController
         _galleryOpenFolder.IsEnabled = current is not null;
         UpdateModToggleButton(current, currentEnabled);
         // A check or result belongs to the Mod it was made for, or to the character whose look it restores.
-        if (_modToggleFor is not null && _modToggleFor != UndoKey && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
+        if (_modToggleFor is not null && _modToggleFor != UndoKey && _modToggleFor != ShuffleKey && !string.Equals(current?.Path, _modToggleFor, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(RestoreKey(_galleryCharacter), _modToggleFor, StringComparison.OrdinalIgnoreCase)) HideModCheck();
 
         int generation = ++_galleryGeneration;
@@ -467,6 +476,7 @@ internal sealed partial class ShortcutOverlayController
         _galleryToggle.IsEnabled = current is not null && !_modToggleBusy;
         if (_galleryRestore is not null) _galleryRestore.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
         if (_galleryUndo is not null) _galleryUndo.IsEnabled = !_modToggleBusy;
+        if (_galleryShuffle is not null) _galleryShuffle.IsEnabled = _galleryCharacter is not null && !_modToggleBusy;
         UpdateStepping();
     }
 
@@ -517,6 +527,64 @@ internal sealed partial class ShortcutOverlayController
         if (!ReferenceEquals(_shortcuts.SelectedMod, next)) _shortcuts.SelectedMod = next;
         if (_actions.IsModDeployed(next) || !_actions.SwitchesOnStep(next)) return;
         await BeginModToggleAsync(next, stepping: true);
+    }
+
+    // OV-24: the button picks and switches; its arrow opens what may come: only favourites, and the character's Mods one
+    // by one.
+    private SplitButton BuildShuffleButton()
+    {
+        var options = new StackPanel { Spacing = 6, Width = 260, RequestedTheme = Theme };
+        var shuffle = new SplitButton
+        {
+            Content = new FontIcon { Glyph = "\uE8B1", FontSize = 12 }, Foreground = TextBrush, AllowFocusOnInteraction = false,
+            Padding = new Thickness(8, 2, 8, 3), MinHeight = 24, VerticalAlignment = VerticalAlignment.Center,
+            Flyout = new Flyout { Content = new ScrollViewer { Content = options, MaxHeight = 360 }, Placement = FlyoutPlacementMode.Bottom }
+        };
+        AutomationProperties.SetAutomationId(shuffle, "OverlayModShuffle");
+        AutomationProperties.SetName(shuffle, T("Overlay.Shuffle"));
+        AutomationProperties.SetHelpText(shuffle, T("Overlay.ShuffleHint"));
+        ToolTipService.SetToolTip(shuffle, T("Overlay.Shuffle") + "\n" + T("Overlay.ShuffleHint"));
+        shuffle.Click += async (_, _) => await ShuffleAsync();
+        shuffle.Flyout.Opening += (_, _) => FillShuffleOptions(options);
+        return shuffle;
+    }
+
+    private void FillShuffleOptions(StackPanel options)
+    {
+        options.Children.Clear();
+        var favorites = new CheckBox { Content = T("Overlay.ShuffleFavoritesOnly"), IsChecked = _shortcuts.ShuffleFavoritesOnly, AllowFocusOnInteraction = false };
+        AutomationProperties.SetAutomationId(favorites, "OverlayShuffleFavoritesOnly");
+        favorites.Checked += (_, _) => _actions.SetShuffleFavoritesOnly(true);
+        favorites.Unchecked += (_, _) => _actions.SetShuffleFavoritesOnly(false);
+        options.Children.Add(favorites);
+        options.Children.Add(new TextBlock
+        {
+            Text = T("Overlay.ShuffleMods", _galleryCharacter ?? string.Empty), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .8, Margin = new Thickness(0, 4, 0, 0)
+        });
+        foreach (ShortcutModOption option in OverlayModGallery.Select(_galleryAll, option => option.Label, _galleryCharacter, null))
+        {
+            var comes = new CheckBox { Content = OverlayModGallery.NameOf(option.Label), IsChecked = !_actions.IsShuffleExcluded(option.Label), AllowFocusOnInteraction = false };
+            AutomationProperties.SetAutomationId(comes, "OverlayShuffleMod");
+            comes.Click += (_, _) =>
+            {
+                if (_actions.IsShuffleExcluded(option.Label) == comes.IsChecked) _actions.ToggleShuffleExcluded(option.Label);
+            };
+            options.Children.Add(comes);
+        }
+    }
+
+    private async Task ShuffleAsync()
+    {
+        if (_galleryCharacter is not { } character || _modToggleBusy) return;
+        (ShortcutModOption? pick, string? reason) = _actions.PickRandomMod(character);
+        if (pick is null)
+        {
+            ShowModCheck(ShuffleKey, [reason ?? string.Empty], null);
+            return;
+        }
+        if (!ReferenceEquals(_shortcuts.SelectedMod, pick)) _shortcuts.SelectedMod = pick;
+        if (_modToggleFor == ShuffleKey) HideModCheck();
+        if (_actions.SwitchesOnStep(pick)) await BeginModToggleAsync(pick, stepping: true);
     }
 
     // OV-19: what undoing the last change would put back, or why it cannot, is always shown first.

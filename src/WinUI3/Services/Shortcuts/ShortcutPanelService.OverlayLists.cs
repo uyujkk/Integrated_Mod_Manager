@@ -31,6 +31,7 @@ internal sealed partial class ShortcutPanelService
     {
         string relative = Path.GetRelativePath(repository.SourcePath, modPath);
         if (Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal)) return;
+        CountShuffled(relative);
         AddRecentUse(new RecentUse(repository.Id, RecentUseKind.Mod, relative, string.Empty, relative, DateTimeOffset.UtcNow));
         _services.Configuration.SaveShell();
     }
@@ -79,16 +80,19 @@ internal sealed partial class ShortcutPanelService
         _services.Configuration.SaveShell();
     }
 
-    /// <summary>A character of the repository was renamed (#108): both lists name the new folder. The rename saves them.</summary>
+    /// <summary>A character of the repository was renamed (#108): the lists name the new folder. The rename saves them.</summary>
     public void RenameCharacterInOverlayLists(WorkspaceRepository repository, CharacterRenamePlan plan, ReferenceUndoLog log)
     {
         IReadOnlyList<OverlayFavorite> favorites = _shortcuts.OverlayFavorites;
+        IReadOnlyList<OverlayFavorite> excluded = _shortcuts.ShuffleExcluded;
         IReadOnlyList<RecentUse> recents = _shortcuts.OverlayRecents;
         _shortcuts.OverlayFavorites = OverlayFavorites.Rename(favorites, repository.Id, plan.MapRelative);
+        _shortcuts.ShuffleExcluded = OverlayFavorites.Rename(excluded, repository.Id, plan.MapRelative);
         _shortcuts.OverlayRecents = OverlayRecents.Rename(recents, repository.Id, plan.MapRelative);
         log.Add(() =>
         {
             _shortcuts.OverlayFavorites = favorites;
+            _shortcuts.ShuffleExcluded = excluded;
             _shortcuts.OverlayRecents = recents;
         });
     }

@@ -28,6 +28,9 @@ public sealed class BetaShellConfig
     public List<IntegratedModManager.Core.Layout.OverlayPlacement>? OverlayPlacements { get; set; }
     /// <summary>The Mods starred on the overlay's Mods page, by repository and path (OV-05).</summary>
     public List<IntegratedModManager.Core.Shortcuts.OverlayFavorite>? OverlayFavoriteMods { get; set; }
+    /// <summary>The Mods that never come at random, and whether only starred ones do (OV-24).</summary>
+    public List<IntegratedModManager.Core.Shortcuts.OverlayFavorite>? OverlayShuffleExcluded { get; set; }
+    public bool OverlayShuffleFavoritesOnly { get; set; }
     /// <summary>The hotkeys of the overlay's actions; none by default (OV-23).</summary>
     public List<IntegratedModManager.Core.Shortcuts.OverlayHotkeyBinding>? OverlayActionHotkeys { get; set; }
     /// <summary>The Mods and presets switched to last, newest first (OV-06).</summary>

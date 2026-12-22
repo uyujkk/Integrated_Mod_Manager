@@ -9,7 +9,8 @@ public enum OverlayHotkeyAction
     PreviousSlot,
     Favorite,
     OriginalLook,
-    UndoLast
+    UndoLast,
+    RandomMod
 }
 
 /// <summary>A key with its modifiers as RegisterHotKey takes them: Alt 1, Ctrl 2, Shift 4, and a virtual key.</summary>
