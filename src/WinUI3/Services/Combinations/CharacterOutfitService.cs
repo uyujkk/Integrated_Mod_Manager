@@ -29,6 +29,39 @@ internal sealed class CharacterOutfitService(AppServices services)
     public bool IsNameTaken(string character, string name, string? exceptId = null)
         => For(character).Any(outfit => outfit.Id != exceptId && string.Equals(outfit.Name, name.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
+    /// <summary>The name, or the name with " (2)", " (3)" and so on when the character has an outfit of it.</summary>
+    public string UniqueName(string character, string name)
+    {
+        string wanted = name.Trim();
+        if (!IsNameTaken(character, wanted)) return wanted;
+        for (int i = 2; ; i++) if (!IsNameTaken(character, $"{wanted} ({i})")) return $"{wanted} ({i})";
+    }
+
+    /// <summary>
+    /// Adds an outfit read from a file (OV-32), also with Mods the repository does not have yet: it then says they are missing
+    /// and can be applied once they are there. Never replaces one; saved strictly, else it is not added and this throws.
+    /// </summary>
+    public ModConfigurationProfile Import(WorkspaceRepository repository, string character, string name, OutfitShareFile file, OutfitSharePreview preview)
+    {
+        var outfit = new ModConfigurationProfile
+        {
+            RepositoryId = repository.Id, Character = character, Name = UniqueName(character, name), IncludesPersistentState = file.IncludesPersistentState,
+            ModRelativePaths = [.. preview.Mods.Select(mod => mod.RelativePath.Replace('/', '\\'))],
+            PersistentStates = !file.IncludesPersistentState ? [] : [.. preview.Mods.Select(mod => new ModConfigurationPersistentState
+            {
+                ModRelativePath = mod.RelativePath.Replace('/', '\\'), Values = [.. mod.Values]
+            })]
+        };
+        Items.Add(outfit);
+        try { _services.Configuration.SaveShell(throwOnError: true); }
+        catch (Exception ex)
+        {
+            Items.Remove(outfit);
+            throw new IOException(_services.Language.T("CombinationPresets.PresetNotSavedSettings", ex.Message), ex);
+        }
+        return outfit;
+    }
+
     /// <summary>What applying the outfit would change with these Mods enabled. Reads only whether its Mods exist.</summary>
     public CharacterOutfitChange Compare(ModConfigurationProfile outfit, WorkspaceRepository repository, IEnumerable<string> enabled)
         => CharacterOutfits.Change(Mods(outfit), InRepository(repository.Id).Select(Mods), enabled,

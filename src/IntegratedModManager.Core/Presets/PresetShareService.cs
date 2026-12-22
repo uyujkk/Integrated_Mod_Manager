@@ -74,14 +74,24 @@ public static class PresetShareService
             || file.Name.Any(char.IsControl) || file.Game is null || file.Game.Length > 200 || file.Game.Any(char.IsControl)
             || file.Mods is null || file.Mods.Count == 0 || file.Mods.Count > MaxMods)
             throw new InvalidDataException("Unsupported or incomplete shared preset.");
+        ValidateMods(file.Mods, file.IncludesPersistentState);
+    }
+
+    /// <summary>
+    /// The Mods and values of a shared file, untrusted: every path is relative, two folders deep and inside its root, every
+    /// value a number of a safe key, and nothing comes twice. Outfit files (OV-32) are checked by the same rules.
+    /// </summary>
+    internal static void ValidateMods(IReadOnlyList<PresetShareMod> mods, bool includesState)
+    {
+        if (mods.Count > MaxMods) throw new InvalidDataException("Too many Mods in the shared file.");
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int count = 0;
-        foreach (PresetShareMod mod in file.Mods)
+        foreach (PresetShareMod mod in mods)
         {
             if (mod?.RelativePath is null || mod.Values is null || !paths.Add(CombinationBundleService.Normalize(mod.RelativePath, 2)))
                 throw new InvalidDataException("Invalid or duplicated Mod in the shared preset.");
-            if (!file.IncludesPersistentState && mod.Values.Count > 0) throw new InvalidDataException("A set-only shared preset contains values.");
+            if (!includesState && mod.Values.Count > 0) throw new InvalidDataException("A set-only shared preset contains values.");
             foreach (ModPersistentValue value in mod.Values)
             {
                 if (value is null || ++count > MaxValues || !IsSafeIniPath(value.RelativeIniPath)

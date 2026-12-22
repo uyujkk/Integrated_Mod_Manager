@@ -1,7 +1,9 @@
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Presets;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace ModFolderCopier.WinUI;
 
@@ -12,11 +14,17 @@ public sealed partial class WorkspacePage
     // The menu lists only the starred outfits (OV-31); until the page is left.
     private bool _outfitFavoritesOnly;
 
-    private void OnCharacterOutfitsOpening(object? sender, object e) => FillOutfitMenu(CharacterOutfitsMenu);
+    // A new menu each time, like the character's own: one whose items were made again as it opened swallowed the first
+    // click from its second opening on.
+    private void OnCharacterOutfitsClicked(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout();
+        FillOutfitMenu(menu);
+        if (menu.Items.Count > 0) menu.ShowAt((FrameworkElement)sender, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
+    }
 
     private void FillOutfitMenu(MenuFlyout menu)
     {
-        menu.Items.Clear();
         if (_services.Workspace.Characters.Selected is not { } item || _services.Repositories.Selected is not { } repository) return;
         string character = item.Name;
         bool ready = !_services.Combinations.IsApplying && !_services.Slots.IsRestoring;
@@ -39,6 +47,7 @@ public sealed partial class WorkspacePage
             _services.PresetPreviews.AddPresetPreviewItems(pictures.Items, repository.Id, outfit.Id, outfit.PreviewFile, file => outfit.PreviewFile = file,
                 () => ShowAppNotification(outfit.PreviewFile is null ? T("Outfits.PictureCleared", outfit.Name) : T("Outfits.PictureSet", outfit.Name)));
             entry.Items.Add(pictures);
+            entry.Items.Add(Item(T("OutfitShare.Export"), "OutfitExport", () => ExportOutfitAsync(repository, character, outfit)));
             entry.Items.Add(new MenuFlyoutSeparator());
             entry.Items.Add(Item(T("Outfits.Delete"), "OutfitDelete", () => DeleteOutfitAsync(outfit)));
             menu.Items.Add(entry);
@@ -47,6 +56,9 @@ public sealed partial class WorkspacePage
         MenuFlyoutItem save = Item(T("Outfits.SaveCurrent"), "OutfitSaveCurrent", () => SaveOutfitAsync(repository, character, null));
         save.IsEnabled = ready;
         menu.Items.Add(save);
+        MenuFlyoutItem import = Item(T("OutfitShare.Import"), "OutfitImport", () => ImportOutfitAsync(repository, character));
+        import.IsEnabled = ready;
+        menu.Items.Add(import);
         if (_outfitFavoritesOnly || outfits.Any(outfit => outfit.Favorite))
         {
             var starred = new ToggleMenuFlyoutItem { Text = T("Outfits.FavoritesOnly"), IsChecked = _outfitFavoritesOnly };
@@ -108,6 +120,63 @@ public sealed partial class WorkspacePage
             OutfitApplyPlan plan = await _services.Outfits.PrepareAsync(outfit, repository, userIni, mode);
             return (plan.Restore, plan.Change);
         })) { }
+    }
+
+    // OV-32: the outfit's paths and values as a file, without the Mods. An existing file is never written over.
+    private async Task ExportOutfitAsync(WorkspaceRepository repository, string character, ModConfigurationProfile outfit)
+    {
+        var states = outfit.PersistentStates.ToDictionary(state => state.ModRelativePath.Replace('/', '\\'), state => state.Values, StringComparer.OrdinalIgnoreCase);
+        string json;
+        try
+        {
+            json = OutfitShareService.Serialize(outfit.Name, character, repository.OnlineGameName, outfit.IncludesPersistentState,
+                [.. outfit.ModRelativePaths.Select(path => new CombinationPresetState(path, states.TryGetValue(path.Replace('/', '\\'), out List<ModPersistentValue>? values) ? [.. values] : []))]);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or PresetShareTooLargeException)
+        {
+            await ShowMessageAsync(ex is PresetShareTooLargeException ? T("PresetShare.ExportTooLarge", PresetShareService.MaxBytes / 1024 / 1024) : ex.Message, T("OutfitShare.NotExported"));
+            return;
+        }
+        if (await _services.Dialogs.PickFolderAsync() is not { } folder) return;
+        string safeName = string.Concat($"{character} - {outfit.Name}".Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+        string path = Path.Combine(folder, safeName + OutfitShareService.FileExtension);
+        for (int suffix = 2; File.Exists(path); suffix++) path = Path.Combine(folder, $"{safeName} ({suffix}){OutfitShareService.FileExtension}");
+        await File.WriteAllTextAsync(path, json, new System.Text.UTF8Encoding(false));
+        _services.Workspace.Status = T("OutfitShare.Exported", outfit.Name, path);
+        ShowAppNotification(T("OutfitShare.Exported", outfit.Name, path));
+    }
+
+    private async Task ImportOutfitAsync(WorkspaceRepository repository, string character)
+    {
+        if (await _services.Dialogs.PickFileAsync([".json"]) is not { } path) return;
+        OutfitShareFile file;
+        try
+        {
+            if (new FileInfo(path).Length > PresetShareService.MaxBytes) throw new InvalidDataException(T("PresetShare.TooLarge"));
+            file = OutfitShareService.Parse(await File.ReadAllTextAsync(path));
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            await ShowMessageAsync(ex is OutfitShareVersionException ? T("OutfitShare.NewerVersion") : T("OutfitShare.NotReadable") + "\n" + ex.Message, T("OutfitShare.NotImported"));
+            return;
+        }
+        string root = repository.SourcePath;
+        string[] available = await Task.Run(() => CombinationService.RepositoryModRelativePaths(root));
+        string[] characters = [.. _services.Workspace.Characters.All.Select(item => item.Name)];
+        // The file's own character when this repository has it, else the one selected.
+        string suggested = characters.FirstOrDefault(name => string.Equals(name, file.Character, StringComparison.OrdinalIgnoreCase)) ?? character;
+        if (await OutfitImportDialog.ShowAsync(_services, file, characters, suggested, available, repository.OnlineGameName, _host.Root.ActualHeight) is not { } chosen
+            || !ReferenceEquals(_services.Repositories.Selected, repository)) return;
+        try
+        {
+            ModConfigurationProfile outfit = _services.Outfits.Import(repository, chosen.Character, chosen.Name, file, chosen.Preview);
+            ShowAppNotification(T("OutfitShare.Imported", outfit.Name, chosen.Character, chosen.Preview.Missing.Count));
+        }
+        catch (IOException ex)
+        {
+            _host.LogApplicationIssue("Import outfit", ex);
+            await ShowMessageAsync(ex.Message, T("OutfitShare.NotImported"));
+        }
     }
 
     private async Task DeleteOutfitAsync(ModConfigurationProfile outfit)

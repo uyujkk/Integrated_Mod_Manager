@@ -293,4 +293,75 @@ public sealed class OutfitTests
         Assert.Equal(["Coat", "Sword", "TestModA"], Loaded(app));
         app.AssertNoErrors();
     }
+
+    // OV-32: exported and read again, an outfit is the same, under a free name and beside the first. For a character
+    // without its Mods they are named and kept; a file that leaves the repository adds nothing.
+    [Fact]
+    public void Outfits_ExportedAndImportedAgain_AreTheSame_AndNeverReplaceOne()
+    {
+        using AppSession app = Start([@"TestCharacter\TestModA", @"Weapons\Sword", @"Mia\Coat"]);
+        app.Resize(1600, 1000);
+        string folder = Directory.CreateDirectory(Path.Combine(app.AppFolder, "exported")).FullName;
+        JsonNode[] Outfits() => [.. app.ReadSaved()["CharacterOutfits"]!.AsArray().Select(outfit => outfit!)];
+        AutomationElement InMenu(string id)
+        {
+            AutomationElement? found = null;
+            WaitUntil(() => (found = app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId(id))
+                ?? app.MainWindow.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId(id))) is not null, "menu item " + id);
+            return found!;
+        }
+        app.InvokeByName("TestCharacter", TimeSpan.FromSeconds(15));
+        Thread.Sleep(500);
+        AppSession.Invoke(app.Find("CharacterOutfitsButton"));
+        InMenu("OutfitMenuItem");
+        AutomationElement battle = app.FindByName("Battle");
+        if (battle.Patterns.ExpandCollapse.IsSupported) battle.Patterns.ExpandCollapse.Pattern.Expand(); else battle.Click();
+        Thread.Sleep(400);
+        FileDialogs.Choose(app, InMenu("OutfitExport"), folder);
+        string file = Path.Combine(folder, "TestCharacter - Battle.imm-outfit.json");
+        WaitUntil(() => File.Exists(file), "the exported file");
+        Assert.DoesNotContain(app.TestData, File.ReadAllText(file).Replace(@"\\", @"\"), StringComparison.OrdinalIgnoreCase);
+
+        void Import(string path)
+        {
+            AppSession.Invoke(app.Find("CharacterOutfitsButton"));
+            AutomationElement import = InMenu("OutfitImport");
+            // A real click, on the menu's second and third opening too: a menu whose items were made again as it opened
+            // swallowed the first click from then on, which an automation Invoke never showed.
+            Thread.Sleep(500);
+            FileDialogs.Choose(app, import, path);
+        }
+        Import(file);
+        AutomationElement name = app.Find("OutfitNameBox", TimeSpan.FromSeconds(10));
+        Assert.Equal("Battle (2)", name.Patterns.Value.Pattern.Value.Value);
+        name.Patterns.Value.Pattern.SetValue("Battle");
+        WaitUntil(() => !app.Find("PrimaryButton").IsEnabled, "a taken name refused");
+        name.Patterns.Value.Pattern.SetValue("Battle again");
+        WaitUntil(() => app.Find("PrimaryButton").IsEnabled, "a free name");
+        AppSession.Invoke(app.Find("PrimaryButton"));
+        app.WaitForSaved(shell => shell["CharacterOutfits"]!.AsArray().Count == 4, "the imported outfit saved");
+        string Content(JsonNode outfit) => $"{outfit["Character"]}|{outfit["ModRelativePaths"]!.ToJsonString()}|{outfit["IncludesPersistentState"]}|{outfit["PersistentStates"]!.ToJsonString()}";
+        Assert.Equal(Content(Outfits().Single(outfit => (string?)outfit["Name"] == "Battle")), Content(Outfits().Single(outfit => (string?)outfit["Name"] == "Battle again")));
+
+        // For Mia: the character's own Mod moves to her folder, where there is none of it.
+        Import(file);
+        ComboBox characters = app.Find("OutfitImportCharacter", TimeSpan.FromSeconds(10)).AsComboBox();
+        characters.Expand();
+        Thread.Sleep(400);
+        characters.Items.First(item => item.Name == "Mia").Patterns.SelectionItem.Pattern.Select();
+        characters.Collapse();
+        WaitUntil(() => app.Find("OutfitImportMissing").Name.Contains("Mia/TestModA", StringComparison.Ordinal), "the missing Mod named");
+        AppSession.Invoke(app.Find("PrimaryButton"));
+        app.WaitForSaved(shell => shell["CharacterOutfits"]!.AsArray().Count == 5, "Mia's outfit saved");
+        JsonNode hers = Outfits().Single(outfit => (string?)outfit["Character"] == "Mia" && (string?)outfit["Name"] == "Battle");
+        Assert.Equal([@"Mia\TestModA", @"Weapons\Sword"], hers["ModRelativePaths"]!.AsArray().Select(mod => (string?)mod));
+
+        string evil = Path.Combine(folder, "evil.imm-outfit.json");
+        File.WriteAllText(evil, File.ReadAllText(file).Replace("Weapons/Sword", "../Sword", StringComparison.Ordinal));
+        Import(evil);
+        app.FindByName(app.Text("OutfitShare.NotImported"), TimeSpan.FromSeconds(10));
+        AppSession.Invoke(app.Find("CloseButton"));
+        Assert.Equal(5, Outfits().Length);
+        Assert.Equal(["Coat", "Sword", "TestModA"], Loaded(app));
+    }
 }
