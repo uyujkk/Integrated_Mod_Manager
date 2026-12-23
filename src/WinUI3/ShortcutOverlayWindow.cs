@@ -7,6 +7,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.UI;
@@ -147,6 +148,11 @@ internal sealed class ShortcutOverlayWindow : Window
         if (closed) return;
         IReadOnlyList<ConnectedDisplay> displays = Displays();
         if (displays.Count == 0) return;
+        if (ball is not null)
+        {
+            PutBall(OverlayLayoutPolicy.BallBounds([], displays.Select(display => display.Display).ToArray(), ballPlace, ballPlace.Width, ballPlace.Height));
+            return;
+        }
         if (OverlayLayoutPolicy.KeepReachable(CurrentBounds(), displays.Select(display => display.Display).ToArray(), placements(), FallbackFor(displays)) is { } moved)
             AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, moved.Height));
     }
@@ -283,20 +289,23 @@ internal sealed class ShortcutOverlayWindow : Window
 
     private void UpdateDragRegions()
     {
-        if (titleBar.XamlRoot is null || titleBar.ActualWidth <= 0) return;
-        double scale = titleBar.XamlRoot.RasterizationScale;
+        FrameworkElement shown = ball ?? titleBar;
+        if (shown.XamlRoot is null || shown.ActualWidth <= 0) return;
+        double scale = shown.XamlRoot.RasterizationScale;
         RectInt32 Bounds(FrameworkElement element)
         {
             Windows.Foundation.Rect rect = element.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
             return new RectInt32((int)Math.Round(rect.X * scale), (int)Math.Round(rect.Y * scale), (int)Math.Round(rect.Width * scale), (int)Math.Round(rect.Height * scale));
         }
-        RectInt32[] caption = [Bounds(titleBar)];
-        RectInt32[] passthrough = titleBarControls().Where(control => control.Visibility == Visibility.Visible && control.ActualWidth > 0).Select(Bounds).ToArray();
+        // The ball is all button: it moves with the pointer itself, so that a drag is no click (TrackBall).
+        RectInt32[] caption = ball is null ? [Bounds(titleBar)] : [];
+        RectInt32[] passthrough = ball is not null ? [Bounds(ball)] : titleBarControls().Where(control => control.Visibility == Visibility.Visible && control.ActualWidth > 0).Select(Bounds).ToArray();
         if (caption.SequenceEqual(lastCaption) && passthrough.SequenceEqual(lastPassthrough)) return;
         lastCaption = caption;
         lastPassthrough = passthrough;
         InputNonClientPointerSource source = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
-        source.SetRegionRects(NonClientRegionKind.Caption, caption);
+        if (caption.Length == 0) source.ClearRegionRects(NonClientRegionKind.Caption);
+        else source.SetRegionRects(NonClientRegionKind.Caption, caption);
         source.SetRegionRects(NonClientRegionKind.Passthrough, passthrough);
     }
 
@@ -306,7 +315,7 @@ internal sealed class ShortcutOverlayWindow : Window
     /// </summary>
     public void FitContentHeight(double contentDip)
     {
-        if (toolbar || activeLayer is not null || double.IsNaN(contentDip) || contentDip <= 0) return;
+        if (toolbar || ball is not null || activeLayer is not null || double.IsNaN(contentDip) || contentDip <= 0) return;
         contentHeight = contentDip;
         contentDip = Math.Max(contentDip, minimumContentHeight);
         double scale = GetDpiForWindow(handle) / 96.0;
@@ -330,6 +339,8 @@ internal sealed class ShortcutOverlayWindow : Window
             return;
         }
         toolbar = on;
+        // Put away as a ball: how the panel looks is seen when it comes back.
+        if (ball is not null) return;
         if (activeLayer is null) panelContent.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         if (!on)
         {
@@ -344,7 +355,7 @@ internal sealed class ShortcutOverlayWindow : Window
     /// <summary>The window as high as the one row.</summary>
     public void FitToolbar()
     {
-        if (!toolbar || activeLayer is not null || sizing) return;
+        if (!toolbar || ball is not null || activeLayer is not null || sizing) return;
         panelContent.Visibility = Visibility.Collapsed;
         int wanted = (int)Math.Round(OverlayLayoutPolicy.ToolbarHeight * GetDpiForWindow(handle) / 96.0) + Frame();
         if (Math.Abs(AppWindow.Size.Height - wanted) > 1) AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, wanted));
@@ -358,6 +369,165 @@ internal sealed class ShortcutOverlayWindow : Window
         return frame is > 0 and < 32 ? frame : 0;
     }
 
+    // The panel put away as a ball (OV-10): the window itself gets that small, so that the panel's page, size and place
+    // are simply still there when it comes back, and everything that leaves the overlay out of a capture works for it too.
+    private Button? ball;
+    private RectInt32 boundsBeforeBall;
+    private bool ballPressed, ballDragged;
+    private Point pressedAt;
+    // Where the ball's window was put last, and where that was when it was pressed. The window's own bounds are no help: they
+    // can still be those before a move, and the system keeps the window a little wider than the ball.
+    private WindowRect ballPlace, ballPressedAt;
+    private uint ballDpi;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? ballFollow;
+    // The click that comes with the end of a drag is over by then.
+    private long ballClicksFrom;
+    // While a game that runs as administrator is in front, Windows shows this app no key or mouse button as held: then the
+    // button's own events have to say when it is let go.
+    private bool ballHeldSeen, ballLetGo;
+
+    public bool ShowsBall => ball is not null;
+
+    /// <summary>The user moved the ball: its place on that display, to remember.</summary>
+    public event Action<WindowRect, OverlayDisplay>? BallMoved;
+
+    /// <summary>Puts the panel away as a ball: a click or the hotkey brings it back, dragging moves the ball.</summary>
+    /// <param name="places">Where the ball was on each display (OverlayLayoutPolicy.BallBounds).</param>
+    /// <param name="clicked">Clicked, or invoked from the keyboard or a screen reader; never at the end of a drag.</param>
+    public void ShowBall(Button button, IReadOnlyList<OverlayPlacement> places, Action clicked)
+    {
+        if (ball is not null || activeLayer is not null || sizing) return;
+        boundsBeforeBall = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        ball = button;
+        ballPressed = ballDragged = false;
+        titleBar.Visibility = panelContent.Visibility = Visibility.Collapsed;
+        Grid.SetRowSpan(button, 2);
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        button.VerticalAlignment = VerticalAlignment.Top;
+        rootGrid.Children.Add(button);
+        background.Color = Color.FromArgb(0, 0, 0, 0);
+        TrackBall(button, clicked);
+        (int width, int height) = BallWindowSize();
+        ballPlace = default;
+        PutBall(OverlayLayoutPolicy.BallBounds(places, Displays().Select(display => display.Display).ToArray(), CurrentBounds(), width, height));
+        FitBall();
+    }
+
+    /// <summary>The panel again, exactly where and as large as it was.</summary>
+    public void HideBall()
+    {
+        if (ball is not { } button) return;
+        ball = null;
+        rootGrid.Children.Remove(button);
+        SetWindowRgn(handle, 0, true);
+        titleBar.Visibility = Visibility.Visible;
+        panelContent.Visibility = toolbar ? Visibility.Collapsed : Visibility.Visible;
+        SetBackgroundOpacity(opacityPercent);
+        AppWindow.MoveAndResize(boundsBeforeBall);
+        // Back on a display with another scale, the system resized the window on its way.
+        if (AppWindow.Size.Width != boundsBeforeBall.Width || AppWindow.Size.Height != boundsBeforeBall.Height) AppWindow.MoveAndResize(boundsBeforeBall);
+        KeepReachable();
+    }
+
+    private int BallSide => (int)Math.Round(OverlayLayoutPolicy.BallSize * GetDpiForWindow(handle) / 96.0);
+
+    // The ball's size in pixels with the window's invisible resize frame.
+    private (int Width, int Height) BallWindowSize()
+    {
+        int side = BallSide;
+        return CharacterScreenCapture.ClientScreenRect(handle) is { } client && GetWindowRect(handle, out Rect window)
+            ? (side + window.Right - window.Left - client.Width, side + window.Bottom - window.Top - client.Height) : (side, side);
+    }
+
+    private void PutBall(WindowRect place)
+    {
+        if (place == ballPlace) return;
+        ballPlace = place;
+        AppWindow.MoveAndResize(new RectInt32(place.X, place.Y, place.Width, place.Height));
+    }
+
+    // The window as large as the ball at its display's scale, and round: outside the ball the game gets the mouse, and the
+    // system draws no border and no shadow around the square.
+    private void FitBall()
+    {
+        (int width, int height) = BallWindowSize();
+        PutBall(ballPlace with { Width = width, Height = height });
+        ballDpi = GetDpiForWindow(handle);
+        if (CharacterScreenCapture.ClientScreenRect(handle) is not { } client || !GetWindowRect(handle, out Rect window)) return;
+        int left = client.X - window.Left, top = client.Y - window.Top;
+        // The region belongs to the window from here on.
+        SetWindowRgn(handle, CreateEllipticRgn(left, top, left + BallSide + 1, top + BallSide + 1), true);
+    }
+
+    // The button's own pointer events end when a fast pointer leaves the small window. So from the press on the pointer and
+    // the mouse button themselves are looked at until it is let go.
+    private void TrackBall(Button button, Action clicked)
+    {
+        if (ballFollow is null)
+        {
+            ballFollow = DispatcherQueue.CreateTimer();
+            ballFollow.Interval = TimeSpan.FromMilliseconds(15);
+            ballFollow.Tick += (_, _) => FollowBall();
+        }
+        button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            PointerPoint press = args.GetCurrentPoint(button);
+            if (!press.Properties.IsLeftButtonPressed || CharacterScreenCapture.ClientScreenRect(handle) is not { } client) return;
+            // Where it was pressed, not where the pointer is by now: a fast one is already further, and the ball would stay behind.
+            double scale = GetDpiForWindow(handle) / 96.0;
+            pressedAt = new Point { X = client.X + (int)Math.Round(press.Position.X * scale), Y = client.Y + (int)Math.Round(press.Position.Y * scale) };
+            ballPressed = true;
+            ballDragged = false;
+            ballPressedAt = ballPlace;
+            ballClicksFrom = 0;
+            ballHeldSeen = ballLetGo = false;
+            ballFollow.Start();
+        }), true);
+        button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => ballLetGo = true), true);
+        button.PointerCaptureLost += (_, _) => ballLetGo = true;
+        button.Click += (_, _) =>
+        {
+            if (!ballDragged && Environment.TickCount64 >= ballClicksFrom) clicked();
+        };
+    }
+
+    private void FollowBall()
+    {
+        if (closed || ball is null) ballPressed = false;
+        // The button that is the left one for the user.
+        bool down = ShortcutInputService.IsKeyDown(GetSystemMetrics(23) == 0 ? 1u : 2u);
+        ballHeldSeen |= down;
+        bool held = ballPressed && (ballHeldSeen ? down : !ballLetGo);
+        // Let go before it was a drag: a click, however far the pointer is by now.
+        if (held || ballDragged) DragBall();
+        if (held) return;
+        ballFollow?.Stop();
+        DropBall();
+    }
+
+    // From the pointer's place on the screen: the window moves below it.
+    private void DragBall()
+    {
+        if (!ballPressed || ball is null || !GetCursorPos(out Point at)) return;
+        int x = at.X - pressedAt.X, y = at.Y - pressedAt.Y;
+        if (!ballDragged && !OverlayLayoutPolicy.IsDrag(x, y, GetDpiForWindow(handle) / 96.0)) return;
+        ballDragged = true;
+        WindowRect moving = ballPlace with { X = ballPressedAt.X + x, Y = ballPressedAt.Y + y };
+        PutBall(OverlayLayoutPolicy.Snap(moving, CurrentDisplay(moving)));
+        if (GetDpiForWindow(handle) != ballDpi) FitBall();
+    }
+
+    private void DropBall()
+    {
+        if (!ballPressed) return;
+        ballPressed = false;
+        if (!ballDragged || ball is null) return;
+        ballDragged = false;
+        KeepReachable();
+        BallMoved?.Invoke(ballPlace, CurrentDisplay(ballPlace));
+        ballClicksFrom = Environment.TickCount64 + 300;
+    }
+
     /// <summary>
     /// At least this wide (DIP) while the slots show pictures, growing toward the middle of the screen; null gives the
     /// panel its own width back. The extra width is never saved as the panel's size: moving the panel remembers its own
@@ -365,7 +535,7 @@ internal sealed class ShortcutOverlayWindow : Window
     /// </summary>
     public void SetPictureWidth(double? minimumDip)
     {
-        if (activeLayer is not null || sizing) return;
+        if (ball is not null || activeLayer is not null || sizing) return;
         WindowRect bounds = CurrentBounds();
         WindowRect own = ownWidth is { } width ? bounds with { X = bounds.X + ownOffset, Width = width } : bounds;
         WindowRect wanted = own;
@@ -565,7 +735,7 @@ internal sealed class ShortcutOverlayWindow : Window
     public void SetBackgroundOpacity(int percent)
     {
         opacityPercent = percent;
-        if (activeLayer is null) background.Color = Color.FromArgb((byte)Math.Round(Math.Clamp(percent, MinimumOpacity, 100) * 2.55), baseColor.R, baseColor.G, baseColor.B);
+        if (activeLayer is null && ball is null) background.Color = Color.FromArgb((byte)Math.Round(Math.Clamp(percent, MinimumOpacity, 100) * 2.55), baseColor.R, baseColor.G, baseColor.B);
     }
 
     /// <summary>The app's theme changed: the controls follow it and the panel takes the theme's base colour.</summary>
@@ -592,8 +762,8 @@ internal sealed class ShortcutOverlayWindow : Window
                 nint result = DefSubclassProc(hwnd, message, wParam, lParam);
                 double scale = GetDpiForWindow(hwnd) / 96.0;
                 MinMaxInfo info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-                info.MinTrackWidth = (int)Math.Round(OverlayLayoutPolicy.MinimumWidth * scale);
-                info.MinTrackHeight = (int)Math.Round((toolbar ? OverlayLayoutPolicy.ToolbarHeight : OverlayLayoutPolicy.MinimumHeight) * scale);
+                info.MinTrackWidth = ball is not null ? 1 : (int)Math.Round(OverlayLayoutPolicy.MinimumWidth * scale);
+                info.MinTrackHeight = ball is not null ? 1 : (int)Math.Round((toolbar ? OverlayLayoutPolicy.ToolbarHeight : OverlayLayoutPolicy.MinimumHeight) * scale);
                 Marshal.StructureToPtr(info, lParam, false);
                 return result;
             }
@@ -668,6 +838,11 @@ internal sealed class ShortcutOverlayWindow : Window
     [DllImport("dwmapi.dll")] private static extern int DwmEnableBlurBehindWindow(nint hwnd, in BlurBehind blur);
     [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
+    [DllImport("gdi32.dll")] private static extern nint CreateEllipticRgn(int left, int top, int right, int bottom);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [StructLayout(LayoutKind.Sequential)] private struct DispatcherQueueOptions { public int Size, ThreadType, ApartmentType; }
     [DllImport("CoreMessaging.dll")] private static extern int CreateDispatcherQueueController(DispatcherQueueOptions options, out nint controller);
     private delegate nint SubclassProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);

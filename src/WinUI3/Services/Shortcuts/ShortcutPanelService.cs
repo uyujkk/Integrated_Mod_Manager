@@ -141,6 +141,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case nameof(ShortcutPageViewModel.OverlayCompactView):
             case nameof(ShortcutPageViewModel.OverlayToolbar):
             case nameof(ShortcutPageViewModel.OverlayPlacements):
+            case nameof(ShortcutPageViewModel.OverlayBallPlacements):
             case nameof(ShortcutPageViewModel.OverlayCompactFontSize):
             case nameof(ShortcutPageViewModel.OverlayAutoContrast):
             case nameof(ShortcutPageViewModel.OverlaySlotSwitchEnabled):

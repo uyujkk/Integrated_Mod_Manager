@@ -108,6 +108,38 @@ public sealed class OverlayLayoutPolicyTests
     public void TheCompactFontSizeIsOneOfTheOfferedSizes(int? saved, int expected)
         => Assert.Equal(expected, OverlayLayoutPolicy.CompactFontSize(saved));
 
+    // OV-10: a hand that trembles on a click does not drag the ball, at any scale.
+    [Theory]
+    [InlineData(4, 0, 1, false)]
+    [InlineData(5, 0, 1, true)]
+    [InlineData(0, -5, 1, true)]
+    [InlineData(8, 8, 2, false)]
+    [InlineData(-9, 0, 2, true)]
+    public void ADragBeginsBeyondAFewPixels(int x, int y, double scale, bool expected)
+        => Assert.Equal(expected, OverlayLayoutPolicy.IsDrag(x, y, scale));
+
+    // The ball comes at the panel's top right corner the first time, then where it was left on that display.
+    [Fact]
+    public void TheBallComesWhereItWasLeftOnThePanelsDisplay()
+    {
+        WindowRect work = Primary.WorkArea;
+        var panel = new WindowRect(work.X + 100, work.Y + 50, 600, 500);
+        Assert.Equal(new WindowRect(work.X + 640, work.Y + 50, 60, 60), OverlayLayoutPolicy.BallBounds([], [Primary], panel, 60, 60));
+
+        var left = new WindowRect(work.X + 30, work.Y + 400, 60, 60);
+        List<OverlayPlacement> places = OverlayLayoutPolicy.Remember([], left, Primary, 0);
+        WindowRect back = OverlayLayoutPolicy.BallBounds(places, [Primary], panel, 60, 60);
+        Assert.InRange(back.X, left.X - 1, left.X + 1);
+        Assert.InRange(back.Y, left.Y - 1, left.Y + 1);
+
+        // A place that is no longer on the display, and a ball that would hang over its edge, are moved in.
+        OverlayPlacement[] far = [new() { Display = Primary.Key, Left = 99999, Top = -500 }];
+        WindowRect inside = OverlayLayoutPolicy.BallBounds(far, [Primary], panel, 60, 60);
+        Assert.Equal((work.X + work.Width - 60, work.Y), (inside.X, inside.Y));
+        var hanging = new WindowRect(work.X - 20, work.Y + 10, 60, 60);
+        Assert.Equal(hanging with { X = work.X }, OverlayLayoutPolicy.BallBounds([], [Primary], hanging, 60, 60));
+    }
+
     // OV-09: the row keeps the character, the steps and the way back at every width; the rest comes as there is room.
     [Theory]
     [InlineData(300, false, 0)]
@@ -116,7 +148,9 @@ public sealed class OverlayLayoutPolicyTests
     [InlineData(380, false, 2)]
     [InlineData(404, false, 2)] // the default width without its frame
     [InlineData(420, false, 3)]
-    [InlineData(900, false, 3)]
+    [InlineData(459, false, 3)]
+    [InlineData(460, false, 4)]
+    [InlineData(900, false, 4)]
     [InlineData(420, true, 2)] // a failure's icon takes the room of one
     [InlineData(300, true, 0)]
     [InlineData(0, false, 0)]  // before the first layout

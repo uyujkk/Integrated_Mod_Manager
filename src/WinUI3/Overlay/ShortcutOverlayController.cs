@@ -183,6 +183,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 // Moved or resized by the user: remembered for that display (saved with the settings).
                 overlay.PlacementChanged += (bounds, display, maxHeight) =>
                     _shortcuts.OverlayPlacements = OverlayLayoutPolicy.Remember(_shortcuts.OverlayPlacements, bounds, display, maxHeight);
+                overlay.BallMoved += (bounds, display) =>
+                    _shortcuts.OverlayBallPlacements = OverlayLayoutPolicy.Remember(_shortcuts.OverlayBallPlacements, bounds, display, 0);
                 Window = overlay;
                 Window.Closed += (_, _) =>
                 {
@@ -196,6 +198,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
                 ApplyToolbar();
             }
+            // Whoever opens the overlay wants the panel, not the ball.
+            LeaveBall();
             // Opened again, the row is back although a check was left open.
             if (!_shortcuts.OverlayVisible) ResumeToolbar();
             // The game may have started after the window list was read.
@@ -232,6 +236,11 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 SetClickThrough(false);
                 return;
             }
+            if (BallShown && _shortcuts.OverlayVisible)
+            {
+                LeaveBall();
+                return;
+            }
             if (_shortcuts.OverlayVisible)
             {
                 Hide();
@@ -252,7 +261,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     public async Task ReviewAsync(OverlayHotkeyAction action, string? reason = null)
     {
         if (_clickThrough) SetClickThrough(false);
-        if (!_shortcuts.OverlayVisible) Open();
+        if (!_shortcuts.OverlayVisible || BallShown) Open();
         if (Window is null) return;
         SuspendToolbar();
         bool slots = action is OverlayHotkeyAction.NextSlot or OverlayHotkeyAction.PreviousSlot or OverlayHotkeyAction.RandomSlot;
@@ -396,6 +405,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _stateDot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(NoTargetColor) };
         AutomationProperties.SetAutomationId(_stateDot, "OverlayStateDot");
         _titleText = new TextBlock
@@ -440,7 +450,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         Grid.SetColumn(_moreButton, 3);
         Button restore = BuildToolbarRestoreButton();
         Grid.SetColumn(restore, 4);
-        Grid.SetColumn(_closeButton, 5);
+        Button ball = BuildBallButton();
+        Grid.SetColumn(ball, 5);
+        Grid.SetColumn(_closeButton, 6);
         _titleBar.Children.Add(_stateDot);
         _titleHost = WithTextShadow(_titleText);
         Grid.SetColumn(_titleHost, 1);
@@ -451,6 +463,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _titleBar.Children.Add(_statusButton);
         _titleBar.Children.Add(_moreButton);
         _titleBar.Children.Add(restore);
+        _titleBar.Children.Add(ball);
         _titleBar.Children.Add(_closeButton);
         _titleBar.SizeChanged += (_, _) => ArrangeToolbar();
         return _titleBar;
@@ -463,6 +476,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             foreach (Button? button in new[] { _toolbarPrevious, _toolbarNext, _toolbarShuffle, _toolbarUndo, _toolbarRestore })
                 if (button is not null) yield return button;
         if (_moreButton is not null) yield return _moreButton;
+        if (_ballButton is not null) yield return _ballButton;
         if (_closeButton is not null) yield return _closeButton;
     }
 
@@ -1097,7 +1111,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private void CheckContrast()
     {
         // Only when the scene shows through and nothing else is going on in the overlay.
-        if (Window is not { } overlay || !_shortcuts.OverlayVisible || overlay.ShowsLayer || _actions.IsSavingFromOverlay
+        if (Window is not { } overlay || !_shortcuts.OverlayVisible || overlay.ShowsLayer || overlay.ShowsBall || _actions.IsSavingFromOverlay
             || !OverlayAppearancePolicy.ShowTextShadow(_shortcuts.OverlayOpacity) || overlay.ClientArea is not { } area)
         {
             RestoreTextColor();

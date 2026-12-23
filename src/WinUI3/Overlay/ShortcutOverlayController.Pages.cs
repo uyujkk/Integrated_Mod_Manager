@@ -552,6 +552,7 @@ internal sealed partial class ShortcutOverlayController
         _galleryPrevious.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, -1, StillThere) >= 0;
         _galleryNext.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, 1, StillThere) >= 0;
         UpdateToolbar();
+        UpdateBall();
     }
 
     // OV-17: browse the previous or next Mod; in a character that allows one Mod, switch to it as well.

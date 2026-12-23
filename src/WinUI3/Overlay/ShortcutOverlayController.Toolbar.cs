@@ -157,12 +157,13 @@ internal sealed partial class ShortcutOverlayController
     // The less needed buttons go as the row gets narrower; a failure's icon takes the place of one.
     private void ArrangeToolbar()
     {
-        if (_titleBar is null || _moreButton is null || _toolbarShuffle is null || _toolbarUndo is null) return;
+        if (_titleBar is null || _moreButton is null || _ballButton is null || _toolbarShuffle is null || _toolbarUndo is null) return;
         int extras = !ToolbarShown ? int.MaxValue
             : OverlayLayoutPolicy.ToolbarExtras(_titleBar.ActualWidth, _statusButton is { Visibility: Visibility.Visible });
         _toolbarShuffle.Visibility = extras > 0 ? Visibility.Visible : Visibility.Collapsed;
         _toolbarUndo.Visibility = extras > 1 ? Visibility.Visible : Visibility.Collapsed;
         _moreButton.Visibility = extras > 2 ? Visibility.Visible : Visibility.Collapsed;
+        _ballButton.Visibility = extras > 3 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // Something to decide or to read: the whole panel, on the page that shows it.
