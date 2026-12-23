@@ -274,7 +274,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         }
         switch (action)
         {
-            case OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod or OverlayHotkeyAction.RandomMod: await BeginModToggleAsync(_shortcuts.SelectedMod, stepping: true); break;
+            case OverlayHotkeyAction.NextMod or OverlayHotkeyAction.PreviousMod or OverlayHotkeyAction.RandomMod or OverlayHotkeyAction.Wheel: await BeginModToggleAsync(_shortcuts.SelectedMod, stepping: true); break;
             case OverlayHotkeyAction.OriginalLook: await BeginRestoreOriginalAsync(); break;
             case OverlayHotkeyAction.UndoLast: await BeginUndoLastAsync(); break;
         }

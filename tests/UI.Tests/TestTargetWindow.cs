@@ -14,9 +14,10 @@ internal sealed class TestTargetWindow : IDisposable
     /// <summary>
     /// Opens the window; with <paramref name="keyLog"/>, each key it gets is written there, one per line. With
     /// <paramref name="picture"/>, it paints what that file names and repaints when the file changes: A is white on the
-    /// left, B white at the top, anything else a chequerboard.
+    /// left, B white at the top, anything else a chequerboard. With <paramref name="hidePointer"/> the pointer is not
+    /// shown over it, as in a game that turns the view with the mouse.
     /// </summary>
-    public static TestTargetWindow Start(string? keyLog = null, string? picture = null)
+    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false)
     {
         string logKeys = keyLog is null ? string.Empty
             : $"$f.KeyPreview = $true; $f.Add_KeyDown({{ Add-Content -LiteralPath '{keyLog}' -Value $_.KeyCode }}); ";
@@ -27,8 +28,9 @@ internal sealed class TestTargetWindow : IDisposable
             + "$x = [int]($w / 2); $y = [int]($h / 2); $g.FillRectangle($k, 0, 0, $w, $h); "
             + "if ($script:p -eq 'A') { $g.FillRectangle($l, 0, 0, $x, $h) } elseif ($script:p -eq 'B') { $g.FillRectangle($l, 0, 0, $w, $y) } "
             + "else { $g.FillRectangle($l, 0, 0, $x, $y); $g.FillRectangle($l, $x, $y, $w, $h) } }); ";
+        string pointer = hidePointer ? "[System.Windows.Forms.Cursor]::Hide(); " : string.Empty;
         string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
-            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}{paint}[System.Windows.Forms.Application]::Run($f)";
+            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}{paint}{pointer}[System.Windows.Forms.Application]::Run($f)";
         var process = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
         { UseShellExecute = false, CreateNoWindow = true })!;
         var window = new TestTargetWindow(process);

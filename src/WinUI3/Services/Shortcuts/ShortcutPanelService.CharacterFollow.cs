@@ -332,7 +332,7 @@ internal sealed partial class ShortcutPanelService
 
     private async Task ObserveCharacterAsync()
     {
-        if (_characterCaptureBusy || _services.IsClosing || !_shortcuts.CharacterFollowEnabled
+        if (_characterCaptureBusy || _wheelOpen || _services.IsClosing || !_shortcuts.CharacterFollowEnabled
             || _shortcuts.SendInProgress || _shortcuts.SelectedTarget is not ShortcutTarget target
             || _characterProfile.Region is not CharacterScreenRegion region) return;
         if (!ShortcutInputService.IsTargetForeground(target))

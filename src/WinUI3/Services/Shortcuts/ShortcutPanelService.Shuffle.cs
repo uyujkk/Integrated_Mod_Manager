@@ -156,11 +156,16 @@ internal sealed partial class ShortcutPanelService
             await _overlay.ReviewAsync(action, reason);
             return;
         }
-        // Nothing shared, no conflict and nothing in the way: changed at once. Otherwise its check is for the user.
-        OverlayModToggleCheck check = await overlay.CheckOutfitAsync(pick.Id);
+        await WearOrReviewAsync(character, pick);
+    }
+
+    // Nothing shared, no conflict and nothing in the way: changed at once. Otherwise its check is for the user.
+    private async Task WearOrReviewAsync(string character, OverlayOutfit outfit)
+    {
+        OverlayModToggleCheck check = await ((IShortcutOverlayActions)this).CheckOutfitAsync(outfit.Id);
         if (!check.CanRun || !check.OnlyReplaces)
         {
-            await _overlay.ReviewOutfitAsync(character, pick);
+            await _overlay.ReviewOutfitAsync(character, outfit);
             return;
         }
         ModToggleOutcome outcome = await RunModToggleCheckAsync(check);

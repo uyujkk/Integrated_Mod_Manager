@@ -112,8 +112,12 @@ internal sealed partial class ShortcutPanelService
         OverlayHotkeyAction.RandomMod => T("ActionHotkeys.RandomMod"),
         OverlayHotkeyAction.RandomSlot => T("ActionHotkeys.RandomSlot"),
         OverlayHotkeyAction.RandomOutfit => T("ActionHotkeys.RandomOutfit"),
+        OverlayHotkeyAction.Wheel => T("ActionHotkeys.Wheel"),
         _ => T("ActionHotkeys.UndoLast")
     };
+
+    // Another change is running, or the overlay is capturing or saving.
+    private bool IsChanging => _services.Combinations.IsApplying || _services.Slots.IsRestoring || _shortcuts.SendInProgress || _characterCaptureBusy || SavingFromOverlay;
 
     private async Task RunActionHotkeyAsync(OverlayHotkeyAction action)
     {
@@ -122,8 +126,8 @@ internal sealed partial class ShortcutPanelService
         {
             // Pressed in the game that was chosen, not in a window that took its place since.
             if (_services.IsClosing || _shortcuts.SelectedTarget is not { } target || !ShortcutInputService.IsTargetForeground(target)) return;
-            // Another change is running, or the overlay is capturing or saving: this press is dropped, not queued.
-            if (_services.Combinations.IsApplying || _services.Slots.IsRestoring || _shortcuts.SendInProgress || _characterCaptureBusy || SavingFromOverlay) return;
+            // This press is dropped, not queued.
+            if (IsChanging) return;
             if (!_shortcutsPrepared) await ((IShortcutOverlayActions)this).EnsureShortcutsReadAsync();
             switch (action)
             {
@@ -132,6 +136,7 @@ internal sealed partial class ShortcutPanelService
                 case OverlayHotkeyAction.RandomMod: await ShuffleByHotkeyAsync(action); break;
                 case OverlayHotkeyAction.RandomSlot: await RandomSlotByHotkeyAsync(action); break;
                 case OverlayHotkeyAction.RandomOutfit: await RandomOutfitByHotkeyAsync(action); break;
+                case OverlayHotkeyAction.Wheel: await HoldWheelAsync(action, target); break;
                 case OverlayHotkeyAction.NextSlot: await StepSlotByHotkeyAsync(action, 1); break;
                 case OverlayHotkeyAction.PreviousSlot: await StepSlotByHotkeyAsync(action, -1); break;
                 case OverlayHotkeyAction.Favorite when _shortcuts.SelectedMod is { } mod:

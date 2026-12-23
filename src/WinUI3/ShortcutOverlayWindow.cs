@@ -89,11 +89,7 @@ internal sealed class ShortcutOverlayWindow : Window
         handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         titleBar.SizeChanged += (_, _) => UpdateDragRegions();
         rootGrid.LayoutUpdated += (_, _) => UpdateDragRegions();
-        // Without this DWM composes transparent pixels over black. An empty blur region makes DWM
-        // honour per-pixel alpha without blurring (verified: 10% background shows the desktop, text stays opaque).
-        nint region = CreateRectRgn(-2, -2, -1, -1);
-        DwmEnableBlurBehindWindow(handle, new BlurBehind { Flags = 3, Enable = true, Region = region });
-        DeleteObject(region);
+        MakeTransparent(this, handle);
         // Caption buttons are drawn by the system over the content; keep them on the panel's colour.
         AppWindowTitleBar bar = AppWindow.TitleBar;
         bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Color.FromArgb(0, 0, 0, 0);
@@ -125,6 +121,22 @@ internal sealed class ShortcutOverlayWindow : Window
         maxHeight = savedMaxHeight;
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
+
+    /// <summary>What the content does not cover shows the game or the desktop; also for the wheel (OV-37).</summary>
+    internal static void MakeTransparent(Window window, nint handle)
+    {
+        window.SystemBackdrop ??= new TransparentBackdrop();
+        // Without this DWM composes transparent pixels over black. An empty blur region makes DWM
+        // honour per-pixel alpha without blurring (verified: 10% background shows the desktop, text stays opaque).
+        nint region = CreateRectRgn(-2, -2, -1, -1);
+        DwmEnableBlurBehindWindow(handle, new BlurBehind { Flags = 3, Enable = true, Region = region });
+        DeleteObject(region);
+    }
+
+    /// <summary>The display a point on the screen is on, else the nearest.</summary>
+    internal static OverlayDisplay DisplayAt(int x, int y)
+        => OverlayLayoutPolicy.DisplayOf(Displays().Select(display => display.Display).ToArray(), new WindowRect(x, y, 1, 1))
+            ?? throw new InvalidOperationException("No display is connected.");
 
     private readonly Func<IReadOnlyList<OverlayPlacement>> placements;
     private readonly Func<nint> gameWindow;
