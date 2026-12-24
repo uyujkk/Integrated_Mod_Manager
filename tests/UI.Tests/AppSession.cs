@@ -119,6 +119,8 @@ public sealed class AppSession : IDisposable
             using Process process = Process.GetProcessById(_application.ProcessId);
             _application.Close();
             if (!process.WaitForExit(15000)) throw new InvalidOperationException("The app did not close for the restart.");
+            string[] crash = [.. Errors().Where(line => line.Contains("Unhandled", StringComparison.Ordinal))];
+            Assert.True(crash.Length == 0, "The app ended with an error while closing:\n" + string.Join("\n", crash));
         }
         _application?.Dispose();
         _application = null;

@@ -72,6 +72,21 @@ public sealed class OverlayTests
         app.AssertNoErrors();
     }
 
+    // The overlay goes first when the manager closes, and its last changes of the layout must not end the app: what the user
+    // set is saved after that.
+    [Fact]
+    public void ClosingTheManager_WithTheOverlayOpen_EndsWithoutAnError_AndKeepsTheSettings()
+    {
+        using AppSession app = StartWithSamples();
+        foreach ((string tab, string saved) in new[] { ("OverlayPresetsTab", "presets"), ("OverlayModsTab", "mods"), ("OverlayPresetsTab", "presets") })
+        {
+            Window overlay = OpenOverlay(app);
+            AppSession.ShowOverlayPage(overlay, tab);
+            app.Restart();
+            Assert.Equal(saved, (string?)app.ReadSaved()["OverlayPage"]);
+        }
+    }
+
     // At 10 % the background is a tenth of the theme's colour over what is behind the overlay, whatever that is.
     [Theory]
     [InlineData("light", 0xF9)]
