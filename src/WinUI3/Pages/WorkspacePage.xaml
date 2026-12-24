@@ -112,11 +112,16 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <!-- The picker gives way to the commands in a small window instead of lying under them. -->
+                            <Grid ColumnSpacing="12" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="WorkspaceTitleTextBlock" Style="{StaticResource PageTitleTextStyle}" />
-                                <ComboBox x:Name="RepositoryWorkspacePicker" MinWidth="190" MaxWidth="300" MinHeight="32" HorizontalAlignment="Left"
+                                <ComboBox x:Name="RepositoryWorkspacePicker" Grid.Column="1" MinWidth="100" MaxWidth="300" MinHeight="32" HorizontalAlignment="Left"
                                         SelectionChanged="OnRepositoryWorkspacePickerSelectionChanged" />
-                            </StackPanel>
+                            </Grid>
                             <!-- Stage J7-b: the page commands as a command bar; labels go when the window is narrow, the
                                  automation ids stay the old button names. -->
                             <CommandBar x:Name="RepositoryCommandBar" Grid.Column="1" DefaultLabelPosition="Right" IsOpen="False"
@@ -326,8 +331,8 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel x:Name="RepositoryStateChipsPanel" Orientation="Horizontal" Spacing="6" />
-                                        <ToggleButton x:Name="CharacterMultipleModsToggle" Grid.Column="1" MinHeight="28" Padding="10,2,12,2" CornerRadius="14"
+                                        <local:FlowPanel x:Name="RepositoryStateChipsPanel" HorizontalSpacing="6" VerticalSpacing="4" />
+                                        <ToggleButton x:Name="CharacterMultipleModsToggle" Grid.Column="1" VerticalAlignment="Top" MinHeight="28" Padding="10,2,12,2" CornerRadius="14"
                                                 Click="OnCharacterMultipleModsToggleClicked">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
                                                 <FontIcon FontSize="12" Glyph="&#xE71D;" />

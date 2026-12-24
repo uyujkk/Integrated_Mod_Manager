@@ -359,7 +359,7 @@ public sealed partial class WorkspacePage
         // Keep Create in its known owner. Reparenting it before the grid is attached
         // makes Parent unreliable and can throw when it is added to a second owner.
         // Bundle commands span the workspace, not the constrained preset-list footer.
-        var actions = new StackPanel { Spacing = 8, Orientation = Orientation.Horizontal };
+        var actions = new FlowPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
         _exportCombinationBundleButton = WorkspacePage.RepositoryButton("\uE896", async (_, _) => await ExportCombinationBundleAsync());
         _importCombinationBundleButton = WorkspacePage.RepositoryButton("\uE898", async (_, _) => await ImportCombinationBundleAsync());
         _cancelCombinationBundleButton = WorkspacePage.RepositoryButton("\uE711", (_, _) =>
