@@ -7,7 +7,7 @@ namespace ModFolderCopier.WinUI;
 /// Screen pixels through the system's display duplication (DXGI Desktop Duplication): the graphics card keeps the last
 /// desktop image and copies only the asked area to memory, about 0.5 ms for a HUD region where a screen-DC copy takes
 /// about 18. Null whenever it cannot answer (an area across displays, a rotated display, a mode or full-screen change,
-/// no free duplication: the system allows four per session), and the caller copies from the screen DC as before.
+/// an HDR display, no free duplication: the system allows four per session), and the caller copies from the screen DC as before.
 /// One display at a time, kept until <see cref="Release"/>. No process memory is read and nothing is injected.
 /// </summary>
 internal sealed unsafe class DesktopDuplicationCapture
@@ -17,7 +17,7 @@ internal sealed unsafe class DesktopDuplicationCapture
     private const int WaitTimeout = unchecked((int)0x887A0027), AccessLost = unchecked((int)0x887A0026), NotFound = unchecked((int)0x887A0002);
     private const uint FormatBgra = 87, UsageDefault = 0, UsageStaging = 3, CpuRead = 0x20000, MapRead = 1;
     private static readonly Guid Factory1 = new("770aae78-f26f-4dba-a829-253c83d1b387"),
-        Output1 = new("00cddea8-939b-4b83-a340-a685226666cc"), Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+        Output1 = new("00cddea8-939b-4b83-a340-a685226666cc"), Output6 = new("068346e8-aaec-4b84-add7-137f513f77a1"), Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
 
     private readonly object _gate = new();
     private nint _device, _context, _duplication, _lastFrame, _staging, _monitor;
@@ -42,7 +42,8 @@ internal sealed unsafe class DesktopDuplicationCapture
             {
                 LastFailure = error.Message;
                 ReleaseLocked();
-                _retryAfter = Environment.TickCount64 + 5000;
+                // What the display cannot do stays so until its mode changes.
+                _retryAfter = Environment.TickCount64 + (error is NotSupportedException ? 30_000 : 5000);
                 return null;
             }
         }
@@ -74,32 +75,39 @@ internal sealed unsafe class DesktopDuplicationCapture
     {
         byte* info = stackalloc byte[64];
         nint resource;
-        // The first frame after setting up may take a moment; later, no new frame means nothing changed.
-        int result = Call(_duplication, 8, _hasFrame ? 0u : 100u, (nint)info, (nint)(&resource));
-        if (result == WaitTimeout) return _hasFrame;
-        if (result == AccessLost)
+        // The first image after setting up may take a moment; later, no new frame means nothing changed.
+        long until = Environment.TickCount64 + 100;
+        do
         {
-            ReleaseLocked();
-            _retryAfter = Environment.TickCount64 + 1000;
-            return false;
-        }
-        Check(result);
-        try
-        {
-            // A frame with only a pointer update has no newer desktop image (LastPresentTime is 0).
-            if (*(long*)info != 0 || !_hasFrame)
+            uint wait = _hasFrame ? 0u : (uint)Math.Max(0, until - Environment.TickCount64);
+            int result = Call(_duplication, 8, wait, (nint)info, (nint)(&resource));
+            if (result == WaitTimeout) return _hasFrame;
+            if (result == AccessLost)
             {
-                nint texture = QueryInterface(resource, Texture2D);
-                try { CallVoid(_context, 47, _lastFrame, texture); }
-                finally { Release(texture); }
-                _hasFrame = true;
+                ReleaseLocked();
+                _retryAfter = Environment.TickCount64 + 1000;
+                return false;
+            }
+            Check(result);
+            try
+            {
+                // Without a present time a frame has no newer desktop image: only the pointer moved, or nothing was shown since
+                // setting up, and then its picture is all black. That one is never used either.
+                if (*(long*)info != 0)
+                {
+                    nint texture = QueryInterface(resource, Texture2D);
+                    try { CallVoid(_context, 47, _lastFrame, texture); }
+                    finally { Release(texture); }
+                    _hasFrame = true;
+                }
+            }
+            finally
+            {
+                Release(resource);
+                Call(_duplication, 14);
             }
         }
-        finally
-        {
-            Release(resource);
-            Call(_duplication, 14);
-        }
+        while (!_hasFrame && Environment.TickCount64 < until);
         return _hasFrame;
     }
 
@@ -161,6 +169,9 @@ internal sealed unsafe class DesktopDuplicationCapture
                             if (*(nint*)(description + 88) != monitor) continue;
                             // A rotated display gives unrotated frames; the screen DC handles it instead.
                             if (*(int*)(description + 84) > 1) throw new NotSupportedException("Rotated display.");
+                            // An HDR display's frames come converted without its brightness for ordinary pictures: far too bright,
+                            // and a light scene is plain white. The screen DC gives the colours as they look.
+                            if (IsHdr(output)) throw new NotSupportedException("HDR display.");
                             int* rectangle = (int*)(description + 64);
                             OpenOutput(adapter, output, monitor, new PixelRect(rectangle[0], rectangle[1], rectangle[2] - rectangle[0], rectangle[3] - rectangle[1]));
                             return;
@@ -173,6 +184,22 @@ internal sealed unsafe class DesktopDuplicationCapture
         }
         finally { Release(factory); }
         throw new InvalidOperationException("No output shows this display.");
+    }
+
+    private static bool IsHdr(nint output)
+    {
+        Guid id = Output6;
+        nint output6;
+        // Windows without this interface (before 10 1703) is taken as it was.
+        if (((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)Slot(output, 0))(output, &id, &output6) < 0) return false;
+        try
+        {
+            // DXGI_OUTPUT_DESC1: as DXGI_OUTPUT_DESC, then bits per colour, colour space and the display's brightness.
+            byte* description = stackalloc byte[160];
+            Check(Call(output6, 27, (nint)description));
+            return *(int*)(description + 100) == 12; // RGB_FULL_G2084_NONE_P2020
+        }
+        finally { Release(output6); }
     }
 
     private void OpenOutput(nint adapter, nint output, nint monitor, PixelRect desktop)
