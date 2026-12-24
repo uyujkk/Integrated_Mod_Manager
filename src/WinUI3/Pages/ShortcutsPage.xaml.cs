@@ -269,6 +269,7 @@ public sealed partial class ShortcutsPage : UserControl
     {
         OverlayStyle.Glass => T("OverlayStyle.Glass"),
         OverlayStyle.Refined => T("OverlayStyle.Refined"),
+        OverlayStyle.Heavy => T("OverlayStyle.Heavy"),
         _ => T("OverlayStyle.Industrial")
     };
 

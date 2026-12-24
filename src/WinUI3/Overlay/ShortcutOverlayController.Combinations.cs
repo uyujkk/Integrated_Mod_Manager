@@ -81,7 +81,7 @@ internal sealed partial class ShortcutOverlayController
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock
         {
-            Text = current ? "● " + preset.Name : preset.Name, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush,
+            Text = current ? "● " + preset.Name : preset.Name, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = current && Look.MarkedBrush is { } marked ? marked : TextBrush,
             FontWeight = current ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal
         });
         text.Children.Add(new TextBlock { Text = counts, FontSize = 12, Foreground = TextBrush, Opacity = .8 });

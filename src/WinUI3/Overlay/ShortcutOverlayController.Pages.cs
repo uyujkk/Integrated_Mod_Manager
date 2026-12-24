@@ -25,7 +25,7 @@ internal sealed partial class ShortcutOverlayController
     /// <summary>The page the overlay shows, saved with the settings: opened again, it is where the user left it.</summary>
     public OverlayPage Page { get => _shortcuts.OverlayPage; private set => _shortcuts.OverlayPage = value; }
 
-    private SelectorBar BuildPageBar()
+    private FrameworkElement BuildPageBar()
     {
         var bar = new SelectorBar { AllowFocusOnInteraction = false };
         AutomationProperties.SetAutomationId(bar, "OverlayPageBar");
@@ -38,7 +38,8 @@ internal sealed partial class ShortcutOverlayController
         {
             var item = new SelectorBarItem { Text = text, Tag = page, AllowFocusOnInteraction = false, Foreground = TextBrush };
             AutomationProperties.SetAutomationId(item, id);
-            if (Look.Style is OverlayStyle.Industrial) FillWhenChosen(item);
+            if (Look.Style is OverlayStyle.Industrial or OverlayStyle.Heavy) FillWhenChosen(item);
+            if (Look.Style is OverlayStyle.Heavy) (item.Margin, item.FontFamily, item.Background) = (new Thickness(0, 0, 2, 0), OverlayConsole.Lettering, Look.BlockBrush);
             bar.Items.Add(item);
         }
         bar.SelectionChanged += (_, _) =>
@@ -50,10 +51,13 @@ internal sealed partial class ShortcutOverlayController
             ExplainPage(page);
         };
         _pageBar = bar;
-        return bar;
+        if (Look.Style is not OverlayStyle.Heavy) return bar;
+        // A line of the accent that the tabs stand on; the bar itself draws no border.
+        bar.Padding = new Thickness(0);
+        return new Border { Child = bar, BorderBrush = Look.AccentBrush, BorderThickness = new Thickness(0, 0, 0, 1.5) };
     }
 
-    // The industrial look's chosen tab is a filled block. WinUI takes the fill away while the pointer is on it.
+    // The industrial look's chosen tab is a filled block, and the heavy one's too. WinUI takes the fill away while the pointer is on it.
     private void FillWhenChosen(SelectorBarItem item)
     {
         item.Padding = new Thickness(12, 6, 12, 4);
@@ -93,6 +97,7 @@ internal sealed partial class ShortcutOverlayController
         SelectPageItem();
         if (page != OverlayPage.Mods) EndGallerySearch();
         ApplyPictureWidth();
+        MarkPlace();
         // A page that was collapsed has no extent until the next layout; scroll it back after that.
         if (_pages.TryGetValue(page, out ScrollViewer? shown) && _pageOffsets.TryGetValue(page, out double offset) && offset > 0)
             _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => shown.ChangeView(null, offset, null, true));
@@ -505,9 +510,12 @@ internal sealed partial class ShortcutOverlayController
             label.Padding = new Thickness(12, 10, 12, 10);
             _modsPanel.Children.Add(label);
         }
+        if (Look.Style is OverlayStyle.Heavy && shown.Count > 0)
+            _modsPanel.Children.Add(ListHead(searching ? _gallerySearch.Trim() : favoritesOnly ? T("Overlay.FavoritesOnly") : _galleryCharacter ?? string.Empty,
+                IndexIn(shown, current), shown.Count, enabled.Count(on => on)));
         for (int index = 0; index < shown.Count; index++)
             _modsPanel.Children.Add(ModRow(shown[index], ReferenceEquals(shown[index], current), enabled[index], searching || favoritesOnly,
-                starredSet.Contains(shown[index].Label), generation));
+                starredSet.Contains(shown[index].Label), generation, number: index + 1));
         foreach (string gone in missing) _modsPanel.Children.Add(MissingFavoriteRow(gone));
         if (recentOnly && recents.Count > 0 && !searching) _modsPanel.Children.Add(ClearRecentRow(recents.Count));
         foreach (OverlayRecentUse use in recents) _modsPanel.Children.Add(RecentRow(use, current, starredSet, generation));
@@ -563,8 +571,18 @@ internal sealed partial class ShortcutOverlayController
         _galleryPosition.Text = shown.Count == 0 ? string.Empty : T("Overlay.ModPosition", index >= 0 ? (index + 1).ToString() : "–", shown.Count);
         _galleryPrevious.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, -1, StillThere) >= 0;
         _galleryNext.IsEnabled = !_modToggleBusy && OverlayModGallery.Step(shown, index, 1, StillThere) >= 0;
+        MarkPlace();
         UpdateToolbar();
         UpdateBall();
+    }
+
+    // The heavy look's scale shows the browsed Mod's place in the list, which its head gives in numbers.
+    private void MarkPlace()
+    {
+        if (Look.Style is not OverlayStyle.Heavy) return;
+        if (_galleryPosition is not null) _galleryPosition.Visibility = Visibility.Collapsed;
+        int index = Page == OverlayPage.Mods ? IndexIn(_galleryShown, _galleryCurrent) : -1;
+        Window?.MarkPlace(index < 0 ? null : (double)index / Math.Max(1, _galleryShown.Count - 1));
     }
 
     // OV-17: browse the previous or next Mod; in a character that allows one Mod, switch to it as well.
@@ -1055,8 +1073,55 @@ internal sealed partial class ShortcutOverlayController
         return row;
     }
 
+    // The heavy look's line above the list: the browsed Mod's place, whose Mods these are, and how many of them are enabled.
+    private Grid ListHead(string whose, int index, int count, int enabled)
+    {
+        var head = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 4, 0, 1) };
+        AutomationProperties.SetAutomationId(head, "OverlayModListHead");
+        foreach (GridLength width in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        var place = new Border
+        {
+            BorderBrush = Look.MarkedBrush, BorderThickness = new Thickness(1), Padding = new Thickness(5, 2, 5, 1), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = (index < 0 ? "–" : (index + 1).ToString("00")) + "/" + count.ToString("00"), FontSize = 11, FontFamily = OverlayConsole.Lettering,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.MarkedBrush
+            }
+        };
+        var name = new TextBlock { Text = whose, FontSize = 12, MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center };
+        var line = new Border { Height = 5, BorderBrush = Look.EdgeBrush, BorderThickness = new Thickness(0, 1, 1, 0), Margin = new Thickness(0, 5, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var used = new TextBlock { Text = T("Overlay.EnabledCount", enabled), FontSize = 12, Foreground = TextBrush, Opacity = .85, VerticalAlignment = VerticalAlignment.Center };
+        FrameworkElement[] parts = [place, name, line, used];
+        for (int column = 0; column < parts.Length; column++)
+        {
+            Grid.SetColumn(parts[column], column);
+            head.Children.Add(parts[column]);
+        }
+        return head;
+    }
+
+    // The heavy look has a box before the state, with a mark in it while the Mod is enabled.
+    private Grid CheckedState(bool on, string state)
+    {
+        var line = new Grid { ColumnSpacing = 7, Margin = new Thickness(0, 2, 0, 0) };
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var box = new Border { Width = 12, Height = 12, BorderThickness = new Thickness(1), BorderBrush = Look.EdgeBrush, Background = ElementBrush, VerticalAlignment = VerticalAlignment.Center };
+        if (on)
+        {
+            box.BorderBrush = Look.MarkedBrush;
+            box.Child = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 5, Height = 5, Fill = Look.MarkedBrush, RenderTransform = new RotateTransform { Angle = 45, CenterX = 2.5, CenterY = 2.5 } };
+        }
+        line.Children.Add(box);
+        var text = new TextBlock { Text = state, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush, Opacity = on ? .85 : .65, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(text, 1);
+        line.Children.Add(text);
+        return line;
+    }
+
     // One Mod: its picture (or a placeholder), its name, and whether it is browsed and enabled; its star beside it.
-    private Grid ModRow(ShortcutModOption option, bool browsing, bool enabled, bool withCharacter, bool starred, int generation, string? kind = null)
+    private Grid ModRow(ShortcutModOption option, bool browsing, bool enabled, bool withCharacter, bool starred, int generation, string? kind = null, int number = 0)
     {
         string name = OverlayModGallery.NameOf(option.Label), character = OverlayModGallery.CharacterOf(option.Label);
         string title = withCharacter && character.Length > 0 ? character + " · " + name : name;
@@ -1072,15 +1137,47 @@ internal sealed partial class ShortcutOverlayController
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock
         {
-            Text = title, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush,
+            Text = title, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = browsing && Look.MarkedBrush is { } marked ? marked : TextBrush,
             FontWeight = browsing ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal
         });
-        text.Children.Add(new TextBlock { Text = state, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush, Opacity = enabled ? .8 : .6 });
+        if (Look.Style is OverlayStyle.Heavy)
+            text.Children.Add(CheckedState(enabled, state));
+        else
+            text.Children.Add(new TextBlock { Text = state, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush, Opacity = enabled ? .8 : .6 });
         var layout = new Grid { ColumnSpacing = 10 };
+        int first = 0;
+        if (number > 0 && Look.Style is OverlayStyle.Heavy)
+        {
+            first = 1;
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            layout.Children.Add(new Border
+            {
+                Width = 24, Margin = new Thickness(-3, 0, 0, 0), BorderBrush = Look.EdgeBrush, BorderThickness = new Thickness(0, 0, 1, 0),
+                Child = new TextBlock
+                {
+                    Text = number.ToString("00"), FontSize = 11, FontFamily = OverlayConsole.Lettering, Opacity = browsing ? 1 : .65,
+                    Foreground = browsing ? Look.MarkedBrush : TextBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            });
+        }
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(picture, first);
         layout.Children.Add(picture);
-        Grid.SetColumn(text, 1);
+        if (browsing && Look.Style is OverlayStyle.Heavy)
+        {
+            // Two corners around the picture; on a canvas, which does not cut what is outside it.
+            var corners = new Canvas { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+            corners.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = OverlayConsole.Drawing(FormattableString.Invariant(
+                    $"M-3 6V-3H6M{ModPictureWidth - 6} {ModPictureHeight + 3}H{ModPictureWidth + 3}V{ModPictureHeight - 6}")),
+                Stroke = Look.AccentBrush, StrokeThickness = 1.5
+            });
+            Grid.SetColumn(corners, first);
+            layout.Children.Add(corners);
+        }
+        Grid.SetColumn(text, first + 1);
         layout.Children.Add(text);
 
         var button = new Button

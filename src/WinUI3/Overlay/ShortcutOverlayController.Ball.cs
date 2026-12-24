@@ -56,7 +56,8 @@ internal sealed partial class ShortcutOverlayController
             RequestedTheme = Theme, AllowFocusOnInteraction = false
         };
         AutomationProperties.SetAutomationId(_ball, "OverlayBall");
-        if (Look.Style is { } style) DrawBall(_ball, _ballPicture, style);
+        if (Look.Style is OverlayStyle.Heavy) DrawDialBall(_ball, _ballPicture);
+        else if (Look.Style is { } style) DrawBall(_ball, _ballPicture, style);
         UpdateBall();
         Window.ShowBall(_ball, _shortcuts.OverlayBallPlacements, LeaveBall);
     }
@@ -98,12 +99,46 @@ internal sealed partial class ShortcutOverlayController
                 Data = OverlayLook.Arc(size / 2, size / 2, size / 2 - 3.5, from: 200, to: 320), Stroke = accentBrush, StrokeThickness = 3
             });
         }
+        ShowBallLayers(ball, layers, ring, ringBrush, accentBrush);
+    }
+
+    // The heavy style's: a small dial, whose mark is brighter under the pointer.
+    private void DrawDialBall(Button ball, Ellipse picture)
+    {
+        const double size = OverlayLayoutPolicy.BallSize, middle = size / 2, at = middle - 6.5;
+        bool dark = _appearance.IsDark;
+        Color screen = Look.Panel(dark).Bottom, print = OverlayConsole.Print(dark), accent = Look.Accent(dark);
+        picture.Margin = new Thickness(middle - at + 2.5);
+        var layers = new Grid();
+        layers.Children.Add(new Ellipse { Margin = new Thickness(1), Fill = new SolidColorBrush(screen), Stroke = new SolidColorBrush(OverlayLook.Alpha(print, 205)), StrokeThickness = 1 });
+        layers.Children.Add(picture);
+        var marks = new GeometryGroup { Children = new GeometryCollection() };
+        // Four of them larger, as on a compass.
+        var quarters = new GeometryGroup { Children = new GeometryCollection() };
+        for (int mark = 0; mark < 24; mark++)
+        {
+            bool quarter = mark % 6 == 0;
+            double turn = 2 * Math.PI * mark / 24;
+            Windows.Foundation.Point Toward(double distance) => new(middle + Math.Sin(turn) * distance, middle - Math.Cos(turn) * distance);
+            (quarter ? quarters : marks).Children.Add(new LineGeometry { StartPoint = Toward(middle - (quarter ? 5 : 4.5)), EndPoint = Toward(middle - (quarter ? 2 : 2.5)) });
+        }
+        layers.Children.Add(new Path { Data = marks, Stroke = new SolidColorBrush(OverlayLook.Alpha(print, 140)), StrokeThickness = 1 });
+        layers.Children.Add(new Path { Data = quarters, Stroke = new SolidColorBrush(print), StrokeThickness = 2 });
+        layers.Children.Add(new Path { Data = OverlayLook.Arc(middle, middle, at, 78, 372), Stroke = new SolidColorBrush(OverlayConsole.Line(dark)), StrokeThickness = 1.2 });
+        var off = new SolidColorBrush(OverlayLook.Mix(accent, screen, .45));
+        var lit = new Path { Data = OverlayLook.Arc(middle, middle, at, 22, 68), Stroke = off, StrokeThickness = 2.5 };
+        layers.Children.Add(lit);
+        ShowBallLayers(ball, layers, lit, off, new SolidColorBrush(accent));
+    }
+
+    private static void ShowBallLayers(Button ball, Grid layers, Shape light, Brush off, Brush on)
+    {
         ball.Content = layers;
         ball.BorderThickness = new Thickness(0);
         ball.Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
         foreach (string key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) ball.Resources[key] = ball.Background;
-        ball.PointerEntered += (_, _) => ring.Stroke = accentBrush;
-        ball.PointerExited += (_, _) => ring.Stroke = ringBrush;
+        ball.PointerEntered += (_, _) => light.Stroke = on;
+        ball.PointerExited += (_, _) => light.Stroke = off;
     }
 
     private void LeaveBall()

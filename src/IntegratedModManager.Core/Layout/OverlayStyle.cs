@@ -8,7 +8,9 @@ public enum OverlayStyle
     /// <summary>The game blurred behind a light sheen, where Windows can do that.</summary>
     Glass,
     /// <summary>Soft gradients with a highlight at the top.</summary>
-    Refined
+    Refined,
+    /// <summary>A control room's screen: almost black green in thin grey lines, blocks of colour for what is chosen, and a radar for the wheel.</summary>
+    Heavy
 }
 
 /// <summary>The style as it is saved: a name, so that a later version can add or reorder styles.</summary>
@@ -21,6 +23,7 @@ public static class OverlayStyles
     {
         "glass" => OverlayStyle.Glass,
         "refined" => OverlayStyle.Refined,
+        "heavy" => OverlayStyle.Heavy,
         _ => Default
     };
 
@@ -28,6 +31,7 @@ public static class OverlayStyles
     {
         OverlayStyle.Glass => "glass",
         OverlayStyle.Refined => "refined",
+        OverlayStyle.Heavy => "heavy",
         _ => "industrial"
     };
 }

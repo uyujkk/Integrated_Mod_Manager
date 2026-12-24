@@ -89,6 +89,7 @@ internal sealed class OverlayWheelWindow : Window
         Canvas.SetLeft(hub, (OverlayWheel.Size - width) / 2);
         Canvas.SetTop(hub, (OverlayWheel.Size - Side) / 2);
         canvas.Children.Add(hub);
+        foreach (UIElement part in drawing.OverHub(entries.Count)) canvas.Children.Add(part);
         // On a display lower than the wheel it is drawn smaller. The window itself is dark in every theme: under a light one
         // the system fills it with white first, and only black leaves what is around the circle to the game.
         Content = new Viewbox { Child = canvas, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, RequestedTheme = ElementTheme.Dark };
@@ -163,7 +164,7 @@ internal sealed class OverlayWheelWindow : Window
         {
             // The sign, not a colour, says which one is in use: the text colour is the user's.
             // The arrow says that there is more behind it.
-            Text = (entry.Current ? "● " : string.Empty) + entry.Name + (entry.Presets > 0 ? " ›" : string.Empty), FontSize = 12, Foreground = text, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = (entry.Current ? drawing.CurrentSign : string.Empty) + entry.Name + (entry.Presets > 0 ? " ›" : string.Empty), FontSize = 12, Foreground = text, TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetAutomationId(label, "OverlayWheelEntry");

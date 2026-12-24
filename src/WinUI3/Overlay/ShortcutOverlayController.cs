@@ -440,7 +440,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     // The panel's own title bar: status dot, the Mod's name, close. The window makes it the drag area.
     private Grid BuildTitleBar()
     {
-        _titleBar = new Grid { Padding = new Thickness(12, 0, 4, 0), ColumnSpacing = 8, RequestedTheme = Theme };
+        // The heavy look's title is below the notch in its bar.
+        _titleBar = new Grid { Padding = Look.Style is OverlayStyle.Heavy ? new Thickness(14, 2, 6, 0) : new Thickness(12, 0, 4, 0), ColumnSpacing = 8, RequestedTheme = Theme };
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -448,9 +449,12 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _stateDot = Look.Style is OverlayStyle.Industrial
-            ? new Rectangle { Width = 9, Height = 9, RenderTransform = new RotateTransform { Angle = 45, CenterX = 4.5, CenterY = 4.5 } }
-            : new Ellipse { Width = 10, Height = 10 };
+        _stateDot = Look.Style switch
+        {
+            OverlayStyle.Industrial => new Rectangle { Width = 9, Height = 9, RenderTransform = new RotateTransform { Angle = 45, CenterX = 4.5, CenterY = 4.5 } },
+            OverlayStyle.Heavy => new Rectangle { Width = 9, Height = 9 },
+            _ => new Ellipse { Width = 10, Height = 10 }
+        };
         _stateDot.VerticalAlignment = VerticalAlignment.Center;
         _stateDot.Fill = new SolidColorBrush(NoTargetColor);
         AutomationProperties.SetAutomationId(_stateDot, "OverlayStateDot");
@@ -459,6 +463,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Style = (Style)Application.Current.Resources["CaptionTextStyle"], VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis, Foreground = TextBrush
         };
+        if (Look.Style is OverlayStyle.Heavy) _titleText.FontFamily = OverlayConsole.Lettering;
         AutomationProperties.SetAutomationId(_titleText, "OverlayTitleText");
         _closeButton = new Button
         {
@@ -633,7 +638,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         BuildTitleBar();
         // The overlay window draws the (translucent) background; this content stays transparent.
         // Spacing on the 4/8/12 grid of the J1T tokens (docs/development/UI-Fluent-Design-Plan.md).
-        var root = new Grid { Padding = new Thickness(12, 0, 12, 12), RowSpacing = 12, RequestedTheme = Theme };
+        // The heavy look has a line under its title and a scale along the bottom.
+        var root = new Grid { Padding = Look.Style is OverlayStyle.Heavy ? new Thickness(14, 13, 14, 25) : new Thickness(12, 0, 12, 12), RowSpacing = 12, RequestedTheme = Theme };
         _contentRoot = root;
         ApplyElementResources(root);
         ApplyElementResources(_titleBar!);
