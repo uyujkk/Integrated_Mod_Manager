@@ -89,6 +89,7 @@ internal sealed partial class ShortcutPanelService
         // The Mods stay switched. The reason stays in view, and ⋯ → Refresh the game tries again.
         if (sent) _shortcuts.StatusText = all;
         else _shortcuts.ReportError(all + "\n" + T("RefreshAfterSwitch.Retry"));
+        if (sent) OfferShaderCacheAfterRefresh();
         RefreshShortcutOverlay();
     }
 }

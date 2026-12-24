@@ -84,7 +84,7 @@ Features shipped in 4.7.0 that only a real game or the live servers can confirm.
 | Restore a Default slot after a Mod update / Mod 更新后恢复“默认”槽位 | The values the Mod declares now are written / 写入 Mod 当前声明的默认值 | Pending / 待验证 |
 | Batch add, copy, bundle export and delete / 批量加入、复制、导出组合包和删除 | Each acts only on the selected Mods; delete keeps Mods whose links cannot be checked / 只作用于选中的 Mod；无法确认链接的 Mod 不删除 | Pending / 待验证 |
 | Loader auto-save interval / 加载器自动保存间隔 | d3dx.ini is backed up and changed; no stutter at the shorter interval / 备份并修改 d3dx.ini；较短间隔下不卡顿 | Pending / 待验证 |
-| Keep compiled shaders / 缓存着色器 | The second refresh in the game is clearly faster; .bin files appear beside the shaders; Mods look the same / 游戏里第二次刷新明显变快；着色器旁边出现 .bin；Mod 显示不变 | Pending / 待验证 |
+| Keep compiled shaders / 缓存着色器 | The second refresh in the game is clearly faster; .bin files appear beside the shaders; Mods look the same / 游戏里第二次刷新明显变快；着色器旁边出现 .bin；Mod 显示不变 | Endfield 2026-12-24: much faster, .bin files made; looks not compared yet / 终末地 2026-12-24：明显变快，已生成 .bin；显示是否一致还没逐个核对 |
 | File dialogs while elevated / 管理员权限下的文件选择 | Browse in the Endfield launch settings opens / 终末地启动设置里的“浏览”能打开 | Pending / 待验证 |
 | Share a preset and import it in another repository / 分享方案并在另一个仓库导入 | Matched Mods, missing list and slots as described / 匹配数、缺失列表和槽位与说明一致 | Pending / 待验证 |
 | Online catalogs, online page and app update check against the real servers / 角色目录、在线页和检查更新连接真实服务器 | Same results as before the move into Core / 与移到核心库之前的结果一致 | Pending / 待验证 |

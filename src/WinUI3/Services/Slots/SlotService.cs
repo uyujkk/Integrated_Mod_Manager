@@ -594,11 +594,26 @@ internal sealed partial class SlotService(AppServices services)
             string? path = LoaderSettingsPath(GetSelectedRepository());
             if (path is null || !File.Exists(path)) return;
             string text = await File.ReadAllTextAsync(path);
-            if (LoaderShaderCacheSetting.Read(text) == keep || LoaderShaderCacheSetting.Write(text, keep) is not { } updated) return;
+            if (LoaderShaderCacheSetting.Read(text) == keep || LoaderShaderCacheSetting.Write(text, keep) is null) return;
             if (keep && !await ShowConfirmAsync(T("ShaderCache.Confirm", path), T("ShaderCache.Title"), T("Dialogs.TurnOn"))) return;
+            _showStatus((await WriteLoaderShaderCacheAsync(keep, path, text)).Text);
+        }
+        finally { RefreshLoaderAutoSave(); }
+    }
+
+    // The user agreed already. Only that number changes, with a backup, and only while the file is what they were asked about.
+    /// <param name="seen">What the file held then; null for what it holds now.</param>
+    internal async Task<(bool Done, string Text)> WriteLoaderShaderCacheAsync(bool keep, string? path = null, string? seen = null)
+    {
+        path ??= LoaderSettingsPath(GetSelectedRepository());
+        try
+        {
+            if (path is null || !File.Exists(path)) return (false, T("ShaderCache.Unavailable"));
+            seen ??= await File.ReadAllTextAsync(path);
+            if (LoaderShaderCacheSetting.Write(seen, keep) is not { } updated) return (false, T("ShaderCache.Unavailable"));
             string backup = $"{path}.imm-shadercache-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-            bool written = await Task.Run(() => LoaderAutoSaveSetting.ReplaceIfUnchanged(path, text, updated, backup));
-            _showStatus(written ? T(keep ? "ShaderCache.TurnedOn" : "ShaderCache.TurnedOff", backup) : T("ShaderCache.FileChanged", path));
+            return await Task.Run(() => LoaderAutoSaveSetting.ReplaceIfUnchanged(path, seen, updated, backup))
+                ? (true, T(keep ? "ShaderCache.TurnedOn" : "ShaderCache.TurnedOff", backup)) : (false, T("ShaderCache.FileChanged", path));
         }
         finally { RefreshLoaderAutoSave(); }
     }

@@ -132,6 +132,12 @@ internal interface IShortcutOverlayActions
     /// <summary>The user closed the offer of a wheel hotkey: it does not come again.</summary>
     void DeclineWheel();
 
+    /// <summary>Lets the loader keep the shaders it compiles, as the overlay offered.</summary>
+    Task TurnOnShaderCacheAsync();
+
+    /// <summary>The user closed that offer: it does not come again.</summary>
+    void DeclineShaderCache();
+
     /// <summary>The state slots of the overlay's Mod (none unless hot switching is on), and that Mod's folder.</summary>
     ModPersistentSlot[] OverlaySlots(out string? modPath);
 
