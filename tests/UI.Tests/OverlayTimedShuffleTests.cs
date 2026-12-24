@@ -69,7 +69,7 @@ public sealed class OverlayTimedShuffleTests
         string keyLog = Path.Combine(app.Root, "target-keys.log");
         using var target = TestTargetWindow.Start(keyLog);
         Window overlay = OpenOnTheGame(app);
-        int Refreshes() => File.Exists(keyLog) ? File.ReadAllLines(keyLog).Count(key => key == "F10") : 0;
+        int Refreshes() => TestTargetWindow.KeysIn(keyLog).Count(key => key == "F10");
         string State() => $"loaded {Loaded(app)}; refreshes {Refreshes()}; timer '{Text(overlay)}'; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
         void Quiet(string when)
         {

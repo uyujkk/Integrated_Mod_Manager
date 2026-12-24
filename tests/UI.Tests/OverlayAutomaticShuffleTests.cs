@@ -118,7 +118,7 @@ public sealed class OverlayAutomaticShuffleTests
         app.WaitForSaved(saved => (bool?)saved["Repositories"]![0]!["ShuffleAtGameStart"] == true && (bool?)saved["Repositories"]![0]!["RefreshAfterSwitch"] == true,
             "The choice and the refresh it needs should be saved");
         CloseMenu(overlay);
-        int Refreshes() => File.Exists(keyLog) ? File.ReadAllLines(keyLog).Count(key => key == "F10") : 0;
+        int Refreshes() => TestTargetWindow.KeysIn(keyLog).Count(key => key == "F10");
         string State() => $"loaded {Loaded(app)}; refreshes {Refreshes()}; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
         string before = Loaded(app);
         Thread.Sleep(4000);
@@ -194,7 +194,7 @@ public sealed class OverlayAutomaticShuffleTests
             WaitUntil(() => TestTargetWindow.IsInFront, "the target in front");
         }
         string Title() => Find(overlay, "OverlayTitleText")!.Name;
-        int Refreshes() => File.Exists(keyLog) ? File.ReadAllLines(keyLog).Count(key => key == "F10") : 0;
+        int Refreshes() => TestTargetWindow.KeysIn(keyLog).Count(key => key == "F10");
         string State() => $"title {Title()}; loaded {Loaded(app)}; refreshes {Refreshes()}; status {Find(overlay, "OverlayFollowStatus")?.Name}; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
         // The character is in the field for long enough to count, and the loader folder is as before.
         void Field(string character, string shows, string expected, string what)

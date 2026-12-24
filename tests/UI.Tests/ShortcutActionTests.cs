@@ -105,6 +105,35 @@ public sealed class ShortcutActionTests
         app.AssertNoErrors();
     }
 
+    // Asked for by a user: there is no pause to keep between clicks. Each one is a press of its own, also while the one before
+    // is still being sent.
+    [Fact]
+    public void Overlay_FastClicksAreAllSent_OnePressEach()
+    {
+        string log = Path.Combine(Path.GetTempPath(), "imm-ui-keys-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            using var target = TestTargetWindow.Start(keyLog: log);
+            using AppSession app = AppSession.Configured(OverlaySamples.Apply).Start();
+            Window overlay = OpenOverlay(app);
+            ArmOnTestWindow(overlay);
+            AutomationElement hair = AppSession.FindIn(overlay, cf => cf.ByControlType(ControlType.Button).And(cf.ByName("H", FlaUI.Core.Definitions.PropertyConditionFlags.MatchSubstring)), "the H binding");
+            var invoke = hair.Patterns.Invoke.Pattern;
+            for (int click = 0; click < 5; click++)
+            {
+                invoke.Invoke();
+                Thread.Sleep(60);
+            }
+            int Presses() => TestTargetWindow.KeysIn(log).Count(line => line == "H");
+            WaitUntil(() => Presses() >= 5, $"five presses, {StatusText(overlay)}");
+            Thread.Sleep(1000);
+            Assert.Equal(5, Presses());
+            Assert.DoesNotContain("error:", StatusText(overlay), StringComparison.Ordinal);
+            app.AssertNoErrors();
+        }
+        finally { File.Delete(log); }
+    }
+
     // OV-03: the Mods, Presets and Keys pages share the Mod, the window and sending at the top. Switching pages, also in
     // the compact view, changes none of them, choosing a Mod on the Mods page deploys nothing, and the keys still send.
     [Fact]
@@ -165,7 +194,7 @@ public sealed class ShortcutActionTests
     {
         using AppSession app = AppSession.Configured(OverlaySamples.Apply).Start();
         string d3dx = Path.Combine(app.TestData, "Loader", "d3dx.ini"), keyLog = Path.Combine(app.Root, "target-keys.log");
-        string[] Keys() => File.Exists(keyLog) ? File.ReadAllLines(keyLog) : [];
+        string[] Keys() => TestTargetWindow.KeysIn(keyLog);
         Window overlay = OpenOverlay(app);
         void RefreshGame(string expected, string what)
         {

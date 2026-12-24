@@ -14,6 +14,8 @@ internal sealed class ShortcutInputService : IDisposable
 {
     private readonly CancellationTokenSource lifetime = new();
     private bool busy;
+    // A game that reads the keys once a frame must see them up between two presses, or both look like one: three frames at 60.
+    private const int ReleasedMilliseconds = 50;
     private long lastSend;
 
     public static IReadOnlyList<ShortcutTarget> ListTargets()
@@ -56,7 +58,7 @@ internal sealed class ShortcutInputService : IDisposable
     private async Task<(string Report, bool Released)> SendWithResultAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
         ShortcutInputMode mode, string language)
     {
-        if (busy || Environment.TickCount64 - lastSend < 300) throw new InvalidOperationException(T(language, "ShortcutInput.Busy"));
+        if (busy) throw new InvalidOperationException(T(language, "ShortcutInput.Busy"));
         if (lifetime.IsCancellationRequested) throw new OperationCanceledException();
         busy = true;
         var pressed = new List<ushort>();
@@ -84,8 +86,11 @@ internal sealed class ShortcutInputService : IDisposable
                     throw new ShortcutPrivilegeException(T(language, "ShortcutInput.TargetUnreadable"));
             }
             if (IsIconic(target.Handle)) ShowWindow(target.Handle, 9);
-            if (GetForegroundWindow() != target.Handle) SetForegroundWindow(target.Handle);
-            await Task.Delay(80, lifetime.Token);
+            // A window that has to come forward first needs a moment before it takes keys; one in front does not.
+            bool inFront = GetForegroundWindow() == target.Handle;
+            if (!inFront) SetForegroundWindow(target.Handle);
+            int wait = (int)Math.Clamp(lastSend + ReleasedMilliseconds - Environment.TickCount64, inFront ? 0 : 80, 80);
+            if (wait > 0) await Task.Delay(wait, lifetime.Token);
             if (!Matches(target) || GetForegroundWindow() != target.Handle)
                 throw new InvalidOperationException(T(language, "ShortcutInput.CannotFocusTarget"));
             // Never release or alter keys held by the user. Extra modifiers change a chord's meaning.

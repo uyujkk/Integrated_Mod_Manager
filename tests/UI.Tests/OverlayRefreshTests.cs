@@ -63,7 +63,7 @@ public sealed class OverlayRefreshTests
         using var target = TestTargetWindow.Start(keyLog);
         Window overlay = OpenOnTheGame(app);
         string Status() => Find(overlay, "OverlayStatusButton")?.Properties.HelpText.ValueOrDefault ?? Find(overlay, "OverlayStatusBar")?.Properties.Name.ValueOrDefault ?? string.Empty;
-        int Refreshes() => File.Exists(keyLog) ? File.ReadAllLines(keyLog).Count(key => key == "F10") : 0;
+        int Refreshes() => TestTargetWindow.KeysIn(keyLog).Count(key => key == "F10");
         string State() => $"loaded {string.Join(",", Loaded(app))}; refreshes {Refreshes()}; status '{Status()}'; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
         bool Offers() => Find(overlay, "OverlayRefreshOfferYes") is { IsOffscreen: false };
         void Exactly(int count, string when)
@@ -143,7 +143,7 @@ public sealed class OverlayRefreshTests
         WaitUntil(() => Loaded(app).SequenceEqual(["TestModB"]), "TestModB switched to");
         Thread.Sleep(2000);
         Assert.True(Find(overlay, "OverlayRefreshOfferYes") is null or { IsOffscreen: true }, "asked for a game that was not checked");
-        Assert.False(File.Exists(keyLog) && File.ReadAllLines(keyLog).Contains("F10"), "refreshed a game that was not checked");
+        Assert.False(TestTargetWindow.KeysIn(keyLog).Contains("F10"), "refreshed a game that was not checked");
         app.AssertNoErrors();
     }
 }
