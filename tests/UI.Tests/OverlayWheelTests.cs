@@ -55,12 +55,17 @@ public sealed class OverlayWheelTests
 
     private static AppSession Start(Action<AppSession> prepare, params string[] starred) => AppSession.Configured((shell, session) =>
     {
+        Configure(shell, session, starred);
+        prepare(session);
+    }).Start();
+
+    private static void Configure(JsonObject shell, AppSession session, string[] starred)
+    {
         shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
         foreach (string folder in Directory.GetDirectories(Path.Combine(session.TestData, "Loader", "Mods"))) Directory.Delete(folder, recursive: true);
         shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 10, ["Modifiers"] = 7, ["Key"] = 0x75 });
         shell["OverlayFavoriteMods"] = new JsonArray([.. starred.Select(mod => (JsonNode)new JsonObject { ["RepositoryId"] = "ui-repository", ["RelativePath"] = @"TestCharacter\" + mod })]);
-        prepare(session);
-    }).Start();
+    }
 
     // Chooses the test's window on the overlay, shows TestModA there, closes the overlay and brings the window to the front.
     private static void ToTheGame(AppSession app)
@@ -280,6 +285,63 @@ public sealed class OverlayWheelTests
             app.AssertNoErrors();
         }
         finally { Keyboard.Release(Key); }
+    }
+
+    // One side button held for the wheel, the other one for the overlay: both only in the game's window.
+    [Fact]
+    public void TheMousesSideButtons_HoldTheWheel_AndShowTheOverlay()
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            Configure(shell, session, ["TestModA", "TestModB"]);
+            shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 10, ["Modifiers"] = 0, ["Key"] = 5 },
+                new JsonObject { ["Action"] = 11, ["Modifiers"] = 0, ["Key"] = 6 });
+        }).Start();
+        string Now() => State(app);
+        bool OverlayShown() => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal)) is { IsOffscreen: false };
+        ToTheGame(app);
+        try
+        {
+            // Shift is held as well, as while running in a game.
+            Mouse.Position = new Point(700, 520);
+            Keyboard.Press(VirtualKeyShort.SHIFT);
+            Mouse.Down(MouseButton.XButton1);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") is not null, "the wheel", Now);
+            Keyboard.Release(VirtualKeyShort.SHIFT);
+            PointAt(Wheel(app)!, 0, .35);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "TestModB", "TestModB marked", Now);
+            Mouse.Up(MouseButton.XButton1);
+            WaitUntil(() => Loaded(app).SequenceEqual(["TestModB"]), "TestModB switched to", Now);
+            Thread.Sleep(1000);
+
+            // On the game again: a click beside it would bring the window there to the front.
+            Mouse.Position = new Point(700, 520);
+            Assert.False(OverlayShown(), Now());
+            Mouse.Click(MouseButton.XButton2);
+            WaitUntil(OverlayShown, "the overlay shown", Now);
+            Thread.Sleep(1200);
+            Assert.True(TestTargetWindow.IsInFront, Now());
+            Mouse.Click(MouseButton.XButton2);
+            WaitUntil(() => !OverlayShown(), "the overlay hidden", Now);
+
+            // Elsewhere the buttons belong to whatever is in front.
+            app.MainWindow.SetForeground();
+            Mouse.Position = new Point(700, 700);
+            Thread.Sleep(700);
+            Mouse.Click(MouseButton.XButton2);
+            Mouse.Down(MouseButton.XButton1);
+            Thread.Sleep(800);
+            Assert.Null(Wheel(app));
+            Assert.False(OverlayShown(), Now());
+            Mouse.Up(MouseButton.XButton1);
+            app.AssertNoErrors();
+        }
+        finally
+        {
+            Keyboard.Release(VirtualKeyShort.SHIFT);
+            Mouse.Up(MouseButton.XButton1);
+        }
     }
 
     [Fact]

@@ -13,24 +13,37 @@ public enum OverlayHotkeyAction
     RandomMod,
     RandomSlot,
     RandomOutfit,
-    Wheel
+    Wheel,
+    ToggleOverlay
 }
 
-/// <summary>A key with its modifiers as RegisterHotKey takes them: Alt 1, Ctrl 2, Shift 4, and a virtual key.</summary>
+/// <summary>
+/// A key with its modifiers as RegisterHotKey takes them: Alt 1, Ctrl 2, Shift 4, and a virtual key, which can also be one of
+/// the mouse's two side buttons.
+/// </summary>
 public readonly record struct HotkeyChord(uint Modifiers, uint Key)
 {
     public const uint Alt = 1, Control = 2, Shift = 4;
 
+    /// <summary>The mouse's side buttons as virtual keys: the one a browser goes back with, and the other.</summary>
+    public const uint MouseBack = 5, MouseForward = 6;
+
+    public bool IsMouse => Key is MouseBack or MouseForward;
+
     /// <summary>
     /// Whether the chord may be used. It needs Ctrl or Alt, so playing and typing never press one by accident, and a
-    /// letter, digit, function, numpad or navigation key; never the Windows key, Alt+F4 or Ctrl+Alt+Del.
+    /// letter, digit, function, numpad or navigation key; never the Windows key, Alt+F4 or Ctrl+Alt+Del. A side button of
+    /// the mouse is never typed, so it is enough alone.
     /// </summary>
-    public bool IsValid => (Modifiers & ~(Alt | Control | Shift)) == 0 && (Modifiers & (Alt | Control)) != 0 && KeyName(Key) is not null
-        && !(Key == 0x73 && (Modifiers & Alt) != 0) && !(Key == 0x2E && (Modifiers & (Alt | Control)) == (Alt | Control));
+    public bool IsValid => (Modifiers & ~(Alt | Control | Shift)) == 0 && (IsMouse || (Modifiers & (Alt | Control)) != 0 && KeyName(Key) is not null
+        && !(Key == 0x73 && (Modifiers & Alt) != 0) && !(Key == 0x2E && (Modifiers & (Alt | Control)) == (Alt | Control)));
 
     /// <summary>The chord as the user presses it, such as "Ctrl+Alt+K".</summary>
-    public string Label => ((Modifiers & Control) != 0 ? "Ctrl+" : string.Empty) + ((Modifiers & Alt) != 0 ? "Alt+" : string.Empty)
-        + ((Modifiers & Shift) != 0 ? "Shift+" : string.Empty) + (KeyName(Key) ?? "?");
+    public string Label => Text("Mouse 4", "Mouse 5");
+
+    /// <summary>The chord with the side buttons' names in the user's language.</summary>
+    public string Text(string mouseBack, string mouseForward) => ((Modifiers & Control) != 0 ? "Ctrl+" : string.Empty) + ((Modifiers & Alt) != 0 ? "Alt+" : string.Empty)
+        + ((Modifiers & Shift) != 0 ? "Shift+" : string.Empty) + (Key switch { MouseBack => mouseBack, MouseForward => mouseForward, _ => KeyName(Key) ?? "?" });
 
     private static string? KeyName(uint key) => key switch
     {
@@ -88,6 +101,14 @@ public static class OverlayHotkeyMap
 
     public static IReadOnlyList<OverlayHotkeyBinding> Clear(IEnumerable<OverlayHotkeyBinding> bindings, OverlayHotkeyAction action)
         => bindings.Where(binding => binding.Action != action).ToList();
+
+    /// <summary>
+    /// What a side button does when it is pressed with these modifiers held. Players hold Shift or Ctrl to run or walk, so a
+    /// button assigned alone also counts then, unless one with the held modifiers is assigned too.
+    /// </summary>
+    public static OverlayHotkeyAction? ForMouse(IEnumerable<OverlayHotkeyBinding> bindings, uint button, uint held)
+        => bindings.Where(binding => binding.Key == button && binding.Chord.IsMouse && (binding.Modifiers & ~held) == 0)
+            .MaxBy(binding => System.Numerics.BitOperations.PopCount(binding.Modifiers))?.Action;
 
     /// <summary>The usable entries of a settings file: known actions with allowed chords, the first for an action and a chord.</summary>
     public static IReadOnlyList<OverlayHotkeyBinding> Valid(IEnumerable<OverlayHotkeyBinding?>? bindings)

@@ -31,7 +31,7 @@ internal sealed partial class ShortcutOverlayController
     {
         (string modifiers, string key) = _shortcuts.HotkeyLabel();
         string hotkey = _shortcuts.HotkeyEnabled ? $"{modifiers}+{key}" : T("OverlayGuide.NoHotkey");
-        string wheel = OverlayHotkeyMap.Of(_shortcuts.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } chord ? T("OverlayGuide.WheelText", chord.Label) : T("OverlayGuide.WheelUnset");
+        string wheel = OverlayHotkeyMap.Of(_shortcuts.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } chord ? T("OverlayGuide.WheelText", chord.Text(T("ActionHotkeys.MouseBack"), T("ActionHotkeys.MouseForward"))) : T("OverlayGuide.WheelUnset");
         string refresh = T("OverlayGuide.RefreshText", T("Overlay.RefreshGame"));
         if (_shortcuts.CanRefreshAfterSwitch) refresh += T("OverlayGuide.RefreshAuto", T("RefreshAfterSwitch.Title"));
         return

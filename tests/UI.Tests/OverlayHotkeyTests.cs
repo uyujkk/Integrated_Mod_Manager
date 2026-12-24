@@ -108,6 +108,34 @@ public sealed class OverlayHotkeyTests
     }
 
     [Fact]
+    public void Shortcuts_RecordsAMousesSideButton_AloneOrWithAKey()
+    {
+        using AppSession app = OpenPage(AppSession.Configured().Start());
+        void RecordButton(string action, MouseButton side, VirtualKeyShort? with = null)
+        {
+            AutomationElement button = OnPage(app, "ShortcutActionHotkey" + action);
+            button.Click();
+            WaitUntil(() => button.Name.EndsWith(app.Text("ActionHotkeys.PressKeys"), StringComparison.Ordinal), "recording " + action, () => button.Name);
+            if (with is { } key) Keyboard.Press(key);
+            Mouse.Click(side);
+            Thread.Sleep(100);
+            if (with is { } held) Keyboard.Release(held);
+            WaitUntil(() => !button.Name.EndsWith(app.Text("ActionHotkeys.PressKeys"), StringComparison.Ordinal), "recorded " + action, () => button.Name);
+            Thread.Sleep(300);
+        }
+
+        string back = app.Text("ActionHotkeys.MouseBack");
+        RecordButton("NextMod", MouseButton.XButton1);
+        WaitUntil(() => Saved(app).SequenceEqual(["0:0+5"]), "a side button alone saved", () => string.Join(",", Saved(app)));
+        Assert.EndsWith(back, OnPage(app, "ShortcutActionHotkeyNextMod").Name, StringComparison.Ordinal);
+        RecordButton("UndoLast", MouseButton.XButton1);
+        Assert.True(Shown(app, app.Text("ActionHotkeys.UsedByAction").Replace("{0}", back).Replace("{1}", app.Text("ActionHotkeys.NextMod"))), "names the action");
+        RecordButton("UndoLast", MouseButton.XButton1, VirtualKeyShort.CONTROL);
+        WaitUntil(() => Saved(app).SequenceEqual(["0:0+5", "6:2+5"]), "with Ctrl it is another one", () => string.Join(",", Saved(app)));
+        app.AssertNoErrors();
+    }
+
+    [Fact]
     public void Overlay_HotkeysActOnlyInTheGameWindow_AndOpenTheOverlayOnlyForADecision()
     {
         using AppSession app = AppSession.Configured((shell, session) =>

@@ -400,6 +400,7 @@ public sealed partial class ShortcutsPage : UserControl
             case nameof(ShortcutPageViewModel.IsElevated):
             case nameof(ShortcutPageViewModel.PrivilegeWarning):
                 SyncPrivilege();
+                SyncActionHotkeys();
                 break;
             case nameof(ShortcutPageViewModel.ActionHotkeys):
             case nameof(ShortcutPageViewModel.ActionHotkeysRefused):
@@ -604,7 +605,7 @@ public sealed partial class ShortcutsPage : UserControl
         (string modifiers, string key) = ViewModel.HotkeyLabel();
         string summary = ViewModel.HotkeyRegistered ? T("ShortcutPanel.OverlayHotkeySummary", modifiers, key) : T("ShortcutPanel.OverlayHotkeyOff");
         ShortcutsOverlayExpander.Description = OverlayHotkeyMap.Of(ViewModel.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } wheel
-            ? T("ShortcutPanel.OverlayHotkeysSummary", summary, wheel.Label) : summary;
+            ? T("ShortcutPanel.OverlayHotkeysSummary", summary, _services.ShortcutPanel.ChordText(wheel)) : summary;
     }
 
     private void SyncSending()

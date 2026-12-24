@@ -80,6 +80,7 @@ The overlay supports windowed and borderless full-screen modes; whether it shows
 One key shows and hides the overlay; the other, held down, brings up the **selection wheel**, which switches Mods without the overlay. Both are set under **In-game overlay** on the Shortcuts page.
 
 - **Use a suggested key** gives the wheel Alt with a letter the left hand reaches. It avoids letters that enabled Mods use, the keys of the overlay and of other actions, and keys another program holds; when nothing suitable is free, you are asked to record one. You can change or clear it any time.
+- **Side buttons of the mouse** can be set for the wheel, for **Show/hide the overlay in the game** and for the actions below, alone or with Ctrl, Alt or Shift: one held for the wheel and the other for the overlay, for example. They work only while the chosen game window is in front. The game gets the button too; if it does something there, clear it in the game's settings. When the game runs as administrator, the manager must as well.
 - After a few switches on the overlay while the wheel has no key, the overlay asks once whether to set one; **×** means it does not ask again.
 
 ## More hotkeys (optional)
@@ -87,7 +88,7 @@ One key shows and hides the overlay; the other, held down, brings up the **selec
 Other actions can have a key of their own; nothing needs them. On the Shortcuts page open **More hotkeys (optional)**; none is set by default.
 
 - **Actions:** next and previous Mod, random Mod, next, previous and random state slot, random outfit, star the shown Mod, original look, undo the last change.
-- **Recording:** choose the button beside an action and press the keys; Esc cancels. They need Ctrl or Alt with a letter, digit, function key, numpad digit or navigation key. Keys already used by another action, by the overlay or by another program are refused in that row, and the previous ones stay.
+- **Recording:** choose the button beside an action and press the keys or a side button of the mouse; Esc cancels. Keys need Ctrl or Alt with a letter, digit, function key, numpad digit or navigation key. Keys already used by another action, by the overlay or by another program are refused in that row, and the previous ones stay.
 - **Clearing:** **×** clears one, **Reset** clears all of this list; they stop at once. The wheel's key stays.
 - **Only in the game:** the keys are taken only while the chosen game window is in front and given back when you switch to another program. When no window was chosen, a known game's window is chosen by itself.
 - **Holding them acts once** (except for the selection wheel), and a press while something is being switched is ignored rather than queued.
