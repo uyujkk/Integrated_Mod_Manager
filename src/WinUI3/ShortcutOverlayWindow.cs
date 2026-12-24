@@ -394,7 +394,8 @@ internal sealed class ShortcutOverlayWindow : Window
         double scale = GetDpiForWindow(handle) / 96.0;
         RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         if (sizing) return;
-        int wanted = OverlayLayoutPolicy.FitHeight(TitleRowHeight + contentDip, maxHeight, scale, area.Height, Frame());
+        // The tour's card is shown whole, also where the user made the panel lower.
+        int wanted = OverlayLayoutPolicy.FitHeight(TitleRowHeight + contentDip, Math.Max(maxHeight, TitleRowHeight + minimumContentHeight), scale, area.Height, Frame());
         if (Math.Abs(AppWindow.Size.Height - wanted) > 1) AppWindow.Resize(new SizeInt32(AppWindow.Size.Width, wanted));
         // Come from a row at the bottom of the screen, the panel grows upward.
         if (toolbarTop is not null) KeepReachable();

@@ -20,6 +20,9 @@ internal interface IShortcutOverlay
     /// <summary>Points at the overlay's parts one by one (shown once on its first open).</summary>
     void StartGuide();
 
+    /// <summary>Points at one of the overlay's parts, by its name in the tour; false when it is not shown now.</summary>
+    bool ShowPart(string part);
+
     /// <summary>What the global hotkey does: leave click-through first, else show or hide.</summary>
     void Toggle();
 

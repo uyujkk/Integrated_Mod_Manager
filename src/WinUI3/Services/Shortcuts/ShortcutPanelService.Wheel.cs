@@ -7,12 +7,12 @@ namespace ModFolderCopier.WinUI;
 // OV-37: the wheel's hotkey. Holding it shows the shown character's Mods, starred ones first, and its outfits around the pointer, moving
 // the mouse only marks one, and letting go uses it through the same checks as the overlay's buttons. Letting go in the
 // middle, Esc, another window coming forward and an entry that is gone by then change nothing. Staying on a Mod with presets
-// opens a wheel of those: letting go there at once still uses the Mod alone, so staying too long costs nothing.
+// opens those: letting go there at once still uses the Mod alone, so staying too long costs nothing.
 internal sealed partial class ShortcutPanelService
 {
     private const uint EscapeKey = 0x1B;
-    // The character is not recognised meanwhile: the wheel may be over its region.
-    private bool _wheelOpen;
+    // The character is not recognised while one is on the screen: it may be over its region.
+    private int _wheels;
 
     private async Task HoldWheelAsync(OverlayHotkeyAction action, ShortcutTarget target)
     {
@@ -29,10 +29,7 @@ internal sealed partial class ShortcutPanelService
         }
         string? character = _shortcuts.SelectedMod is { } shown ? OverlayModGallery.CharacterOf(shown.Label) : null;
         IReadOnlyList<OverlayWheelEntry> entries = character is null ? [] : WheelEntries(character);
-        OverlayWheelEntry? chosen;
-        _wheelOpen = true;
-        try { chosen = await FollowWheelAsync(chord, target, character, entries); }
-        finally { _wheelOpen = false; }
+        OverlayWheelEntry? chosen = await FollowWheelAsync(chord, target, entries);
         // Something else may have begun while the key was held.
         if (chosen is not null && !_services.IsClosing && !IsChanging) await UseWheelEntryAsync(action, character!, chosen);
     }
@@ -42,8 +39,7 @@ internal sealed partial class ShortcutPanelService
         var overlay = (IShortcutOverlayActions)this;
         var starred = overlay.FavoriteMods().ToHashSet(StringComparer.OrdinalIgnoreCase);
         ILookup<bool, OverlayWheelEntry> mods = OverlayModGallery.Select(_shortcuts.ModOptions, option => option.Label, character, null)
-            .ToLookup(option => starred.Contains(option.Label), option => new OverlayWheelEntry(OverlayModGallery.NameOf(option.Label), option, null, IsShortcutModDeployed(option),
-                Presets: PresetsOf(option).Length));
+            .ToLookup(option => starred.Contains(option.Label), option => new OverlayWheelEntry(OverlayModGallery.NameOf(option.Label), option, null, IsShortcutModDeployed(option), Slots: PresetsOf(option)));
         // An outfit with a Mod that is gone needs the overlay; the starred ones come first.
         OverlayWheelEntry[] outfits = [.. overlay.Outfits(character).Where(outfit => outfit.Missing == 0).OrderByDescending(outfit => outfit.Favorite)
             .Select(outfit => new OverlayWheelEntry(outfit.Name, null, outfit, outfit.IsCurrent))];
@@ -65,7 +61,7 @@ internal sealed partial class ShortcutPanelService
     }
 
     // Until the key is let go; returns the entry to use, or null.
-    private async Task<OverlayWheelEntry?> FollowWheelAsync(HotkeyChord chord, ShortcutTarget target, string? character, IReadOnlyList<OverlayWheelEntry> entries)
+    private async Task<OverlayWheelEntry?> FollowWheelAsync(HotkeyChord chord, ShortcutTarget target, IReadOnlyList<OverlayWheelEntry> entries)
     {
         using var pointer = new WheelPointer(_windowHandle);
         // While it is held the game does not get Esc.
@@ -80,7 +76,11 @@ internal sealed partial class ShortcutPanelService
         // Smaller than usual on a low display: the directions stay, the distances shrink with it.
         double scale = bounds.Width / OverlayWheel.Size;
         var session = new OverlayWheelSession(entries.Count, hidden ? middle : start, middle, scale);
-        OverlayWheelWindow wheel = _overlay.ShowWheel(entries, T("ShortcutPanel.SelectAMod"), bounds);
+        string empty = T("ShortcutPanel.SelectAMod");
+        OverlayWheelWindow wheel = _overlay.ShowWheel(entries, empty, bounds);
+        ++_wheels;
+        // It fades out after the key was let go, while what was chosen is already done.
+        wheel.Closed += (_, _) => --_wheels;
         // The Mod whose presets are shown, and its presets.
         OverlayWheelEntry? mod = null;
         IReadOnlyList<OverlayWheelEntry> shown = entries;
@@ -101,26 +101,28 @@ internal sealed partial class ShortcutPanelService
                 hidden |= WheelPointer.IsHidden;
                 if (!hidden) session.MoveTo(WheelPointer.Place.X, WheelPointer.Place.Y);
                 else if (x != 0 || y != 0) session.MoveBy(x, y);
+                // Also when the key was just let go: what lights up last is what is used.
+                wheel.Choose(session.Chosen, resting: !session.Moved);
                 if (!held)
                 {
                     int chosen = session.Release();
+                    wheel.Confirm(chosen);
                     return chosen >= 0 ? shown[chosen] : session.Moved ? null : mod;
                 }
-                wheel.Choose(session.Chosen, resting: !session.Moved);
-                if (!session.Moved || !dwell.StaysOn(session.Chosen, Environment.TickCount64)) continue;
-                bool opens = mod is null && session.Chosen >= 0 && shown[session.Chosen].Presets > 0;
-                if (!opens && (mod is null || session.Chosen >= 0)) continue;
+                long now = Environment.TickCount64;
+                bool opens = mod is null && session.Chosen >= 0 && shown[session.Chosen].Presets > 0, returns = mod is not null && session.Chosen < 0;
+                bool stayed = session.Moved && dwell.StaysOn(session.Chosen, session.Hand, scale, now);
+                wheel.ShowStay(session.Moved && (opens || returns) ? dwell.Share(now) : 0);
+                if (!stayed || !(opens || returns)) continue;
                 mod = opens ? shown[session.Chosen] : null;
                 shown = mod is null ? entries : PresetEntries(mod);
                 // The pointer stays where it is, in the direction of the Mod: a preset is chosen once it moves on.
                 session = new(shown.Count, session.Pointer, middle, scale, mod is null ? OverlayWheel.StartDistance : OverlayWheel.PresetStartDistance);
                 dwell = new();
-                OverlayWheelWindow old = wheel;
-                wheel = _overlay.ShowWheel(shown, T("ShortcutPanel.SelectAMod"), bounds, mod, mod is null ? 0 : mod.Presets - shown.Count);
-                old.Close();
+                wheel.GoTo(shown, _overlay.WheelTexts(empty, mod, mod is null ? 0 : mod.Presets - shown.Count), deeper: opens);
             }
         }
-        finally { wheel.Close(); }
+        finally { wheel.Leave(); }
     }
 
     // Read again after the key was let go: what the wheel showed may be gone or in use by now.

@@ -291,14 +291,11 @@ internal sealed partial class PresetPreviewService(AppServices services)
         // From memory, not a URI: a replaced preview keeps its path, and the image cache would show the old picture.
         // Decoded at the size it is shown, in the display's pixels: the decoder scales down far more cleanly than the
         // Image does when it shrinks a large picture, which looked soft and grainy in the small overlay cards.
-        var bitmap = new BitmapImage { DecodePixelType = DecodePixelType.Logical };
+        BitmapImage bitmap;
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
-            if (PresetPreviewStore.FitsByWidth(PresetPreviewStore.JpegSize(bytes), width, height))
-                bitmap.DecodePixelWidth = (int)Math.Ceiling(width);
-            else
-                bitmap.DecodePixelHeight = (int)Math.Ceiling(height);
+            bitmap = BitmapFor(bytes, width, height, fill: false);
             using var stream = new MemoryStream(bytes);
             bitmap.SetSource(stream.AsRandomAccessStream());
         }
@@ -313,6 +310,34 @@ internal sealed partial class PresetPreviewService(AppServices services)
             // Whole picture: framed characters are taller than wide, and cropping would cut them off.
             Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left
         };
+    }
+
+    // The picture alone, read in the background: the wheel comes up while a game may be busy with the same disk.
+    internal async Task<ImageSource?> LoadPresetPictureAsync(string? previewFile, double width, double height, bool fill)
+    {
+        if (Store.Resolve(previewFile) is not { } path) return null;
+        try
+        {
+            if (await Task.Run(() => File.Exists(path) ? File.ReadAllBytes(path) : null) is not { } bytes) return null;
+            BitmapImage bitmap = BitmapFor(bytes, width, height, fill);
+            using var stream = new MemoryStream(bytes);
+            await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+            return bitmap;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+        {
+            LogApplicationIssue("Preset preview load", ex);
+            return null;
+        }
+    }
+
+    // Decoded to the edge that limits it: shown whole in the box, or filling it.
+    private static BitmapImage BitmapFor(byte[] bytes, double width, double height, bool fill)
+    {
+        var bitmap = new BitmapImage { DecodePixelType = DecodePixelType.Logical };
+        if (PresetPreviewStore.FitsByWidth(PresetPreviewStore.JpegSize(bytes), width, height) != fill) bitmap.DecodePixelWidth = (int)Math.Ceiling(width);
+        else bitmap.DecodePixelHeight = (int)Math.Ceiling(height);
+        return bitmap;
     }
 
     internal void DeletePresetPreview(string? previewFile)

@@ -180,6 +180,10 @@ internal interface IShortcutOverlayActions
 
     Image? CreatePresetPreviewImage(string? previewFile, double width, double height);
 
+    /// <summary>The same picture alone, read in the background; null when there is none or it cannot be read.</summary>
+    /// <param name="fill">It fills the box and is cut off, instead of being shown whole.</param>
+    Task<ImageSource?> LoadPresetPictureAsync(string? previewFile, double width, double height, bool fill);
+
     /// <summary>A Mod's picture for the Mods page (OV-04), decoded small; null when it has none or it cannot be read.</summary>
     Task<ImageSource?> LoadModPictureAsync(string modPath, int decodeWidth);
 

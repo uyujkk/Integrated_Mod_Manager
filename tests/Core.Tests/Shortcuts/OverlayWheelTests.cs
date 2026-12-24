@@ -127,6 +127,27 @@ public sealed class OverlayWheelTests
         Assert.Equal(new WindowRect(0, 0, 700, 700), small);
     }
 
+    // In a game that keeps the pointer in place the wheel's edge stops it, but pushing on is no rest.
+    [Fact]
+    public void Hand_GoesOnWhereThePointerStaysAtTheEdge()
+    {
+        var session = new OverlayWheelSession(4, (300, 300), (300, 300), 1);
+        var dwell = new OverlayWheelDwell();
+        for (int step = 0; step < 80; step++)
+        {
+            session.MoveBy(0, -20);
+            Assert.False(dwell.StaysOn(session.Chosen, session.Hand, 1, step * 15), "step " + step);
+        }
+        Assert.Equal((300, 300 - (int)OverlayWheel.EntryDistance), session.Pointer);
+        Assert.Equal((300, 300 - 80 * 20), session.Hand);
+        Assert.Equal(0, session.Chosen);
+        // The way back is short all the same, and with a pointer both are the same.
+        session.MoveBy(0, (int)OverlayWheel.EntryDistance);
+        Assert.Equal(-1, session.Chosen);
+        session.MoveTo(310, 420);
+        Assert.Equal(session.Pointer, session.Hand);
+    }
+
     [Fact]
     public void Session_ChoosesOnlyAfterAMove_AndEndsOnce()
     {
@@ -187,19 +208,95 @@ public sealed class OverlayWheelTests
         Assert.Equal(1, presets.Chosen);
     }
 
+    [Theory]
+    [InlineData(1, 1, 0)]
+    [InlineData(6, 6, 0)]
+    [InlineData(7, 5, 2)]
+    [InlineData(20, 5, 15)]
+    public void Stack_ShowsEveryPreset_OrTheRestAsANumber(int presets, int pictures, int more)
+        => Assert.Equal((pictures, more), OverlayWheel.Stack(presets));
+
+    [Fact]
+    public void Stack_KeepsClearOfTheCards_TheEdgeAndTheNextDirection()
+    {
+        const int Most = 6;
+        const double Gap = 5, Scale = OverlayWheel.Size / 2 - 15;
+        for (int count = 1; count <= OverlayWheel.MaxEntries; count++)
+            for (int index = 0; index < count; index++)
+                for (int pictures = 1; pictures <= Most; pictures++)
+                    for (int picture = 0; picture < pictures; picture++)
+                    {
+                        (double x, double y) = OverlayWheel.StackPlace(index, count, picture, pictures, OverlayWheel.StackChosenStep);
+                        (double left, double top) = (Math.Abs(x) + OverlayWheel.StackWidth / 2, Math.Abs(y) + OverlayWheel.StackHeight / 2);
+                        Assert.True(Math.Sqrt(left * left + top * top) < Scale - Gap);
+                        Assert.Equal(index, OverlayWheel.EntryAt(x, y, count));
+                        for (int card = 0; card < count; card++)
+                        {
+                            (double cardX, double cardY) = OverlayWheel.Place(card, count);
+                            double beside = Math.Max(Math.Abs(x - cardX) - (OverlayWheel.EntryWidth + OverlayWheel.StackWidth) / 2, Math.Abs(y - cardY) - (OverlayWheel.EntryHeight + OverlayWheel.StackHeight) / 2);
+                            Assert.True(beside >= Gap, $"{count} entries, picture {picture} of {pictures} at {index} is {beside:0.0} from card {card}");
+                        }
+                    }
+    }
+
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(2, 0, 1)]
+    [InlineData(4, 1, 0)]
+    [InlineData(6, 0, 1)]
+    public void Stack_GoesFromLeftToRight_AndDownAtTheSides(int index, int right, int down)
+    {
+        (double X, double Y) first = OverlayWheel.StackPlace(index, 8, 0, 3, OverlayWheel.StackStep), last = OverlayWheel.StackPlace(index, 8, 2, 3, OverlayWheel.StackStep);
+        Assert.Equal(right, Math.Sign(Math.Round(last.X - first.X)));
+        Assert.Equal(down, Math.Sign(Math.Round(last.Y - first.Y)));
+    }
+
     [Fact]
     public void Dwell_TellsOnceForEachStay()
     {
         var dwell = new OverlayWheelDwell();
         long now = 10_000;
-        Assert.False(dwell.StaysOn(2, now));
-        Assert.False(dwell.StaysOn(2, now + OverlayWheelDwell.Milliseconds - 1));
+        bool Stays(int here, long at) => dwell.StaysOn(here, (100, 100), 1, at);
+        Assert.False(Stays(2, now));
+        Assert.False(Stays(2, now + OverlayWheelDwell.Milliseconds - 1));
         // On its way over another entry the time begins again.
-        Assert.False(dwell.StaysOn(3, now + OverlayWheelDwell.Milliseconds));
-        Assert.False(dwell.StaysOn(2, now += OverlayWheelDwell.Milliseconds + 1));
-        Assert.True(dwell.StaysOn(2, now + OverlayWheelDwell.Milliseconds));
-        Assert.False(dwell.StaysOn(2, now + 5 * OverlayWheelDwell.Milliseconds));
-        Assert.False(dwell.StaysOn(-1, now + 6 * OverlayWheelDwell.Milliseconds));
-        Assert.True(dwell.StaysOn(-1, now + 7 * OverlayWheelDwell.Milliseconds));
+        Assert.False(Stays(3, now + OverlayWheelDwell.Milliseconds));
+        Assert.False(Stays(2, now += OverlayWheelDwell.Milliseconds + 1));
+        Assert.True(Stays(2, now + OverlayWheelDwell.Milliseconds));
+        Assert.False(Stays(2, now + 5 * OverlayWheelDwell.Milliseconds));
+        Assert.False(Stays(-1, now + 6 * OverlayWheelDwell.Milliseconds));
+        Assert.True(Stays(-1, now + 7 * OverlayWheelDwell.Milliseconds));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.5)]
+    public void Dwell_BeginsAgainWhileTheMouseMoves_ButNotForAnUnsteadyHand(double scale)
+    {
+        var dwell = new OverlayWheelDwell();
+        int little = (int)(OverlayWheelDwell.StillDistance * scale), far = little + 1;
+        const int Part = OverlayWheelDwell.Milliseconds - 100;
+        Assert.False(dwell.StaysOn(2, (0, 0), scale, 0));
+        // Still looking around on the same Mod.
+        Assert.False(dwell.StaysOn(2, (far, 0), scale, Part));
+        Assert.False(dwell.StaysOn(2, (far, far), scale, 2 * Part));
+        Assert.False(dwell.StaysOn(2, (far + little, far - little), scale, 3 * Part));
+        Assert.True(dwell.StaysOn(2, (far, far), scale, 2 * Part + OverlayWheelDwell.Milliseconds));
+        // Told once: moving on it and staying again tells nothing new.
+        Assert.False(dwell.StaysOn(2, (0, 0), scale, 5 * Part));
+        Assert.False(dwell.StaysOn(2, (0, 0), scale, 9 * Part));
+    }
+
+    [Fact]
+    public void Dwell_ShowsHowMuchOfTheTimeIsOver_AfterAMoment()
+    {
+        var dwell = new OverlayWheelDwell();
+        Assert.Equal(0, dwell.Share(0));
+        dwell.StaysOn(2, (0, 0), 1, 1000);
+        Assert.Equal(0, dwell.Share(1000 + OverlayWheelDwell.QuietMilliseconds));
+        Assert.Equal(.5, dwell.Share(1000 + (OverlayWheelDwell.QuietMilliseconds + OverlayWheelDwell.Milliseconds) / 2), 3);
+        Assert.Equal(1, dwell.Share(1000 + OverlayWheelDwell.Milliseconds));
+        Assert.True(dwell.StaysOn(2, (0, 0), 1, 1000 + OverlayWheelDwell.Milliseconds));
+        Assert.Equal(0, dwell.Share(1000 + OverlayWheelDwell.Milliseconds));
     }
 }

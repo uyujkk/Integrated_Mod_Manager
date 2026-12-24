@@ -171,6 +171,9 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     Image? IShortcutOverlayActions.CreatePresetPreviewImage(string? previewFile, double width, double height) => _services.PresetPreviews.CreatePresetPreviewImage(previewFile, width, height);
 
+    Task<ImageSource?> IShortcutOverlayActions.LoadPresetPictureAsync(string? previewFile, double width, double height, bool fill)
+        => _services.PresetPreviews.LoadPresetPictureAsync(previewFile, width, height, fill);
+
     Task IShortcutOverlayActions.RunAsync(string operation, Func<Task> action) => _runUiAction(operation, action);
 
     void IShortcutOverlayActions.ReportFailure(string operation, Exception error) => _reportFailure(operation, error);
