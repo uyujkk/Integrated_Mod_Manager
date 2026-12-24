@@ -254,6 +254,7 @@ public sealed class DeveloperToolsCoreTests : IDisposable
               "CopyDeployments": [{ "Origin": "copied", "DeployedPath": "C:\\Users\\me\\Loader\\A" }, { "Origin": "claimed" }],
               "ModPersistentSlots": [{ "Name": "My slot", "IsModDefault": true, "PreviewFile": "p.jpg" }, { "Name": "Other" }],
               "ConfigurationProfiles": [{ "Name": "Preset name" }],
+              "ShortcutOverlayStyle": "glass",
               "ShortcutOverlayOpacity": 80,
               "OverlayCompactView": true,
               "ShortcutOverlayTextColor": "#FFFFFF",
@@ -264,6 +265,7 @@ public sealed class DeveloperToolsCoreTests : IDisposable
 
         Assert.Contains("Copy records: 2 (claimed: 1, copied: 1)", text);
         Assert.Contains("State slots: 2 (Default slots: 1, with a picture: 1)", text);
+        Assert.Contains("ShortcutOverlayStyle: glass", text);
         Assert.Contains("ShortcutOverlayOpacity: 80", text);
         Assert.Contains("OverlayCompactView: on", text);
         Assert.Contains("OverlayPlacements: 1 display(s)", text);

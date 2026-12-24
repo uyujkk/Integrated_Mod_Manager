@@ -24,6 +24,7 @@ internal enum OverlayPage
 public sealed partial class ShortcutPageViewModel
 {
     private int _overlayElementOpacity = OverlayAppearancePolicy.DefaultElementOpacity;
+    private OverlayStyle _overlayStyle = OverlayStyles.Default;
     private string _overlayTextColor = "#FFFFFF";
     private bool _overlayCompactView;
     private bool _overlayToolbar;
@@ -57,6 +58,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Backing opacity of the overlay's buttons and labels, in percent.</summary>
     public int OverlayElementOpacity { get => _overlayElementOpacity; set => SetProperty(ref _overlayElementOpacity, OverlayAppearancePolicy.ClampElementOpacity(value)); }
+
+    /// <summary>How the overlay, its ball and the wheel are drawn (OV-38).</summary>
+    public OverlayStyle OverlayStyle { get => _overlayStyle; set => SetProperty(ref _overlayStyle, value); }
 
     /// <summary>The user's overlay text colour as #RRGGBB (automatic contrast may show another for a while).</summary>
     public string OverlayTextColor { get => _overlayTextColor; set => SetProperty(ref _overlayTextColor, value ?? "#FFFFFF"); }

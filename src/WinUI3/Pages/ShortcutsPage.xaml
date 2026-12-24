@@ -150,6 +150,9 @@
                             <FontIcon Glyph="&#xE790;" />
                         </toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard x:Name="ShortcutsOverlayStyleCard">
+                                <ComboBox x:Name="ShortcutOverlayStylePicker" MinWidth="200" SelectionChanged="OnOverlayStyleChosen" />
+                            </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Name="ShortcutsOverlayPresetCard">
                                 <StackPanel x:Name="ShortcutsOverlayPresetButtons" Orientation="Horizontal" Spacing="6" />
                             </toolkit:SettingsCard>

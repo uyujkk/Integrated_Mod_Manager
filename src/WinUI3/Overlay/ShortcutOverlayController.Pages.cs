@@ -1,3 +1,4 @@
+using IntegratedModManager.Core.Layout;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -37,6 +38,7 @@ internal sealed partial class ShortcutOverlayController
         {
             var item = new SelectorBarItem { Text = text, Tag = page, AllowFocusOnInteraction = false, Foreground = TextBrush };
             AutomationProperties.SetAutomationId(item, id);
+            if (Look.Style is OverlayStyle.Industrial) FillWhenChosen(item);
             bar.Items.Add(item);
         }
         bar.SelectionChanged += (_, _) =>
@@ -49,6 +51,20 @@ internal sealed partial class ShortcutOverlayController
         };
         _pageBar = bar;
         return bar;
+    }
+
+    // The industrial look's chosen tab is a filled block. WinUI takes the fill away while the pointer is on it.
+    private void FillWhenChosen(SelectorBarItem item)
+    {
+        item.Padding = new Thickness(12, 6, 12, 4);
+        void Hold() => _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (ReferenceEquals(_pageBar?.SelectedItem, item)) VisualStateManager.GoToState(item, "SelectedNormal", false);
+        });
+        item.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => Hold()), true);
+        item.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => Hold()), true);
+        item.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Hold()), true);
+        item.RegisterPropertyChangedCallback(ItemContainer.IsSelectedProperty, (_, _) => Hold());
     }
 
     // A page's scrolling area; only the shown page is visible.
@@ -588,7 +604,7 @@ internal sealed partial class ShortcutOverlayController
                 var card = new StackPanel { Spacing = 3, Width = OutfitPictureWidth };
                 var frame = new Border
                 {
-                    Width = OutfitPictureWidth, Height = OutfitPictureHeight, CornerRadius = new CornerRadius(4), Background = ElementBrush,
+                    Width = OutfitPictureWidth, Height = OutfitPictureHeight, CornerRadius = Look.PictureCorner, Background = ElementBrush,
                     Child = new FontIcon { Glyph = "\uE8B9", FontSize = 18, Foreground = TextBrush, Opacity = .55 }
                 };
                 if (_actions.CreatePresetPreviewImage(outfit.PreviewFile, OutfitPictureWidth, OutfitPictureHeight) is { } picture)
@@ -868,7 +884,7 @@ internal sealed partial class ShortcutOverlayController
         }
         var backing = new Border
         {
-            Child = text, Background = ElementBrush, CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
+            Child = text, Background = ElementBrush, CornerRadius = Look.Corner,
             Padding = new Thickness(10, 6, 10, 6)
         };
         _galleryCheck.Children.Add(backing);
@@ -981,6 +997,7 @@ internal sealed partial class ShortcutOverlayController
             Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton, Padding = new Thickness(10, 5, 8, 5)
         };
+        Look.MarkRow(button, chosen: false);
         AutomationProperties.SetAutomationId(button, "OverlayModRecentPreset");
         AutomationProperties.SetName(button, use.Name);
         AutomationProperties.SetHelpText(button, detail);
@@ -1049,7 +1066,7 @@ internal sealed partial class ShortcutOverlayController
 
         var picture = new Border
         {
-            Width = ModPictureWidth, Height = ModPictureHeight, CornerRadius = new CornerRadius(4), Background = ElementBrush, Tag = option.Path,
+            Width = ModPictureWidth, Height = ModPictureHeight, CornerRadius = Look.PictureCorner, Background = ElementBrush, Tag = option.Path,
             Child = new FontIcon { Glyph = "\uE8B9", FontSize = 18, Foreground = TextBrush, Opacity = .55 }
         };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -1069,9 +1086,9 @@ internal sealed partial class ShortcutOverlayController
         var button = new Button
         {
             Content = layout, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton, Padding = new Thickness(6, 5, 8, 5),
-            BorderThickness = new Thickness(browsing ? 2 : 1)
+            Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton, Padding = new Thickness(6, 5, 8, 5)
         };
+        Look.MarkRow(button, browsing);
         AutomationProperties.SetAutomationId(button, "OverlayModItem");
         AutomationProperties.SetName(button, title);
         AutomationProperties.SetHelpText(button, state);

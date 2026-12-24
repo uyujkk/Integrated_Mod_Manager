@@ -52,6 +52,7 @@ public sealed class ConfigurationRoundTripTests
             shell["RepositoryWorkspaceView"] = "covers";
             shell["WorkspaceCharacterWidth"] = 300.0;
             shell["WorkspaceDetailWidth"] = 420.0;
+            shell["ShortcutOverlayStyle"] = "refined";
             shell["OverlayCompactView"] = true;
             shell["OverlayToolbar"] = true;
             shell["OverlayPage"] = "presets";
@@ -94,6 +95,7 @@ public sealed class ConfigurationRoundTripTests
         Assert.Equal("covers", (string?)first["RepositoryWorkspaceView"]);
         Assert.Equal(300.0, (double)first["WorkspaceCharacterWidth"]!);
         Assert.Equal(420.0, (double)first["WorkspaceDetailWidth"]!);
+        Assert.Equal("refined", (string?)first["ShortcutOverlayStyle"]);
         Assert.True((bool)first["OverlayCompactView"]!);
         Assert.True((bool)first["OverlayToolbar"]!);
         Assert.Equal("presets", (string?)first["OverlayPage"]);

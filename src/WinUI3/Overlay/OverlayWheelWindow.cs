@@ -6,9 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics;
-using Windows.UI;
 
 namespace ModFolderCopier.WinUI;
 
@@ -25,48 +23,51 @@ internal sealed record OverlayWheelEntry(string Name, ShortcutModOption? Mod, Ov
 internal sealed record OverlayWheelTexts(string Title, string Cancel, string Current, string Outfit, string Empty, Func<int, string> Presets,
     (string Name, string Note)? Rest = null, string CancelNote = "");
 
-/// <summary>The wheel's colours, those of the overlay.</summary>
-internal sealed record OverlayWheelColors(ElementTheme Theme, Color Background, Color Element, Color Text);
-
 /// <summary>
 /// The wheel shown while its hotkey is held (OV-37). It only shows: the mouse goes through it to the game, it never gets the
 /// keyboard, and what is chosen is decided by <see cref="OverlayWheelSession"/>.
 /// </summary>
 internal sealed class OverlayWheelWindow : Window
 {
-    private const double PictureHeight = 50;
+    private const double PictureHeight = 48, CardMargin = 6;
     private readonly IReadOnlyList<OverlayWheelEntry> entries;
     private readonly OverlayWheelTexts texts;
-    private readonly List<Border> cards = [];
+    private readonly OverlayWheelDrawing drawing;
+    private readonly bool animate;
+    private readonly double pixelsPerDip;
+    // What shows that an entry is chosen, and its text.
+    private readonly List<(List<UIElement> Lit, TextBlock Label)> marks = [];
     private readonly TextBlock name, note;
-    private readonly Brush accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-    private readonly Brush plain = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
     private int chosen = -1;
     private bool resting = true;
     private bool closed;
 
+    /// <param name="drawing">The wheel's parts in the overlay's style.</param>
+    /// <param name="animate">What is chosen lights up softly instead of at once.</param>
     /// <param name="picture">The entry's picture, or null when it has none.</param>
-    public OverlayWheelWindow(IReadOnlyList<OverlayWheelEntry> entries, OverlayWheelTexts texts, OverlayWheelColors colors,
+    public OverlayWheelWindow(IReadOnlyList<OverlayWheelEntry> entries, OverlayWheelTexts texts, OverlayWheelDrawing drawing, ElementTheme theme, bool animate,
         Func<OverlayWheelEntry, Task<ImageSource?>> picture, WindowRect bounds)
     {
         this.entries = entries;
         this.texts = texts;
+        this.drawing = drawing;
+        this.animate = animate;
+        pixelsPerDip = bounds.Width / OverlayWheel.Size;
         Closed += (_, _) => closed = true;
         // Not the overlay's "IMM · " prefix, which finds the overlay in window lists.
         Title = texts.Title + " · IMM";
-        var text = new SolidColorBrush(colors.Text);
-        var canvas = new Canvas { Width = OverlayWheel.Size, Height = OverlayWheel.Size, RequestedTheme = colors.Theme };
-        canvas.Children.Add(new Ellipse
-        {
-            Width = OverlayWheel.Size, Height = OverlayWheel.Size, Fill = new SolidColorBrush(Color.FromArgb(225, colors.Background.R, colors.Background.G, colors.Background.B))
-        });
+        Brush text = drawing.Text;
+        var canvas = new Canvas { Width = OverlayWheel.Size, Height = OverlayWheel.Size, RequestedTheme = theme };
+        foreach (UIElement part in drawing.Disc(entries.Count)) canvas.Children.Add(part);
+        // Every direction's light lies under every card.
+        UIElement?[] sectors = [.. Enumerable.Range(0, entries.Count).Select(index => drawing.Sector(index, entries.Count))];
+        foreach (UIElement sector in sectors.OfType<UIElement>()) canvas.Children.Add(sector);
         for (int index = 0; index < entries.Count; index++)
         {
-            Border card = Card(entries[index], colors, text, picture);
+            Grid card = Card(entries[index], sectors[index], picture);
             (double x, double y) = OverlayWheel.Place(index, entries.Count);
-            Canvas.SetLeft(card, OverlayWheel.Size / 2 + x - OverlayWheel.EntryWidth / 2);
-            Canvas.SetTop(card, OverlayWheel.Size / 2 + y - OverlayWheel.EntryHeight / 2);
-            cards.Add(card);
+            Canvas.SetLeft(card, WholePixels(OverlayWheel.Size / 2 + x - OverlayWheel.EntryWidth / 2));
+            Canvas.SetTop(card, WholePixels(OverlayWheel.Size / 2 + y - OverlayWheel.EntryHeight / 2));
             canvas.Children.Add(card);
         }
         name = new TextBlock
@@ -83,10 +84,8 @@ internal sealed class OverlayWheelWindow : Window
         const double Side = 2 * OverlayWheel.DeadZone;
         // An empty wheel has the whole width for its text.
         double width = entries.Count > 0 ? Side : OverlayWheel.Size * .7;
-        var hub = new Border
-        {
-            Width = width, Height = Side, CornerRadius = new CornerRadius(entries.Count > 0 ? Side / 2 : 8), Background = new SolidColorBrush(colors.Element), Child = middle
-        };
+        Border hub = drawing.Hub(width, Side, round: entries.Count > 0);
+        hub.Child = middle;
         Canvas.SetLeft(hub, (OverlayWheel.Size - width) / 2);
         Canvas.SetTop(hub, (OverlayWheel.Size - Side) / 2);
         canvas.Children.Add(hub);
@@ -122,10 +121,17 @@ internal sealed class OverlayWheelWindow : Window
     {
         if (closed || (index == chosen && resting == this.resting)) return;
         this.resting = resting;
-        if (chosen >= 0) cards[chosen].BorderBrush = plain;
+        Mark(chosen, false);
         chosen = index;
-        if (chosen >= 0) cards[chosen].BorderBrush = accent;
+        Mark(chosen, true);
         ShowChoice();
+    }
+
+    private void Mark(int index, bool on)
+    {
+        if (index < 0) return;
+        foreach (UIElement part in marks[index].Lit) part.Opacity = on ? 1 : 0;
+        marks[index].Label.Foreground = on ? drawing.ChosenText : drawing.Text;
     }
 
     private void ShowChoice()
@@ -145,11 +151,12 @@ internal sealed class OverlayWheelWindow : Window
         note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private Border Card(OverlayWheelEntry entry, OverlayWheelColors colors, Brush text, Func<OverlayWheelEntry, Task<ImageSource?>> picture)
+    private Grid Card(OverlayWheelEntry entry, UIElement? sector, Func<OverlayWheelEntry, Task<ImageSource?>> picture)
     {
+        Brush text = drawing.Text;
         var frame = new Border
         {
-            Height = PictureHeight, CornerRadius = new CornerRadius(4),
+            Height = PictureHeight, CornerRadius = drawing.PictureCorner,
             Child = new FontIcon { Glyph = ((char)(entry.Outfit is null ? 0xE8B9 : 0xE77B)).ToString(), FontSize = 18, Foreground = text, Opacity = .55 }
         };
         var label = new TextBlock
@@ -160,23 +167,47 @@ internal sealed class OverlayWheelWindow : Window
             TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetAutomationId(label, "OverlayWheelEntry");
-        var content = new StackPanel { Spacing = 4 };
+        var content = new StackPanel { Spacing = 4, Margin = new Thickness(CardMargin) };
         content.Children.Add(frame);
         content.Children.Add(label);
         _ = ShowPictureAsync(frame, entry, picture);
-        return new Border
+        (UIElement[] back, UIElement[] lit) = drawing.Card();
+        var card = new Grid { Width = OverlayWheel.EntryWidth, Height = OverlayWheel.EntryHeight };
+        foreach (UIElement part in back) card.Children.Add(part);
+        foreach (UIElement part in lit)
         {
-            Width = OverlayWheel.EntryWidth, Height = OverlayWheel.EntryHeight, CornerRadius = new CornerRadius(8), Padding = new Thickness(4), BorderThickness = new Thickness(2),
-            BorderBrush = plain, Background = new SolidColorBrush(colors.Element), Child = content
-        };
+            part.Opacity = 0;
+            card.Children.Add(part);
+        }
+        card.Children.Add(content);
+        List<UIElement> all = sector is null ? [.. lit] : [.. lit, sector];
+        if (animate)
+            foreach (UIElement part in all) part.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(90) };
+        marks.Add((all, label));
+        return card;
     }
 
     // The wheel is there at once; pictures come as they are read. A picture that cannot be read leaves the icon.
     private async Task ShowPictureAsync(Border frame, OverlayWheelEntry entry, Func<OverlayWheelEntry, Task<ImageSource?>> picture)
     {
-        if (await picture(entry) is { } source && !closed)
-            frame.Child = new Image { Source = source, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
+        if (await picture(entry) is not { } source || closed) return;
+        var image = new Image { Source = source, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
+        // The frame as wide as the picture, so that the picture has the frame's corners, and in whole pixels: scaled to a part
+        // of one, its last line would be half transparent.
+        void Fit()
+        {
+            if (source is not Microsoft.UI.Xaml.Media.Imaging.BitmapSource { PixelWidth: > 0, PixelHeight: > 0 } bitmap) return;
+            frame.HorizontalAlignment = HorizontalAlignment.Center;
+            frame.Width = Math.Clamp(WholePixels(PictureHeight * bitmap.PixelWidth / bitmap.PixelHeight), 16, OverlayWheel.EntryWidth - 2 * CardMargin);
+            image.Stretch = Stretch.UniformToFill;
+        }
+        image.ImageOpened += (_, _) => Fit();
+        Fit();
+        frame.Child = image;
     }
+
+    // An edge between two pixels would be blurred.
+    private double WholePixels(double dip) => Math.Round(dip * pixelsPerDip) / pixelsPerDip;
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);

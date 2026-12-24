@@ -43,7 +43,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private readonly DispatcherQueue _dispatcher;
     private readonly Dictionary<DetectedModShortcut, Button> _bindingControls = new();
     private readonly List<(SpriteVisual Visual, DropShadow Shadow)> _textShadows = [];
-    private readonly SolidColorBrush _elementHoverBrush = new();
+    private OverlayLook? _look;
     private Slider? _opacitySlider;
     private bool _opacitySyncing;
     private ComboBox? _modPicker, _targetPicker;
@@ -52,7 +52,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private TextBlock? _followStatus;
     // The title bar: status dot, the Mod's name and close (hide).
     private Grid? _titleBar;
-    private Ellipse? _stateDot;
+    private Shape? _stateDot;
     private TextBlock? _titleText;
     private Button? _closeButton;
     private Button? _refreshTargets;
@@ -110,7 +110,10 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     /// <summary>One shared brush: changing its colour recolours every overlay text at once.</summary>
     public SolidColorBrush TextBrush { get; } = new(Color.FromArgb(255, 255, 255, 255));
 
-    public SolidColorBrush ElementBrush { get; } = new();
+    public Brush ElementBrush => Look.ElementBrush;
+
+    // The chosen style (OV-38); a change of it builds the overlay again.
+    private OverlayLook Look => _look ??= new OverlayLook(_appearance.IsHighContrast ? null : _shortcuts.OverlayStyle);
 
     /// <summary>The state slot the overlay marks as current.</summary>
     public string? CurrentSlotId { get; private set; }
@@ -153,6 +156,14 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
 
     private void ApplyTheme()
     {
+        // High contrast has no style: its parts are other ones, not only other colours.
+        if (_look is not null && (_look.Style is null) != _appearance.IsHighContrast)
+        {
+            _userTextColor = UserTextColor();
+            if (_autoTextColor is null) TextBrush.Color = _userTextColor;
+            Rebuild();
+            return;
+        }
         ElementTheme theme = Theme;
         if (_titleBar is not null) _titleBar.RequestedTheme = theme;
         if (_contentRoot is not null) _contentRoot.RequestedTheme = theme;
@@ -179,7 +190,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             if (Window is null)
             {
                 UIElement content = BuildContent();
-                var overlay = new ShortcutOverlayWindow(content, _titleBar!, TitleBarControls, TextBrush, ElementBrush, T("Common.ModShortcuts"),
+                var overlay = new ShortcutOverlayWindow(content, _titleBar!, TitleBarControls, TextBrush, Look, T("Common.ModShortcuts"),
                     () => _shortcuts.OverlayPlacements, () => _shortcuts.SelectedTarget?.Handle ?? 0, Theme, TokenColor("AppElevatedBackgroundBrush"), ToolbarShown);
                 // Moved or resized by the user: remembered for that display (saved with the settings).
                 overlay.PlacementChanged += (bounds, display, maxHeight) =>
@@ -297,16 +308,25 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     }
 
     /// <summary>The overlay is built with localized text; a language switch rebuilds it, open again if it was.</summary>
-    public void RebuildForLanguage()
+    public void RebuildForLanguage() => Rebuild();
+
+    // Anew in the same state: open or not, as a ball, and with the mouse going through it.
+    private void Rebuild()
     {
-        bool visible = _shortcuts.OverlayVisible;
+        bool visible = _shortcuts.OverlayVisible, ball = BallShown, through = _clickThrough;
         ShortcutOverlayWindow? old = Window;
+        EndGuide();
+        _look = null;
+        _clickThrough = false;
         Window = null; _shortcuts.OverlayVisible = false;
         _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
         _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
         old?.Close();
         _bindingControls.Clear();
-        if (visible) Open();
+        if (!visible) return;
+        Open();
+        if (ball) ShowBall();
+        else if (through) SetClickThrough(true);
     }
 
     public void Close()
@@ -346,6 +366,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 break;
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
                 ApplyAppearance();
+                break;
+            case nameof(ShortcutPageViewModel.OverlayStyle):
+                Rebuild();
                 break;
             case nameof(ShortcutPageViewModel.OverlayTextColor):
                 _userTextColor = UserTextColor();
@@ -425,7 +448,11 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _stateDot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(NoTargetColor) };
+        _stateDot = Look.Style is OverlayStyle.Industrial
+            ? new Rectangle { Width = 9, Height = 9, RenderTransform = new RotateTransform { Angle = 45, CenterX = 4.5, CenterY = 4.5 } }
+            : new Ellipse { Width = 10, Height = 10 };
+        _stateDot.VerticalAlignment = VerticalAlignment.Center;
+        _stateDot.Fill = new SolidColorBrush(NoTargetColor);
         AutomationProperties.SetAutomationId(_stateDot, "OverlayStateDot");
         _titleText = new TextBlock
         {
@@ -439,6 +466,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), BorderThickness = new Thickness(0),
             Foreground = TextBrush, AllowFocusOnInteraction = false, VerticalAlignment = VerticalAlignment.Center
         };
+        // Its hover area keeps clear of the panel's cut corner.
+        if (Look.Style is OverlayStyle.Industrial) _closeButton.CornerRadius = new CornerRadius(0, 14, 0, 0);
         AutomationProperties.SetAutomationId(_closeButton, "OverlayCloseButton");
         _closeButton.Click += (_, _) => Hide();
         UpdateCloseTooltip();
@@ -528,7 +557,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _clickThroughButton = new Button
         {
             Content = T("OverlayView.ClickThrough"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false,
-            Style = SecondaryButton
+            Style = MenuButton
         };
         ToolTipService.SetToolTip(_clickThroughButton, T("OverlayView.ClickThroughHint"));
         AutomationProperties.SetAutomationId(_clickThroughButton, "OverlayClickThroughButton");
@@ -543,7 +572,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         AutomationProperties.SetAutomationId(_opacitySlider, "OverlayOpacitySlider");
         ToolTipService.SetToolTip(_opacitySlider, T("ShortcutPanel.OverlayBackgroundOpacity"));
         menu.Children.Add(_opacitySlider);
-        var refresh = new Button { Content = T("ShortcutPanel.ReloadINI"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
+        var refresh = new Button { Content = T("ShortcutPanel.ReloadINI"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = MenuButton };
         AutomationProperties.SetAutomationId(refresh, "OverlayRefreshButton");
         refresh.Click += (_, _) =>
         {
@@ -553,7 +582,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         ToolTipService.SetToolTip(refresh, T("Overlay.ReloadIniHint"));
         menu.Children.Add(refresh);
         // OV-20: the game refresh is its own button, apart from reading the INI again in the app.
-        var refreshGame = new Button { Content = T("Overlay.RefreshGame"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
+        var refreshGame = new Button { Content = T("Overlay.RefreshGame"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = MenuButton };
         AutomationProperties.SetAutomationId(refreshGame, "OverlayRefreshGameButton");
         ToolTipService.SetToolTip(refreshGame, T("Overlay.RefreshGameHint"));
         refreshGame.Click += (_, _) =>
@@ -571,7 +600,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _refreshAfterSwitch.Toggled += (_, _) => _shortcuts.RefreshAfterSwitch = _refreshAfterSwitch.IsOn;
         menu.Children.Add(_refreshAfterSwitch);
         // The tour of the panel's parts, shown once on the first open; here it can be taken again.
-        _guideMenuButton = new Button { Content = T("OverlayGuide.Start"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
+        _guideMenuButton = new Button { Content = T("OverlayGuide.Start"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = MenuButton };
         AutomationProperties.SetAutomationId(_guideMenuButton, "OverlayGuideButton");
         _guideMenuButton.Click += (_, _) =>
         {
@@ -766,10 +795,13 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         });
     }
 
-    // The main window's secondary button (Styles/Controls.xaml); the overlay's backing colour still applies on top.
-    private static Style SecondaryButton => (Style)Application.Current.Resources["SecondaryButtonStyle"];
+    // The main window's secondary button (Styles/Controls.xaml) in the overlay's style, whose backing colour applies on top.
+    private Style SecondaryButton => Look.ButtonStyle;
 
-    private static Button ActionButton(string label, Action action)
+    // The menus beside the panel look like the app's.
+    private static Style MenuButton => (Style)Application.Current.Resources["SecondaryButtonStyle"];
+
+    private Button ActionButton(string label, Action action)
     {
         var button = new Button { Content = label, Style = SecondaryButton };
         button.Click += (_, _) => action();
@@ -912,6 +944,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 8, 12, 8),
             AllowFocusOnInteraction = false
         };
+        Look.MarkRow(button, chosen: false);
         AutomationProperties.SetName(button, shortcut.Shortcut + " · " + description.Text);
         button.Click += async (_, _) => await _actions.RunAsync("Send shortcut", () => _actions.SendShortcutAsync(shortcut));
         button.FontSize = _shortcuts.OverlayCompactView ? _shortcuts.OverlayCompactFontSize : 14;
@@ -937,11 +970,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private void ApplyAppearance()
     {
         bool light = UsesLightBacking;
-        byte fill = light ? (byte)235 : (byte)45;
-        byte hover = light ? (byte)215 : (byte)68;
-        int elementOpacity = _shortcuts.OverlayElementOpacity;
-        ElementBrush.Color = Color.FromArgb(OverlayAppearancePolicy.ElementAlpha(elementOpacity), fill, fill, (byte)(fill + (light ? 0 : 10)));
-        _elementHoverBrush.Color = Color.FromArgb(OverlayAppearancePolicy.HoverAlpha(elementOpacity), hover, hover, (byte)(hover + (light ? 0 : 10)));
+        Look.PaintElements(_appearance.IsDark, light, _shortcuts.OverlayElementOpacity);
         bool show = OverlayAppearancePolicy.ShowTextShadow(_shortcuts.OverlayOpacity);
         Color shadowColor = light ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0, 0, 0);
         foreach ((SpriteVisual visual, DropShadow shadow) in _textShadows)
@@ -953,24 +982,12 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
 
     // Lightweight styling: the controls' own templates pick these up in every visual state. Also for the layers
     // the window shows inside the overlay (the slot gallery).
-    public void ApplyElementResources(FrameworkElement root)
-    {
-        foreach (string control in new[] { "Button", "ToggleButton", "ComboBox" })
-        {
-            root.Resources[control + "Background"] = ElementBrush;
-            root.Resources[control + "BackgroundDisabled"] = ElementBrush;
-            root.Resources[control + "BackgroundPointerOver"] = _elementHoverBrush;
-            root.Resources[control + "BackgroundPressed"] = _elementHoverBrush;
-        }
-        root.Resources["ComboBoxPlaceHolderForeground"] = TextBrush;
-        root.Resources["ComboBoxBackgroundFocused"] = _elementHoverBrush;
-        root.Resources["ComboBoxBackgroundUnfocused"] = ElementBrush;
-    }
+    public void ApplyElementResources(FrameworkElement root) => Look.ApplyTo(root, TextBrush);
 
     /// <summary>A text on its own backing, readable over any scene.</summary>
     public Border Label(TextBlock text) => new()
     {
-        Child = WithTextShadow(text), Background = ElementBrush, CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
+        Child = WithTextShadow(text), Background = ElementBrush, CornerRadius = Look.Corner,
         Padding = new Thickness(8, 2, 8, 2), VerticalAlignment = text.VerticalAlignment
     };
 

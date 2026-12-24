@@ -224,6 +224,32 @@ public sealed class OverlayWheelTests
         finally { Keyboard.Release(Key); }
     }
 
+    // Seen in a real game: in two of the three styles the wheel did not come up at all with Windows' animations on.
+    [Theory]
+    [InlineData("industrial")]
+    [InlineData("glass")]
+    [InlineData("refined")]
+    public void TheWheel_ComesUpInEveryStyle_AndMarksAnEntry(string style)
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            Configure(shell, session, ["TestModA", "TestModB"]);
+            shell["ShortcutOverlayStyle"] = style;
+        }).Start();
+        ToTheGame(app);
+        try
+        {
+            AutomationElement wheel = Hold(app);
+            PointAt(wheel, 0, .35);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "TestModB", "TestModB marked", () => State(app));
+            PointAt(wheel, 0, .02);
+            LetGo(app);
+            app.AssertNoErrors();
+        }
+        finally { Keyboard.Release(Key); }
+    }
+
     // Seen in a real game: another character's Mod uses the same key, and the wheel asked every time. That changes nobody's
     // look, so it is only said with the result; the same game resource still asks first.
     [Fact]
@@ -454,7 +480,7 @@ public sealed class OverlayWheelTests
                 AutomationElement wheel = Hold(app);
                 Rectangle box = wheel.BoundingRectangle;
                 Assert.True(box.Left >= area.Left && box.Top >= area.Top && box.Right <= area.Right && box.Bottom <= area.Bottom, $"{corner}: {State(app)}");
-                Assert.InRange(box.Width * 96.0 / GetDpiForWindow(wheel.Properties.NativeWindowHandle.Value), 455, 465);
+                Assert.InRange(box.Width * 96.0 / GetDpiForWindow(wheel.Properties.NativeWindowHandle.Value), 515, 525);
                 // Nothing is starred: the character's Mods are there all the same.
                 Assert.Equal(["TestModA", "TestModB"], wheel.FindAllDescendants(cf => cf.ByAutomationId("OverlayWheelEntry")).Select(entry => entry.Name));
                 PointAt(wheel, 0, .02);

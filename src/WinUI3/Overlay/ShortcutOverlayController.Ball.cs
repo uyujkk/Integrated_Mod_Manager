@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
+using Path = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace ModFolderCopier.WinUI;
 
@@ -55,8 +56,54 @@ internal sealed partial class ShortcutOverlayController
             RequestedTheme = Theme, AllowFocusOnInteraction = false
         };
         AutomationProperties.SetAutomationId(_ball, "OverlayBall");
+        if (Look.Style is { } style) DrawBall(_ball, _ballPicture, style);
         UpdateBall();
         Window.ShowBall(_ball, _shortcuts.OverlayBallPlacements, LeaveBall);
+    }
+
+    // The style's own ball, in whole units, so that no ring lies between two pixels. A soft dark line outside a light ring
+    // keeps it apart from any scene; under the pointer the ring takes the accent.
+    private void DrawBall(Button ball, Ellipse picture, OverlayStyle style)
+    {
+        bool dark = _appearance.IsDark;
+        Color accent = Look.Accent(dark), light = OverlayLook.Rgb(255, 255, 255), ink = dark ? light : OverlayLook.Rgb(0, 0, 0);
+        (Color top, Color bottom) = Look.Panel(dark);
+        const double size = OverlayLayoutPolicy.BallSize;
+        Brush ringBrush = style switch
+        {
+            OverlayStyle.Industrial => new SolidColorBrush(OverlayLook.Alpha(ink, dark ? 90 : 70)),
+            OverlayStyle.Glass => OverlayLook.Gradient(OverlayLook.Alpha(light, 235), OverlayLook.Alpha(light, dark ? 70 : 150)),
+            _ => OverlayLook.Gradient(OverlayLook.Mix(accent, light, dark ? .45 : .1), OverlayLook.Mix(bottom, accent, .35))
+        };
+        var accentBrush = new SolidColorBrush(accent);
+        var ring = new Ellipse { Margin = new Thickness(2), StrokeThickness = 2, Stroke = ringBrush };
+        picture.Margin = new Thickness(style is OverlayStyle.Industrial ? 6 : 4);
+        var layers = new Grid();
+        layers.Children.Add(new Ellipse { Margin = new Thickness(1), Fill = OverlayLook.Gradient(top, bottom), Stroke = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0)), StrokeThickness = 1 });
+        layers.Children.Add(picture);
+        if (style is OverlayStyle.Glass)
+        {
+            // Light from above on the glass.
+            layers.Children.Add(new Ellipse
+            {
+                Margin = picture.Margin,
+                Fill = OverlayLook.Gradient(new GradientStop { Color = OverlayLook.Alpha(light, 110), Offset = 0 }, new GradientStop { Color = OverlayLook.Alpha(light, 0), Offset = .55 }, down: true)
+            });
+        }
+        layers.Children.Add(ring);
+        if (style is OverlayStyle.Industrial)
+        {
+            layers.Children.Add(new Path
+            {
+                Data = OverlayLook.Arc(size / 2, size / 2, size / 2 - 3.5, from: 200, to: 320), Stroke = accentBrush, StrokeThickness = 3
+            });
+        }
+        ball.Content = layers;
+        ball.BorderThickness = new Thickness(0);
+        ball.Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+        foreach (string key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) ball.Resources[key] = ball.Background;
+        ball.PointerEntered += (_, _) => ring.Stroke = accentBrush;
+        ball.PointerExited += (_, _) => ring.Stroke = ringBrush;
     }
 
     private void LeaveBall()

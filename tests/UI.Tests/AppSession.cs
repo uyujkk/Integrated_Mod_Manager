@@ -31,7 +31,16 @@ public sealed class AppSession : IDisposable
     // UI Automation gives screen positions in physical pixels. On a display scaled above 100 % a DPI-unaware test process
     // moves the cursor in scaled pixels instead, so a real click lands beside its target. Per-monitor awareness keeps the
     // two in step; at 100 % (as on the CI runners) nothing changes.
-    static AppSession() => SetProcessDpiAwarenessContext(-4);
+    // The CI runners have Windows' animations off, and a transition that failed for every user passed there: they are
+    // turned on for this session only (nothing is saved), as they are on users' PCs.
+    static AppSession()
+    {
+        SetProcessDpiAwarenessContext(-4);
+        SystemParametersInfoW(0x1043 /* SPI_SETCLIENTAREAANIMATION */, 0, 1, 0);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SystemParametersInfoW(uint action, uint parameter, nint value, uint flags);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetProcessDpiAwarenessContext(nint value);

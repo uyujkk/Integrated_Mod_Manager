@@ -149,6 +149,12 @@ public sealed partial class ShortcutsPage : UserControl
         ShortcutsOverlayLookExpander.Header = T("ShortcutPanel.OverlayLookTitle");
         ShortcutsSlotsExpander.Header = T("ShortcutPanel.SlotsAndPresetsTitle");
         UpdateActionHotkeyTexts();
+        ShortcutsOverlayStyleCard.Header = T("OverlayStyle.Title");
+        ShortcutsOverlayStyleCard.Description = T("OverlayStyle.Hint");
+        AutomationProperties.SetName(ShortcutOverlayStylePicker, T("OverlayStyle.Title"));
+        _syncing = true;
+        try { ShortcutOverlayStylePicker.ItemsSource = Enum.GetValues<OverlayStyle>().Select(StyleName).ToArray(); }
+        finally { _syncing = false; }
         ShortcutsOverlayPresetCard.Header = T("ShortcutPanel.AppearanceGroup");
         ShortcutsOverlayPresetButtons.Children.Clear();
         foreach (OverlayAppearancePreset preset in OverlayAppearancePreset.All)
@@ -257,6 +263,18 @@ public sealed partial class ShortcutsPage : UserControl
     {
         if (_syncing || !_liveSliders.Contains(ShortcutOverlayElementOpacitySlider) || (int)Math.Round(e.NewValue) == ViewModel.OverlayElementOpacity) return;
         ViewModel.OverlayElementOpacity = (int)Math.Round(e.NewValue);
+    }
+
+    private string StyleName(OverlayStyle style) => style switch
+    {
+        OverlayStyle.Glass => T("OverlayStyle.Glass"),
+        OverlayStyle.Refined => T("OverlayStyle.Refined"),
+        _ => T("OverlayStyle.Industrial")
+    };
+
+    private void OnOverlayStyleChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_syncing && ShortcutOverlayStylePicker.SelectedIndex >= 0) ViewModel.OverlayStyle = (OverlayStyle)ShortcutOverlayStylePicker.SelectedIndex;
     }
 
     private void OnTextColorPicked(ColorPicker sender, ColorChangedEventArgs args)
@@ -425,6 +443,7 @@ public sealed partial class ShortcutsPage : UserControl
                 break;
             case nameof(ShortcutPageViewModel.OverlayOpacity):
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
+            case nameof(ShortcutPageViewModel.OverlayStyle):
             case nameof(ShortcutPageViewModel.OverlayTextColor):
             case nameof(ShortcutPageViewModel.RefreshAfterSwitch):
             case nameof(ShortcutPageViewModel.CanRefreshAfterSwitch):
@@ -474,6 +493,7 @@ public sealed partial class ShortcutsPage : UserControl
         {
             ShortcutOverlayOpacitySlider.Value = ViewModel.OverlayOpacity;
             ShortcutOverlayElementOpacitySlider.Value = ViewModel.OverlayElementOpacity;
+            ShortcutOverlayStylePicker.SelectedIndex = (int)ViewModel.OverlayStyle;
             Windows.UI.Color color = ShortcutOverlayController.ParseTextColor(ViewModel.OverlayTextColor);
             ShortcutOverlayTextColorSwatch.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
             ShortcutOverlayTextColorTextBlock.Text = ViewModel.OverlayTextColor;
@@ -500,7 +520,7 @@ public sealed partial class ShortcutsPage : UserControl
             ShortcutsShaderCacheCard.Description = ViewModel.LoaderShaderCacheNote;
             // Text-only slots only matter while the overlay shows slots.
             ShortcutsCompactSlotsCard.IsEnabled = ViewModel.OverlaySlotSwitchEnabled;
-            ShortcutsOverlayLookExpander.Description = T("ShortcutPanel.OverlayLookSummary",
+            ShortcutsOverlayLookExpander.Description = StyleName(ViewModel.OverlayStyle) + " · " + T("ShortcutPanel.OverlayLookSummary",
                 ViewModel.OverlayOpacity, ViewModel.OverlayElementOpacity, ViewModel.OverlayTextColor);
             ShortcutsSlotsExpander.Description = T("ShortcutPanel.SlotsSummary",
                 ViewModel.OverlaySlotSwitchEnabled ? T("Common.On2") : T("Common.Off2"),

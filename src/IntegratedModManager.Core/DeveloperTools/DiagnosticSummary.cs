@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using IntegratedModManager.Core.Layout;
 
 namespace IntegratedModManager.Core.DeveloperTools;
 
@@ -25,6 +26,8 @@ public static class DiagnosticSummary
         text.AppendLine($"Combination presets: {presets.Count}");
         text.AppendLine();
         text.AppendLine("[Overlay]");
+        // A style's own name, never the saved text.
+        text.AppendLine($"ShortcutOverlayStyle: {(shell?["ShortcutOverlayStyle"] is JsonValue style && style.TryGetValue(out string? saved) ? OverlayStyles.Name(OverlayStyles.Parse(saved)) : "default")}");
         foreach (string key in new[]
                  {
                      "ShortcutOverlayOpacity", "ShortcutOverlayElementOpacity", "OverlayCompactView", "OverlayToolbar", "OverlayCompactFontSize", "OverlayAutoContrast",

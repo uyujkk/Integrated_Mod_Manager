@@ -9,7 +9,7 @@ namespace IntegratedModManager.Core.Shortcuts;
 public static class OverlayWheel
 {
     public const int MaxEntries = 8;
-    public const double Size = 460, EntryDistance = 165, EntryWidth = 104, EntryHeight = 84;
+    public const double Size = 520, EntryDistance = 175, EntryWidth = 90, EntryHeight = 80;
 
     /// <summary>Within this distance of the middle nothing is chosen, and letting go cancels.</summary>
     public const double DeadZone = 60;
@@ -38,9 +38,19 @@ public static class OverlayWheel
     /// <summary>Where an entry's middle is, from the wheel's middle: the first at the top, the others clockwise.</summary>
     public static (double X, double Y) Place(int index, int count)
     {
-        double angle = 2 * Math.PI * index / count;
-        return (Math.Sin(angle) * EntryDistance, -Math.Cos(angle) * EntryDistance);
+        (double from, double to) = Sector(index, count);
+        return Toward((from + to) / 2, EntryDistance);
     }
+
+    /// <summary>The directions that choose an entry, clockwise from the top in radians: from its left edge to its right one.</summary>
+    public static (double From, double To) Sector(int index, int count)
+    {
+        double middle = 2 * Math.PI * index / count, half = Math.PI / count;
+        return (middle - half, middle + half);
+    }
+
+    /// <summary>The point in a direction at a distance, from the wheel's middle.</summary>
+    public static (double X, double Y) Toward(double angle, double distance) => (Math.Sin(angle) * distance, -Math.Cos(angle) * distance);
 
     /// <summary>The entry in the direction of a point given from the wheel's middle; -1 in the dead zone and on an empty wheel.</summary>
     public static int EntryAt(double x, double y, int count)
