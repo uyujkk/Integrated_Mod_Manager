@@ -9,6 +9,34 @@ namespace IntegratedModManager.UI.Tests;
 // Enter leave everything as it was. Only AppSession's disposable copy and data are used.
 public sealed class DialogTests
 {
+    // One of the two themes is not the system's: there a hint once had the other one's text colour, dark on dark.
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void Hints_CanBeReadInTheAppsTheme(string theme)
+    {
+        using AppSession app = AppSession.Configured((shell, _) =>
+        {
+            shell["CurrentPrimarySection"] = "repository";
+            shell["ThemePreference"] = theme;
+        }).Start();
+        app.Resize(1400, 900);
+        AppSession.Invoke(app.Find("ExistingModImportButton", TimeSpan.FromSeconds(15)));
+        // The button's menu may be a window of its own.
+        AutomationElement? import = null;
+        Assert.True(FlaUI.Core.Tools.Retry.WhileNull(() => import = app.MainWindow.Automation.GetDesktop().FindFirstDescendant(
+            cf => cf.ByName(app.Text("ExistingModImport.PreviewAndCopyExistingMods"))), TimeSpan.FromSeconds(5)).Success, "The menu should open");
+        AppSession.Invoke(import!);
+        AutomationElement step = app.FindByName(string.Format(app.Text("Dialogs.StepOf"), 1, 3), TimeSpan.FromSeconds(10));
+        Thread.Sleep(800);
+        using FlaUI.Core.Capturing.CaptureImage image = FlaUI.Core.Capturing.Capture.Element(step);
+        float[] brightness = [.. Enumerable.Range(0, image.Bitmap.Width * image.Bitmap.Height).Select(at => image.Bitmap.GetPixel(at % image.Bitmap.Width, at / image.Bitmap.Width).GetBrightness())];
+        Assert.True(brightness.Max() - brightness.Min() > .35, $"{theme}: from {brightness.Min():0.00} to {brightness.Max():0.00}");
+        Assert.Equal(theme == "dark", brightness.Order().ElementAt(brightness.Length / 2) < .5);
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void DangerConfirm_CancelIsTheDefaultAndEscDoesNothing()
     {

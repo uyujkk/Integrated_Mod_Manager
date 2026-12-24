@@ -37,8 +37,7 @@ internal static class DialogLayout
     public static TextBlock Hint(string text = "") => new()
     {
         Text = text, TextWrapping = TextWrapping.Wrap,
-        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-        Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+        Style = (Style)Application.Current.Resources["CaptionTextStyle"]
     };
 
     /// <summary>The error of one field, shown right under it in the critical colour; hidden while empty.</summary>
@@ -47,8 +46,7 @@ internal static class DialogLayout
         var error = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"]
+            Style = (Style)Application.Current.Resources["ErrorTextStyle"]
         };
         error.RegisterPropertyChangedCallback(TextBlock.TextProperty,
             (_, _) => error.Visibility = string.IsNullOrEmpty(error.Text) ? Visibility.Collapsed : Visibility.Visible);
@@ -58,8 +56,7 @@ internal static class DialogLayout
     /// <summary>"Step 2 of 3" above a dialog's content, for flows that go through several dialogs.</summary>
     public static TextBlock Step(string text) => new()
     {
-        Text = text, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-        Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+        Text = text, Style = (Style)Application.Current.Resources["CaptionTextStyle"], TextWrapping = TextWrapping.Wrap
     };
 
     /// <summary>

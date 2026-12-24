@@ -57,6 +57,31 @@
         <Setter Property="FontSize" Value="12" />
     </Style>
 
+    <Style x:Key="ErrorTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+    </Style>
+
+    <!-- Brushes that code gives to what it builds come from here: read from the resources in code, a brush is the one of
+         the system's theme, also where the app shows the other one. -->
+    <Style x:Key="DetailDrawerStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+        <Setter Property="Padding" Value="12" />
+    </Style>
+
+    <Style x:Key="SpotlightRingStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource AppAccentBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+    </Style>
+
+    <Style x:Key="SpotlightFillStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppAccentBrush}" />
+        <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
     <!-- Buttons keep the Windows heights and padding; the accent comes from the system. -->
     <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
         <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />

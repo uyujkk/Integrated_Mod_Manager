@@ -179,14 +179,13 @@ internal sealed class Spotlight(Grid root)
             Canvas.SetZIndex(_layer, 900);
             _root.Children.Add(_layer);
         }
-        var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
         var ring = new Border
         {
-            BorderBrush = accent, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8),
+            Style = (Style)Application.Current.Resources["SpotlightRingStyle"],
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Opacity = 0
         };
         // A faint fill makes the place stand out on busy pages; the ring alone carries the meaning.
-        var fill = new Border { CornerRadius = new CornerRadius(6), Background = accent, Opacity = 0.12 };
+        var fill = new Border { Style = (Style)Application.Current.Resources["SpotlightFillStyle"], Opacity = 0.12 };
         // A border has no automation peer; an invisible label names the place for Narrator and UI tests.
         var name = new TextBlock { Text = label, Opacity = 0, IsHitTestVisible = false };
         AutomationProperties.SetAutomationId(name, RingAutomationId);
