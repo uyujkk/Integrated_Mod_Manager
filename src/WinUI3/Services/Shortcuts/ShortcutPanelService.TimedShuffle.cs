@@ -113,7 +113,11 @@ internal sealed partial class ShortcutPanelService
                 OverlayModToggleCheck check = await overlay.CheckModToggleAsync(pick.Path);
                 if (!still() || IsChanging) return (null, null);
                 if (!check.CanRun || (check.Lines.Count > 0 && !check.NothingToDecide)) continue;
-                _shortcuts.SelectedMod = pick;
+                // Not the user's choice: following the character goes on, and comes back to this Mod.
+                _characterPreferredMods[RoleOf(pick)] = pick.Path;
+                _characterAutoSelecting = true;
+                try { _shortcuts.SelectedMod = pick; }
+                finally { _characterAutoSelecting = false; }
                 return (await RunModToggleCheckAsync(check), null);
             }
             return (null, T("TimedShuffle.AllAsk", character));

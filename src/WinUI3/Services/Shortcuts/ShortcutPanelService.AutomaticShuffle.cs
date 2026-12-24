@@ -65,7 +65,13 @@ internal sealed partial class ShortcutPanelService
         if (_services.Repositories.Selected is not { ShuffleAtManagerStart: true } repository) return null;
         string text;
         if (await Task.Run(() => RunningGame(repository)) is { Count: > 0 }) text = T("AutomaticShuffle.GameRuns");
-        else text = await ShuffleEveryoneAsync(repository, null);
+        else
+        {
+            // By itself, as the others: it is no switch of the user's, which would bring up what they are offered then.
+            _shufflingByItself = true;
+            try { text = await ShuffleEveryoneAsync(repository, null); }
+            finally { _shufflingByItself = false; }
+        }
         if (_services.IsClosing) return null;
         Remember(repository, text);
         return T("AutomaticShuffle.AtManagerStart", text);
@@ -210,7 +216,7 @@ internal sealed partial class ShortcutPanelService
             _services.Combinations.SetBusy(true);
             try
             {
-                CombinationRestoreOutcome outcome = await _services.CombinationRestore.RunAsync(plan.Restore);
+                CombinationRestoreOutcome outcome = await _services.CombinationRestore.RunAsync(plan.Restore with { IsSaved = false });
                 bool changed = outcome.Errors.Count == 0;
                 if (changed) foreach ((string round, string mod, IReadOnlyList<string> before) in plan.Picks) _shuffle.Count(round, mod, before);
                 string text = changed ? T("AutomaticShuffle.Changed", plan.Picks.Count) + (outcome.RecordsNote.Length > 0 ? "\n" + outcome.RecordsNote : string.Empty)

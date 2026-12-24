@@ -164,6 +164,11 @@ public sealed partial class WorkspacePage
         string selectedFirstLevelPath = _services.Workspace.Characters.Selected?.Path ?? string.Empty;
         var failed = new List<string>();
         var leftovers = new List<string>();
+        if (_services.DeploymentGate.TryEnter(new DeploymentContext("delete", repositoryId, repositoryTarget)) is not { } lease)
+        {
+            await ShowMessageAsync(T("Overlay.ToggleBusy"), T("LocalLibrary.DeleteFailed"));
+            return;
+        }
         SetBusyState(true);
         try
         {
@@ -174,7 +179,7 @@ public sealed partial class WorkspacePage
                 {
                     if (!IsStillSelected(repositoryId, repositorySource, repositoryTarget) || !IsInRepository(mod.Path, repository))
                         throw new InvalidOperationException(T("LocalLibrary.ModNotInSelectedRepository", mod.Name));
-                    ModFolderRemovalResult removed = await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod]);
+                    ModFolderRemovalResult removed = await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod], loaderRoot);
                     if (removed.Leftover is not null) leftovers.Add(mod.Name + ": " + removed.Leftover + " (" + removed.LeftoverError?.Message + ")");
                 }
                 catch (ModFolderChangedException ex)
@@ -191,6 +196,7 @@ public sealed partial class WorkspacePage
         }
         finally
         {
+            lease.Dispose();
             SetBusyState(false);
         }
         _host.SaveConfig();

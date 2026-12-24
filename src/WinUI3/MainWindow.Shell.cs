@@ -471,6 +471,28 @@ public sealed partial class MainWindow
         }
     }
 
+    // Mods that are being changed in the loader folder are finished first: ended in the middle, a copy would stay half made
+    // and "undo" would know nothing of it. While a question is open nothing is written, so that does not hold the window.
+    private bool _closingWhenDone;
+
+    private async void OnWindowClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
+    {
+        bool Writes() => _services.DeploymentGate.AnyHeld && !_services.Dialogs.IsDialogOpen;
+        if (!Writes()) return;
+        args.Cancel = true;
+        if (_closingWhenDone) return;
+        _closingWhenDone = true;
+        try
+        {
+            ShowAppNotification(T("Shell.ClosesWhenModsAreDone"), InfoBarSeverity.Informational);
+            // Something that never ends must not keep the window for good.
+            for (long until = Environment.TickCount64 + 60_000; Writes() && Environment.TickCount64 < until;) await Task.Delay(100);
+            Close();
+        }
+        catch (Exception ex) { ReportUiActionFailure("Close when the Mods are done", ex); }
+        finally { _closingWhenDone = false; }
+    }
+
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _services.ShortcutPanel.Shutdown();

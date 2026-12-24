@@ -47,9 +47,10 @@ public sealed record ModToggleRequest(ModToggleKind Kind, string TargetPath, IRe
 /// <param name="Touched">The folders the change began to write.</param>
 /// <param name="Left">What the change made of each touched folder: gone, or the copy or link it placed.</param>
 /// <param name="Error">Why it stopped; with a rollback that failed too, both.</param>
+/// <param name="ChangedFolder">The folder that was not as backed up, so that the change stopped there; it may be one of several.</param>
 public sealed record ModToggleResult(
     ModToggleStage? FailedStage, bool Committed, bool BackupKept, bool SetAside,
-    IReadOnlyList<string> Touched, IReadOnlyDictionary<string, string> Left, Exception? Error)
+    IReadOnlyList<string> Touched, IReadOnlyDictionary<string, string> Left, Exception? Error, string? ChangedFolder = null)
 {
     /// <summary>It finished without an error.</summary>
     public bool Succeeded => Error is null;
@@ -110,6 +111,14 @@ public static class ModToggleRun
         var touched = new List<string>();
         var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool committed = false, notAsBackedUp = false, setAside = false;
+        string? changedFolder = null;
+        Exception Stopped(string folder, TargetRemoval removal)
+        {
+            notAsBackedUp = removal.NotAsBackedUp;
+            setAside = removal.LeftAside;
+            if (notAsBackedUp) changedFolder = folder;
+            return steps.NotRemoved(folder, removal);
+        }
         ModToggleStage stage = ModToggleStage.Backup;
         try
         {
@@ -124,12 +133,7 @@ public static class ModToggleRun
                 foreach (string target in (string[])[request.TargetPath, .. request.SiblingLinks])
                 {
                     TargetRemoval removal = await steps.RemoveAsBackedUpAsync(backup, target);
-                    if (!removal.Removed)
-                    {
-                        notAsBackedUp = removal.NotAsBackedUp;
-                        setAside = removal.LeftAside;
-                        throw steps.NotRemoved(target, removal);
-                    }
+                    if (!removal.Removed) throw Stopped(target, removal);
                     touched.Add(target);
                     left[target] = ModInstallTransactions.AbsentState;
                     if (removal.LeftAt is { } leftover) steps.LeftBehind(target, leftover);
@@ -142,7 +146,7 @@ public static class ModToggleRun
                 foreach (string link in request.SiblingLinks)
                 {
                     TargetRemoval removal = await steps.RemoveAsBackedUpAsync(backup, link);
-                    if (!removal.Removed) throw steps.NotRemoved(link, removal);
+                    if (!removal.Removed) throw Stopped(link, removal);
                     touched.Add(link);
                     left[link] = ModInstallTransactions.AbsentState;
                     if (removal.LeftAt is { } leftover) steps.LeftBehind(link, leftover);
@@ -179,7 +183,7 @@ public static class ModToggleRun
                 try { await steps.RollbackAsync(backup, touched, left); }
                 catch (Exception rollbackError) { reported = new AggregateException(error, rollbackError); }
             }
-            return new(stage, committed, backup is not null && !committed && touched.Count == 0 && notAsBackedUp, setAside, touched, left, reported);
+            return new(stage, committed, backup is not null && !committed && touched.Count == 0 && notAsBackedUp, setAside, touched, left, reported, changedFolder);
         }
     }
 }

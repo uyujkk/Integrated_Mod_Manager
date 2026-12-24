@@ -181,6 +181,30 @@ public sealed class ModToggleRunTests : IDisposable
         Assert.Equal([Deployed(old)], steps.Records.Select(record => record.DeployedPath));
     }
 
+    // Only the backup holds what the old copy was, and its record no longer describes what is there.
+    [Fact]
+    public async Task CopyReplace_WhenTheOldCopyChangedAfterTheBackup_KeepsTheBackupAndNamesTheFolder()
+    {
+        string old = Mod("Hero", "Blue"), mod = Mod("Hero", "Red");
+        var first = new TestSteps(this, old, links: false);
+        Assert.True((await ModToggleRun.RunAsync(Install(old), first)).Succeeded);
+        var steps = new TestSteps(this, mod, links: false, first.Records)
+        {
+            ReplacedCopies = [Deployed(old)], AfterBackup = () => File.WriteAllText(Path.Combine(Deployed(old), "mod.ini"), "Edited by the user")
+        };
+
+        ModToggleResult result = await ModToggleRun.RunAsync(Install(mod, Deployed(old)), steps);
+
+        Assert.Equal(ModToggleStage.RemoveOld, result.FailedStage);
+        Assert.Empty(result.Touched);
+        Assert.True(result.BackupKept);
+        Assert.False(result.SetAside);
+        Assert.Equal(Deployed(old), result.ChangedFolder);
+        Assert.False(steps.Discarded);
+        Assert.Equal("Edited by the user", File.ReadAllText(Path.Combine(Deployed(old), "mod.ini")));
+        Assert.False(Directory.Exists(Deployed(mod)));
+    }
+
     [Fact]
     public async Task RemovingSeveralFolders_RemovesEachAndForgetsTheirRecords()
     {
@@ -217,6 +241,7 @@ public sealed class ModToggleRunTests : IDisposable
 
         Assert.Equal(ModToggleStage.RemoveOld, result.FailedStage);
         Assert.Equal([Deployed(red)], result.Touched);
+        Assert.Equal(Deployed(blue), result.ChangedFolder);
         Assert.True(removeSteps.RolledBack);
         Assert.Equal(redBefore, State(Deployed(red)));
         Assert.Equal("Edited by the user", File.ReadAllText(Path.Combine(Deployed(blue), "mod.ini")));

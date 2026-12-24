@@ -166,7 +166,7 @@ public sealed class ModFolderRemovalTests : IDisposable
         Assert.DoesNotContain("DeleteDirectoryTreeSafely", body, StringComparison.Ordinal);
         Assert.DoesNotContain("RemoveLink(", body, StringComparison.Ordinal);
         string batch = File.ReadAllText(Path.Combine(pages, "WorkspacePage.BatchModActions.cs"));
-        Assert.Contains("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", batch, StringComparison.Ordinal);
+        Assert.Contains("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod], loaderRoot)", batch, StringComparison.Ordinal);
     }
 
     // Main review P1-04: a folder swapped in at the confirmed path after the confirmation is neither deleted nor
@@ -272,23 +272,46 @@ public sealed class ModFolderRemovalTests : IDisposable
         string single = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "OnDeleteSecondLevelClicked").ToString();
         int capture = single.IndexOf("ModFolderRemoval.Capture(item.Path, ownerSource)", StringComparison.Ordinal);
         int confirm = single.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
-        int remove = single.IndexOf("RemoveModAndItsLinks(item, deployedLinks, confirmedFolder)", StringComparison.Ordinal);
+        int remove = single.IndexOf("RemoveModAndItsLinks(item, deployedLinks, confirmedFolder, loaderRoot)", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < confirm && confirm < remove);
+        // With the loader folder taken once the user agreed: a random Mod may be coming by itself.
+        const string Taken = "DeploymentGate.TryEnter(new DeploymentContext(\"delete\"";
+        Assert.InRange(single.IndexOf(Taken, StringComparison.Ordinal), confirm, remove);
         Assert.True(single.IndexOf("catch (ModFolderChangedException", remove, StringComparison.Ordinal) > remove);
 
         var batchRoot = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(pages, "WorkspacePage.BatchModActions.cs"))).GetRoot();
         string batch = batchRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DeleteModsAsync").ToString();
         capture = batch.IndexOf("ModFolderRemoval.Capture(mod.Path, repository.SourcePath)", StringComparison.Ordinal);
         confirm = batch.IndexOf("ShowDangerConfirmAsync", StringComparison.Ordinal);
-        remove = batch.IndexOf("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", StringComparison.Ordinal);
+        remove = batch.IndexOf("RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod], loaderRoot)", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < confirm && confirm < remove);
+        Assert.InRange(batch.IndexOf(Taken, StringComparison.Ordinal), confirm, remove);
         Assert.True(batch.IndexOf("catch (ModFolderChangedException", remove, StringComparison.Ordinal) > remove);
 
         // Second review of #202: the removal hashes every file again, so it runs off the UI thread.
         string removal = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "RemoveModAndItsLinks").ToString();
         Assert.Contains("await Task.Run(() => ModFolderRemoval.Remove(confirmed, deployedLinks))", removal, StringComparison.Ordinal);
-        Assert.Contains("await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder)", single, StringComparison.Ordinal);
-        Assert.Contains("await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod])", batch, StringComparison.Ordinal);
+        // A link that came after the question is found before anything is deleted.
+        Assert.InRange(removal.IndexOf("now.Links.Except(deployedLinks", StringComparison.Ordinal), 1, removal.IndexOf("ModFolderRemoval.Remove(", StringComparison.Ordinal));
+        Assert.Contains("await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder, loaderRoot)", single, StringComparison.Ordinal);
+        Assert.Contains("await RemoveModAndItsLinks(mod, links[mod], confirmedFolders[mod], loaderRoot)", batch, StringComparison.Ordinal);
+    }
+
+    // Undoing the last change and restoring a backup change the same folder as every toggle, one at a time, and the undo is
+    // the one the user was asked about.
+    [Fact]
+    public void Wiring_UndoAndRestoreTakeTheLoaderFolderAfterTheQuestion()
+    {
+        string app = Path.Combine(RepositoryRoot(), "src", "WinUI3");
+        string window = File.ReadAllText(Path.Combine(app, "MainWindow.UpdatesHost.cs"));
+        string backups = File.ReadAllText(Path.Combine(app, "Services", "Install", "InstallService.Backups.cs"));
+        Assert.Contains("RollbackConfirmedAsync(asked, onlyWhileLast: true)", window, StringComparison.Ordinal);
+        Assert.Contains("RollbackConfirmedAsync(backupPath, onlyWhileLast: false)", backups, StringComparison.Ordinal);
+        Assert.DoesNotContain("RollbackInstallTransactionAsync(", window, StringComparison.Ordinal);
+        string confirmed = CSharpSyntaxTree.ParseText(backups).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "RollbackConfirmedAsync").ToString();
+        int taken = confirmed.IndexOf("DeploymentGate.TryEnter(", StringComparison.Ordinal), still = confirmed.IndexOf("string.Equals(LastTransactionPath, transactionPath", StringComparison.Ordinal);
+        Assert.InRange(taken, 1, still);
+        Assert.True(confirmed.IndexOf("RollbackInstallTransactionAsync(", StringComparison.Ordinal) > still);
     }
 
     private string Link(string name, string target)

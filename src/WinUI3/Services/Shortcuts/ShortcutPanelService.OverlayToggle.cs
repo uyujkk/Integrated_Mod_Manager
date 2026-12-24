@@ -119,9 +119,9 @@ internal sealed partial class ShortcutPanelService
         {
             int? ticket = _gameRefresh.End(outcome.Succeeded);
             // Restored values went to the game with the reload key already; another would make the loader save over them. And
-            // at the manager's start there is no game to refresh.
-            if (check.Plan is CombinationApplyPlan { WithValues: true } or StartShufflePlan { GameRuns: false }) _gameRefresh.Drop();
-            else RefreshGameAfter(ticket, outcome.Message);
+            // at the manager's start there is no game to refresh. A change that failed leaves the refresh for the one before it.
+            if (check.Plan is StartShufflePlan { GameRuns: false } || outcome.Succeeded && check.Plan is CombinationApplyPlan { WithValues: true }) _gameRefresh.Drop();
+            else RefreshGameAfter(ticket, outcome.Succeeded ? outcome.Message : null);
             if (outcome.Succeeded)
             {
                 if (!_shufflingByItself) OfferWheelAfterSwitches();

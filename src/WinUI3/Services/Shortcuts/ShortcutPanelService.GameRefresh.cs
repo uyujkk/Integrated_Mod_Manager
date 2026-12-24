@@ -80,7 +80,13 @@ internal sealed partial class ShortcutPanelService
                 return;
             }
             if (free && !IsChanging && await ShortcutInputService.WaitForModifiersReleasedAsync(TimeSpan.Zero)) break;
-            if (Environment.TickCount64 >= until) break; // Sending then says which keys are held.
+            if (Environment.TickCount64 < until) continue;
+            if (!IsChanging) break; // Sending then says which keys are held.
+            // Values are still being saved or restored: the key now would make the loader write over them.
+            _gameRefresh.Drop();
+            _shortcuts.ReportError((string.IsNullOrEmpty(changed) ? string.Empty : changed + "\n") + T("RefreshAfterSwitch.StillBusy") + "\n" + T("RefreshAfterSwitch.Retry"));
+            RefreshShortcutOverlay();
+            return;
         }
         if (!_gameRefresh.Take(ticket)) return;
         (bool sent, string text) = await SendReloadKeyAsync(repository, allowed: true);

@@ -441,8 +441,13 @@ public sealed partial class WorkspacePage
     // Mod is gone (review finding 12). Returns the folder that kept files which could not be deleted, if any. Deletes
     // only the folder the user confirmed: one changed or swapped in since is put back and reported (main review P1-04).
     // The removal reads every file again, so it runs off the UI thread; the records are dropped back on it.
-    private async Task<ModFolderRemovalResult> RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks, ModFolderIdentity confirmed)
+    // The caller holds the loader folder (OV-13); a link that came since the user was asked, such as with a random Mod, would
+    // be left without its Mod, so nothing is deleted then.
+    private async Task<ModFolderRemovalResult> RemoveModAndItsLinks(SecondLevelFolderItem item, IReadOnlyList<string> deployedLinks, ModFolderIdentity confirmed, string loaderRoot)
     {
+        LinkScanResult now = await Task.Run(() => DirectoryLinkDeployment.ScanLinksTargeting(item.Path, loaderRoot));
+        if (!now.IsComplete || now.Links.Except(deployedLinks, StringComparer.OrdinalIgnoreCase).Any())
+            throw new InvalidOperationException(T("Overlay.ToggleContextChanged"));
         ModFolderRemovalResult result = await Task.Run(() => ModFolderRemoval.Remove(confirmed, deployedLinks));
         _services.Tracking.Origins.Remove(item.Path);
         _services.ShortcutBindings.Links.Remove(item.Path);
@@ -527,10 +532,15 @@ public sealed partial class WorkspacePage
             {
                 string selectedFirstLevelPath = (_services.Workspace.Characters.Selected)?.Path ?? string.Empty;
                 ModFolderRemovalResult removed;
+                if (_services.DeploymentGate.TryEnter(new DeploymentContext("delete", ownerId, ownerTarget, item.Path)) is not { } lease)
+                {
+                    await ShowMessageAsync(T("Overlay.ToggleBusy"), T("LocalLibrary.DeleteFailed"));
+                    return;
+                }
                 SetBusyState(true);
                 try
                 {
-                    removed = await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder);
+                    removed = await RemoveModAndItsLinks(item, deployedLinks, confirmedFolder, loaderRoot);
                 }
                 catch (ModFolderChangedException ex)
                 {
@@ -547,6 +557,7 @@ public sealed partial class WorkspacePage
                 }
                 finally
                 {
+                    lease.Dispose();
                     SetBusyState(false);
                 }
                 _host.SaveConfig();

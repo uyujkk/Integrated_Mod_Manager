@@ -89,7 +89,7 @@ internal sealed partial class InstallService
             _setWorkspaceBusy(true);
             try
             {
-                restored = await RollbackInstallTransactionAsync(backupPath, clearLastTransaction: true);
+                restored = await RollbackConfirmedAsync(backupPath, onlyWhileLast: false);
             }
             catch (Exception ex)
             {
@@ -113,6 +113,30 @@ internal sealed partial class InstallService
         {
             _reportBackupFailure("OnRestoreInstallBackupClicked", ex);
         }
+    }
+
+    /// <summary>
+    /// An undo or a restore the user confirmed, with its loader folder taken like for any change (OV-13): a random Mod may
+    /// be coming by itself. False, and the user told, when something else changes that folder.
+    /// </summary>
+    /// <param name="onlyWhileLast">An undo of the last change: refused when another change was made since the user was asked.</param>
+    internal async Task<bool> RollbackConfirmedAsync(string transactionPath, bool onlyWhileLast)
+    {
+        ModInstallTransaction transaction = await Task.Run(() => WithLocalizedInstallErrors(() => ModInstallTransactions.ReadManifest(transactionPath)));
+        string target = services.Repositories.Items.FirstOrDefault(item => item.Id == transaction.RepositoryId)?.TargetPath ?? string.Empty;
+        string refusal = T("Overlay.ToggleBusy");
+        using (DeploymentLease? lease = services.DeploymentGate.TryEnter(new DeploymentContext("undo", transaction.RepositoryId, target)))
+        {
+            if (lease is not null)
+            {
+                if (!onlyWhileLast || string.Equals(LastTransactionPath, transactionPath, StringComparison.OrdinalIgnoreCase))
+                    return await RollbackInstallTransactionAsync(transactionPath, clearLastTransaction: true);
+                refusal = T("InstallTransactions.ChangedWhileAsked");
+            }
+        }
+        // With the folder free again: the message stays until it is read, and the game's hotkeys go on meanwhile.
+        await services.Dialogs.MessageAsync(T("InstallTransactions.CannotRollBack"), refusal);
+        return false;
     }
 
     private sealed record InstallBackupDisplayItem(

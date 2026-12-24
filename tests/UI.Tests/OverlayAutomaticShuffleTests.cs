@@ -78,7 +78,7 @@ public sealed class OverlayAutomaticShuffleTests
     {
         using AppSession app = Start("Another game");
         Window overlay = OpenModsPage(app);
-        Find(overlay, "OverlayModNext")!.Click();
+        AppSession.ClickWhenReachable(() => Find(overlay, "OverlayModNext"), "The next Mod's button");
         WaitUntil(() => Loaded(app).Length > 0, "a Mod to start with");
         Assert.False(Choice(overlay, "OverlayShuffleAtGameStart").IsEnabled, "the game's start offered for a game that was not checked");
         Assert.False(Choice(overlay, "OverlayShuffleOnEntrance").IsEnabled, "characters offered for a game that was not checked");
@@ -95,6 +95,8 @@ public sealed class OverlayAutomaticShuffleTests
             Thread.Sleep(6000);
             Assert.Equal(before, Loaded(app));
         }
+        // It is a preset only for that change: among the recent ones it would be one that no longer exists.
+        Assert.DoesNotContain(app.ReadSaved()["OverlayRecentUses"]?.AsArray() ?? [], use => (string?)use!["Name"] == app.Text("AutomaticShuffle.Name"));
         overlay = OpenModsPage(app);
         Assert.Contains(string.Format(app.Text("AutomaticShuffle.Changed"), 1), Choice(overlay, "OverlayAutomaticShuffleLast").Name);
 
@@ -116,7 +118,7 @@ public sealed class OverlayAutomaticShuffleTests
         string keyLog = Path.Combine(app.Root, "target-keys.log"), game = Path.Combine(app.Root, "Endfield.exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), game);
         Window overlay = OpenModsPage(app);
-        Find(overlay, "OverlayModNext")!.Click();
+        AppSession.ClickWhenReachable(() => Find(overlay, "OverlayModNext"), "The next Mod's button");
         WaitUntil(() => Loaded(app).Length > 0, "a Mod to start with");
         Choice(overlay, "OverlayShuffleAtGameStart").Patterns.Toggle.Pattern.Toggle();
         app.WaitForSaved(saved => (bool?)saved["Repositories"]![0]!["ShuffleAtGameStart"] == true && (bool?)saved["Repositories"]![0]!["RefreshAfterSwitch"] == true,
