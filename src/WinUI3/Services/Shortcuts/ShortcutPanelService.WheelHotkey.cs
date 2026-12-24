@@ -29,11 +29,11 @@ internal sealed partial class ShortcutPanelService
         if (_services.ShellSettings.ClosedPageHints.Add(WheelOfferId)) _services.Configuration.SaveShellDeferred();
     }
 
-    // One question at a time: the game's refresh comes first.
+    // One question at a time: the game's refresh and how long it takes come first.
     private void OfferWheelAfterSwitches()
     {
         if (HasWheelHotkey || _services.ShellSettings.ClosedPageHints.Contains(WheelOfferId)) return;
-        if (++_switchesWithoutWheel >= SwitchesBeforeWheelOffer && !_shortcuts.OffersRefreshAfterSwitch) _shortcuts.OffersWheel = true;
+        if (++_switchesWithoutWheel >= SwitchesBeforeWheelOffer && !_shortcuts.OffersRefreshAfterSwitch && !_shortcuts.OffersShaderCache) _shortcuts.OffersWheel = true;
     }
 
     private async Task SuggestWheelHotkeyAsync(bool fromOverlay = false)

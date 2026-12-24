@@ -14,7 +14,7 @@ public sealed class OverlayRefreshTests
 
     private static AutomationElement? Find(Window overlay, string id) => overlay.FindFirstDescendant(cf => cf.ByAutomationId(id));
 
-    private static AppSession Start(string game) => AppSession.Configured((shell, session) =>
+    private static AppSession Start(string game, Action<JsonObject, string>? prepare = null) => AppSession.Configured((shell, session) =>
     {
         shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
         shell["Repositories"]![0]!["OnlineGameName"] = game;
@@ -22,6 +22,7 @@ public sealed class OverlayRefreshTests
         // Ctrl+Alt+Shift+F6: the next Mod.
         shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 0, ["Modifiers"] = 7, ["Key"] = 0x75 });
         File.WriteAllText(Path.Combine(session.TestData, "Loader", "d3dx.ini"), "[Hunting]\r\nreload_config = no_modifiers VK_F10\r\n");
+        prepare?.Invoke(shell, Path.Combine(session.TestData, "Loader"));
     }).Start();
 
     private static string[] Loaded(AppSession app) => [.. Directory.GetDirectories(Path.Combine(app.TestData, "Loader", "Mods")).Select(path => Path.GetFileName(path)!).Order()];
@@ -129,6 +130,50 @@ public sealed class OverlayRefreshTests
         Next("TestModB");
         Exactly(4, "turned off");
         Assert.False(Offers(), "asked after a no");
+        app.AssertNoErrors();
+    }
+
+    // Asked once, after the first refresh of a loader that compiles every shader again: yes writes the setting with a backup,
+    // no is remembered. The page's switch stays for both.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheLoadersShaderCache_IsOfferedOnceAfterARefresh(bool accepted)
+    {
+        const string Off = "[Hunting]\r\nreload_config = no_modifiers VK_F10\r\n[Rendering]\r\ncache_shaders = 0\r\n";
+        using AppSession app = Start("Arknights: Endfield", (shell, loader) =>
+        {
+            shell["Repositories"]![0]!["RefreshAfterSwitch"] = true;
+            File.WriteAllText(Path.Combine(loader, "d3dx.ini"), Off);
+        });
+        string loader = Path.Combine(app.TestData, "Loader"), d3dx = Path.Combine(loader, "d3dx.ini");
+        using var target = TestTargetWindow.Start(Path.Combine(app.Root, "target-keys.log"));
+        Window overlay = OpenOnTheGame(app);
+        int Refreshes() => TestTargetWindow.KeysIn(Path.Combine(app.Root, "target-keys.log")).Count(key => key == "F10");
+        string State() => $"loaded {string.Join(",", Loaded(app))}; refreshes {Refreshes()}; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
+        bool Offers() => Find(overlay, "OverlayShaderCacheOfferYes") is { IsOffscreen: false };
+        void Next(string expected, int refreshes)
+        {
+            Find(overlay, "OverlayModNext")!.Click();
+            WaitUntil(() => Loaded(app).SequenceEqual([expected]) && Refreshes() == refreshes, expected + " switched to and shown", State);
+        }
+
+        Assert.False(Offers(), "asked before anything was refreshed");
+        Next("TestModB", 1);
+        WaitUntil(Offers, "the question", State);
+        app.Capture("Overlay-shader-cache-offer");
+        if (accepted) Find(overlay, "OverlayShaderCacheOfferYes")!.Click();
+        else AppSession.Invoke(AppSession.FindIn(Find(overlay, "OverlayShaderCacheOffer")!, cf => cf.ByAutomationId("CloseButton"), "the offer's close button"));
+        app.WaitForSaved(saved => saved["ClosedPageHints"]!.AsArray().Any(hint => (string?)hint == "loader-shader-cache"), "The answer should be saved");
+        Assert.Equal(accepted ? Off.Replace("cache_shaders = 0", "cache_shaders = 1") : Off, File.ReadAllText(d3dx));
+        string[] backups = Directory.GetFiles(loader, "d3dx.ini.imm-*");
+        if (accepted) Assert.Equal(Off, File.ReadAllText(Assert.Single(backups)));
+        else Assert.Empty(backups);
+
+        TestTargetWindow.BringToFront(500, 400);
+        Next("TestModA", 2);
+        Thread.Sleep(1000);
+        Assert.False(Offers(), "asked again");
         app.AssertNoErrors();
     }
 

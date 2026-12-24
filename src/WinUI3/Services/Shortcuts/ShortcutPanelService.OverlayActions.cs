@@ -77,6 +77,7 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
         if (sent) _gameRefresh.Drop();
         if (_services.IsClosing) return;
         _shortcuts.StatusText = text;
+        if (sent) OfferShaderCacheAfterRefresh();
         RefreshShortcutOverlay();
     }
 

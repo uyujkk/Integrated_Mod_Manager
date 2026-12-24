@@ -33,7 +33,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private readonly LanguageService _language;
     private readonly AppearanceService _appearance;
     private StackPanel? _moreMenu;
-    private InfoBar? _statusBar, _hotApplyBar, _refreshOffer, _wheelOffer;
+    private InfoBar? _statusBar, _hotApplyBar, _refreshOffer, _wheelOffer, _shaderCacheOffer;
     private ToggleSwitch? _refreshAfterSwitch;
     private Button? _retryReloadButton;
     private Button? _statusButton;
@@ -395,6 +395,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.TimedShufflePaused):
                 UpdateTimedShuffle();
                 break;
+            case nameof(ShortcutPageViewModel.OffersShaderCache):
+                UpdateShaderCacheOffer();
+                break;
             case nameof(ShortcutPageViewModel.OffersWheel):
                 UpdateWheelOffer();
                 break;
@@ -723,6 +726,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         var footer = new StackPanel { Spacing = 8 };
         footer.Children.Add(_statusBar);
         footer.Children.Add(BuildRefreshOffer());
+        footer.Children.Add(BuildShaderCacheOffer());
         footer.Children.Add(BuildWheelOffer());
         _footer = footer;
         Grid.SetRow(footer, 2);
@@ -1100,6 +1104,26 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _refreshOffer.CloseButtonClick += (_, _) => _actions.DeclineRefreshAfterSwitch();
         UpdateRefreshAfterSwitch();
         return _refreshOffer;
+    }
+
+    // The user is waiting for the game just now. It says what is written, as yes writes it at once.
+    private InfoBar BuildShaderCacheOffer()
+    {
+        var yes = new Button { Content = T("ShaderCache.Yes"), AllowFocusOnInteraction = false };
+        AutomationProperties.SetAutomationId(yes, "OverlayShaderCacheOfferYes");
+        yes.Click += (_, _) => _ = _actions.RunAsync("Keep the loader's compiled shaders", _actions.TurnOnShaderCacheAsync);
+        _shaderCacheOffer = new InfoBar { Title = T("ShaderCache.OfferTitle"), Message = T("ShaderCache.Offer"), ActionButton = yes, IsClosable = true };
+        AutomationProperties.SetAutomationId(_shaderCacheOffer, "OverlayShaderCacheOffer");
+        AutomationProperties.SetName(_shaderCacheOffer, T("ShaderCache.OfferTitle"));
+        _shaderCacheOffer.CloseButtonClick += (_, _) => _actions.DeclineShaderCache();
+        UpdateShaderCacheOffer();
+        return _shaderCacheOffer;
+    }
+
+    private void UpdateShaderCacheOffer()
+    {
+        if (_shaderCacheOffer is not null) _shaderCacheOffer.IsOpen = _shortcuts.OffersShaderCache;
+        QueueFit();
     }
 
     // Offered at the moment it helps: after several switches on the panel, and only once.

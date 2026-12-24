@@ -38,7 +38,7 @@ public sealed partial class ShortcutPageViewModel
     private bool _overlaySlotSwitchEnabled;
     private bool _overlayCompactSlots;
     private HotApplyStatus? _hotApply;
-    private bool _refreshAfterSwitch, _canRefreshAfterSwitch, _offersRefreshAfterSwitch, _offersWheel;
+    private bool _refreshAfterSwitch, _canRefreshAfterSwitch, _offersRefreshAfterSwitch, _offersWheel, _offersShaderCache;
     private int? _timedShuffleSeconds;
     private bool _timedShufflePaused;
     private string _timedShuffleText = string.Empty;
@@ -135,6 +135,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Several Mods were switched on the overlay and the wheel has no hotkey: the overlay offers one, once.</summary>
     public bool OffersWheel { get => _offersWheel; set => SetProperty(ref _offersWheel, value); }
+
+    /// <summary>The game was refreshed by a loader that compiles every shader again: the overlay offers its cache, once.</summary>
+    public bool OffersShaderCache { get => _offersShaderCache; set => SetProperty(ref _offersShaderCache, value); }
 
     /// <summary>Presets saved from the overlay get a game screenshot; the user agreed to the privacy notice.</summary>
     public bool CapturePresetPreviews { get => _capturePresetPreviews; set => SetProperty(ref _capturePresetPreviews, value); }
