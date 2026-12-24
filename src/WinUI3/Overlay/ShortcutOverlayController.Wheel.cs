@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace ModFolderCopier.WinUI;
 
-// OV-37: the wheel in the overlay's colours and language. It is a window of its own, there only while its hotkey is held, so
+// OV-37: the wheel in the overlay's style, colours and language. It is a window of its own, there only while its hotkey is held, so
 // it works with the overlay closed and changes nothing about it.
 internal sealed partial class ShortcutOverlayController
 {
@@ -17,8 +17,8 @@ internal sealed partial class ShortcutOverlayController
         new OverlayWheelTexts(T("Wheel.Title"), T("Wheel.Cancel"), T("Wheel.Current"), T("Wheel.Outfit"), empty, count => T("Wheel.StayForPresets", count),
             mod is null ? null : (mod.Name, T("Wheel.ModOnly") + (more > 0 ? "\n" + T("Wheel.MorePresets", more) : string.Empty)),
             mod is null ? string.Empty : T("Wheel.StayToGoBack")),
-        new OverlayWheelColors(Theme, TokenColor("AppElevatedBackgroundBrush"), TokenColor("AppSecondaryDefaultBrush"), UserTextColor()),
-        WheelPictureAsync, bounds);
+        new OverlayWheelDrawing(Look, _appearance.IsDark, TokenColor("AppElevatedBackgroundBrush"), TokenColor("AppSecondaryDefaultBrush"), UserTextColor()),
+        Theme, Animate, WheelPictureAsync, bounds);
 
     private async Task<ImageSource?> WheelPictureAsync(OverlayWheelEntry entry)
     {

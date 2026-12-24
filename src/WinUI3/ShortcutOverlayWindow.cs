@@ -45,21 +45,25 @@ internal sealed class ShortcutOverlayWindow : Window
     // its own left edge is from the widened one, so moving it remembers its own place and size.
     private int? ownWidth;
     private int ownOffset;
-    private readonly Brush textBrush, elementBrush;
+    private readonly Brush textBrush;
+    // The style's panel behind the title bar and content, and the blurred game behind it (OV-38); none in high contrast.
+    private readonly OverlayLook look;
+    private readonly OverlayPanelSkin? skin;
+    private readonly OverlayGlassBackdrop? glass;
     private FrameworkElement? activeLayer;
     private RectInt32 boundsBeforeLayer;
-    private Color backgroundBeforeLayer;
     // Only the background carries the opacity; text and buttons stay fully opaque.
     private readonly SolidColorBrush background = new();
     // The panel's base colour in the app's theme (the AppElevatedBackgroundBrush token); the opacity is the user's.
     private Color baseColor;
+    private bool dark;
     private int opacityPercent = 100;
 
     /// <param name="titleBar">The panel's title bar; the window makes it the drag area.</param>
     /// <param name="titleBarControls">The buttons in the title bar, which stay clickable instead of dragging.</param>
     /// <param name="placements">Where it was on each display, last used first (OverlayLayoutPolicy).</param>
     public ShortcutOverlayWindow(UIElement content, FrameworkElement titleBar, Func<IEnumerable<FrameworkElement>> titleBarControls,
-        Brush textBrush, Brush elementBrush, string title, Func<IReadOnlyList<OverlayPlacement>> placements, Func<nint> gameWindow,
+        Brush textBrush, OverlayLook look, string title, Func<IReadOnlyList<OverlayPlacement>> placements, Func<nint> gameWindow,
         ElementTheme theme, Color themeBackground, bool toolbar)
     {
         this.toolbar = toolbar;
@@ -67,22 +71,32 @@ internal sealed class ShortcutOverlayWindow : Window
         this.gameWindow = gameWindow;
         // Keep the "IMM · " prefix in every language: it identifies the overlay in window lists.
         Title = "IMM · " + title;
-        SystemBackdrop = new TransparentBackdrop();
+        this.look = look;
+        if (look.Style is OverlayStyle.Glass && OverlayGlassBackdrop.IsAvailable) glass = new OverlayGlassBackdrop();
+        SystemBackdrop = glass is null ? new TransparentBackdrop() : glass;
         // No system caption: the panel draws its own title bar, whose close button hides the panel (with the hotkey
-        // in its tooltip) instead of destroying it.
-        ExtendsContentIntoTitleBar = true;
+        // in its tooltip) instead of destroying it. A style draws from the window's first line on, which extending would keep.
+        ExtendsContentIntoTitleBar = look.Style is null;
         titleBar.Height = TitleRowHeight;
         this.titleBar = titleBar;
         this.titleBarControls = titleBarControls;
         this.textBrush = textBrush;
-        this.elementBrush = elementBrush;
         panelContent = content;
+        dark = theme == ElementTheme.Dark;
         baseColor = themeBackground;
         background.Color = themeBackground;
         rootGrid = new Grid { Background = background, RequestedTheme = theme };
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow((FrameworkElement)content, 1);
+        if (look.Style is not null)
+        {
+            // Glass fills the window up to its corners, which only Windows 11 rounds.
+            skin = new OverlayPanelSkin(look, glass is null || RoundsWindows ? 8 : 0);
+            skin.SetOneRow(toolbar);
+            Grid.SetRowSpan(skin.Root, 2);
+            rootGrid.Children.Add(skin.Root);
+        }
         rootGrid.Children.Add(titleBar);
         rootGrid.Children.Add(content);
         // The window itself is dark in every theme, the panel in it has the app's: under a light one the system fills the
@@ -92,6 +106,14 @@ internal sealed class ShortcutOverlayWindow : Window
         titleBar.SizeChanged += (_, _) => UpdateDragRegions();
         rootGrid.LayoutUpdated += (_, _) => UpdateDragRegions();
         MakeTransparent(this, handle);
+        if (glass is not null)
+            glass.BlursChanged += () =>
+            {
+                if (closed) return;
+                SetBackgroundOpacity(opacityPercent);
+                PaintFrame();
+            };
+        PaintFrame();
         // Caption buttons are drawn by the system over the content; keep them on the panel's colour.
         AppWindowTitleBar bar = AppWindow.TitleBar;
         bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Color.FromArgb(0, 0, 0, 0);
@@ -116,6 +138,8 @@ internal sealed class ShortcutOverlayWindow : Window
             closed = true;
             RemoveWindowSubclass(handle, callback, 79);
         };
+        // The frame is measured again, now with this window's own answer below.
+        SetWindowPos(handle, 0, 0, 0, 0, 0, 0x0037); // No move, size, order or activation.
         // Where it was on a display that is still connected, else the top right of the game's display or the primary one.
         IReadOnlyList<ConnectedDisplay> displays = Displays();
         var (bounds, savedMaxHeight, _) = OverlayLayoutPolicy.Restore(placements(), displays.Select(display => display.Display).ToArray(), FallbackFor(displays),
@@ -123,6 +147,37 @@ internal sealed class ShortcutOverlayWindow : Window
         maxHeight = savedMaxHeight;
         AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
+
+    // The frame around the content is not drawn by the system, and shows what is behind the window. Only glass needs the
+    // system's, which rounds what is blurred behind it, as long as there is a blur.
+    private bool OwnFrame => skin is not null && (glass is not { Blurs: true } || !RoundsWindows);
+
+    // A style draws its own edge, so the system draws none. In the system's frame the window's first line has a title bar's
+    // colour, even with nothing left of the title bar: it takes the panel's.
+    private void PaintFrame()
+    {
+        if (skin is null) return;
+        DwmSetWindowAttribute(handle, 2, OwnFrame ? 1u : 0u, 4); // DWMWA_NCRENDERING_POLICY: DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE
+        DwmSetWindowAttribute(handle, 34, 0xFFFFFFFE, 4); // DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(handle, 33, OwnFrame ? 1u : 2u, 4); // DWMWA_WINDOW_CORNER_PREFERENCE
+        DwmSetWindowAttribute(handle, 35, (uint)(baseColor.R | baseColor.G << 8 | baseColor.B << 16), 4); // DWMWA_CAPTION_COLOR
+        if (OwnFrame && ball is null) ClearFrame();
+    }
+
+    // Without the system's drawing the frame around the content, where the window is resized, is painted the old way, in white.
+    // Black shows what is behind the window, as in the content.
+    private void ClearFrame()
+    {
+        if (!GetWindowRect(handle, out Rect window) || CharacterScreenCapture.ClientScreenRect(handle) is not { } client) return;
+        nint dc = GetWindowDC(handle);
+        if (dc == 0) return;
+        int left = client.X - window.Left, top = client.Y - window.Top;
+        ExcludeClipRect(dc, left, top, left + client.Width, top + client.Height);
+        FillRect(dc, new Rect { Right = window.Right - window.Left, Bottom = window.Bottom - window.Top }, GetStockObject(4)); // BLACK_BRUSH
+        ReleaseDC(handle, dc);
+    }
+
+    private static bool RoundsWindows => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
 
     /// <summary>What the content does not cover shows the game or the desktop; also for the wheel (OV-37).</summary>
     internal static void MakeTransparent(Window window, nint handle)
@@ -212,7 +267,8 @@ internal sealed class ShortcutOverlayWindow : Window
     // Closed (a language rebuild replaces the panel) while a hide was fading: the window is gone, nothing to hide.
     private bool closed;
     private const int ShowMilliseconds = 120, HideMilliseconds = 140;
-    private const float HiddenScale = .96f;
+    // The blurred game fills the window and does not shrink with the panel, so on glass the panel only fades.
+    private float HiddenScale => glass is null ? .96f : 1;
 
     public void ShowPanel(bool animate = false)
     {
@@ -356,6 +412,7 @@ internal sealed class ShortcutOverlayWindow : Window
             return;
         }
         toolbar = on;
+        skin?.SetOneRow(on);
         // Put away as a ball: how the panel looks is seen when it comes back.
         if (ball is not null) return;
         if (activeLayer is null) panelContent.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
@@ -422,6 +479,7 @@ internal sealed class ShortcutOverlayWindow : Window
         button.HorizontalAlignment = HorizontalAlignment.Left;
         button.VerticalAlignment = VerticalAlignment.Top;
         rootGrid.Children.Add(button);
+        ShowSkin(false);
         background.Color = Color.FromArgb(0, 0, 0, 0);
         TrackBall(button, clicked);
         (int width, int height) = BallWindowSize();
@@ -439,6 +497,7 @@ internal sealed class ShortcutOverlayWindow : Window
         SetWindowRgn(handle, 0, true);
         titleBar.Visibility = Visibility.Visible;
         panelContent.Visibility = toolbar ? Visibility.Collapsed : Visibility.Visible;
+        ShowSkin(true);
         SetBackgroundOpacity(opacityPercent);
         AppWindow.MoveAndResize(boundsBeforeBall);
         // Back on a display with another scale, the system resized the window on its way.
@@ -472,8 +531,9 @@ internal sealed class ShortcutOverlayWindow : Window
         ballDpi = GetDpiForWindow(handle);
         if (CharacterScreenCapture.ClientScreenRect(handle) is not { } client || !GetWindowRect(handle, out Rect window)) return;
         int left = client.X - window.Left, top = client.Y - window.Top;
-        // The region belongs to the window from here on.
-        SetWindowRgn(handle, CreateEllipticRgn(left, top, left + BallSide + 1, top + BallSide + 1), true);
+        // A little larger than the ball: a region's edge has no half-covered pixels, and would cut steps into the ball's own.
+        // It belongs to the window from here on.
+        SetWindowRgn(handle, CreateEllipticRgn(left - 3, top - 3, left + BallSide + 4, top + BallSide + 4), true);
     }
 
     // The button's own pointer events end when a fast pointer leaves the small window. So from the press on the pointer and
@@ -609,13 +669,13 @@ internal sealed class ShortcutOverlayWindow : Window
         var bar = new StackPanel { Spacing = 6, Margin = new Thickness(8), VerticalAlignment = VerticalAlignment.Bottom };
         bar.Children.Add(new Border
         {
-            Background = elementBrush, CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 2, 6, 2),
+            Background = look.ElementBrush, CornerRadius = look.Corner, Padding = new Thickness(6, 2, 6, 2),
             Child = new TextBlock { Text = text.Hint, FontSize = 12, Foreground = textBrush, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center }
         });
         var options = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         options.Children.Add(lockBox);
         options.Children.Add(defaultBox);
-        bar.Children.Add(new Border { Background = elementBrush, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 0, 8, 0), Child = options });
+        bar.Children.Add(new Border { Background = look.ElementBrush, CornerRadius = look.Corner, Padding = new Thickness(8, 0, 8, 0), Child = options });
         bar.Children.Add(buttons);
         var layer = new Grid();
         layer.Children.Add(new Border
@@ -643,10 +703,13 @@ internal sealed class ShortcutOverlayWindow : Window
     public async Task EnterLayerAsync(FrameworkElement layer, PixelRect bounds, Color? layerBackground, bool animate)
     {
         boundsBeforeLayer = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
-        backgroundBeforeLayer = background.Color;
         await FadeAsync(panelContent, 0, animate);
         panelContent.Visibility = Visibility.Collapsed;
-        if (layerBackground is { } color) background.Color = color;
+        if (layerBackground is { } color)
+        {
+            ShowSkin(false);
+            background.Color = color;
+        }
         await AnimateBoundsAsync(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height), animate);
         Grid.SetRow(layer, 1);
         activeLayer = layer;
@@ -661,7 +724,8 @@ internal sealed class ShortcutOverlayWindow : Window
         activeLayer = null;
         await FadeAsync(layer, 0, animate);
         rootGrid.Children.Remove(layer);
-        background.Color = backgroundBeforeLayer;
+        ShowSkin(true);
+        SetBackgroundOpacity(opacityPercent);
         SetResizable(true);
         await AnimateBoundsAsync(boundsBeforeLayer, animate);
         panelContent.Visibility = toolbar ? Visibility.Collapsed : Visibility.Visible;
@@ -752,14 +816,28 @@ internal sealed class ShortcutOverlayWindow : Window
     public void SetBackgroundOpacity(int percent)
     {
         opacityPercent = percent;
-        if (activeLayer is null && ball is null) background.Color = Color.FromArgb((byte)Math.Round(Math.Clamp(percent, MinimumOpacity, 100) * 2.55), baseColor.R, baseColor.G, baseColor.B);
+        if (activeLayer is not null || ball is not null) return;
+        int shown = Math.Clamp(percent, MinimumOpacity, 100);
+        background.Color = OverlayLook.Alpha(baseColor, skin is null ? shown * 2.55 : 0);
+        skin?.Paint(dark, shown / 100.0, blurred: glass?.Blurs == true);
+        glass?.Paint(dark, shown / 100.0);
+    }
+
+    // Away for the ball, and for a frame that the game has to be seen through.
+    private void ShowSkin(bool on)
+    {
+        if (skin is null || skin.Root.Visibility == (on ? Visibility.Visible : Visibility.Collapsed)) return;
+        skin.Root.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (glass is not null) SystemBackdrop = on ? glass : new TransparentBackdrop();
     }
 
     /// <summary>The app's theme changed: the controls follow it and the panel takes the theme's base colour.</summary>
     public void ApplyTheme(ElementTheme theme, Color themeBackground, int percent)
     {
         rootGrid.RequestedTheme = theme;
+        dark = theme == ElementTheme.Dark;
         baseColor = themeBackground;
+        PaintFrame();
         SetBackgroundOpacity(percent);
     }
 
@@ -772,6 +850,22 @@ internal sealed class ShortcutOverlayWindow : Window
                 // After the system has finished moving windows itself.
                 DispatcherQueue.TryEnqueue(KeepReachable);
                 break;
+            // A window with a region, as the ball's, has none of the system's drawing either.
+            case 0x0085 when OwnFrame || ball is not null: // WM_NCPAINT
+                ClearFrame();
+                return 0;
+            case 0x0086 when OwnFrame || ball is not null: // WM_NCACTIVATE, which paints it as well
+                ClearFrame();
+                return 1;
+            case 0x0083 when skin is not null: // WM_NCCALCSIZE
+            {
+                // The system keeps the window's first line for its border. There is none in a style, and the line would be
+                // white across the panel's cut or round corners.
+                int top = Marshal.PtrToStructure<Rect>(lParam).Top;
+                nint result = DefSubclassProc(hwnd, message, wParam, lParam);
+                Marshal.WriteInt32(lParam, sizeof(int), top);
+                return result;
+            }
             case 0x0021 when !keyboardInputEnabled:
                 return 3; // WM_MOUSEACTIVATE -> MA_NOACTIVATE, still deliver the click.
             case 0x0024 when activeLayer is null: // WM_GETMINMAXINFO: no smaller than the title bar and a row
@@ -827,18 +921,24 @@ internal sealed class ShortcutOverlayWindow : Window
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }
 
+    private static nint queueController;
+
+    /// <summary>The system's compositor, which draws what is behind a window, needs a Windows.System dispatcher queue on this thread.</summary>
+    internal static void EnsureSystemDispatcherQueue()
+    {
+        if (Windows.System.DispatcherQueue.GetForCurrentThread() is null && queueController == 0)
+            CreateDispatcherQueueController(new() { Size = Marshal.SizeOf<DispatcherQueueOptions>(), ThreadType = 2, ApartmentType = 0 }, out queueController);
+    }
+
     /// <summary>A fully transparent system backdrop, so the content's own brush alpha shows the desktop/game.</summary>
     private sealed class TransparentBackdrop : SystemBackdrop
     {
         private static Windows.UI.Composition.Compositor? compositor;
-        private static nint queueController;
 
         protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
         {
             base.OnTargetConnected(connectedTarget, xamlRoot);
-            // The system compositor needs a Windows.System dispatcher queue on this thread.
-            if (Windows.System.DispatcherQueue.GetForCurrentThread() is null && queueController == 0)
-                CreateDispatcherQueueController(new() { Size = Marshal.SizeOf<DispatcherQueueOptions>(), ThreadType = 2, ApartmentType = 0 }, out queueController);
+            EnsureSystemDispatcherQueue();
             compositor ??= new Windows.UI.Composition.Compositor();
             connectedTarget.SystemBackdrop = compositor.CreateColorBrush(Color.FromArgb(0, 0, 0, 0));
         }
@@ -853,9 +953,15 @@ internal sealed class ShortcutOverlayWindow : Window
     [StructLayout(LayoutKind.Sequential)] private struct BlurBehind
     { public uint Flags; [MarshalAs(UnmanagedType.Bool)] public bool Enable; public nint Region; [MarshalAs(UnmanagedType.Bool)] public bool Transition; }
     [DllImport("dwmapi.dll")] private static extern int DwmEnableBlurBehindWindow(nint hwnd, in BlurBehind blur);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, in uint value, int size);
     [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
     [DllImport("gdi32.dll")] private static extern nint CreateEllipticRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern nint GetStockObject(int index);
+    [DllImport("gdi32.dll")] private static extern int ExcludeClipRect(nint dc, int left, int top, int right, int bottom);
+    [DllImport("user32.dll")] private static extern nint GetWindowDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("user32.dll")] private static extern int FillRect(nint dc, in Rect box, nint brush);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
@@ -865,6 +971,7 @@ internal sealed class ShortcutOverlayWindow : Window
     private delegate nint SubclassProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct MinMaxInfo

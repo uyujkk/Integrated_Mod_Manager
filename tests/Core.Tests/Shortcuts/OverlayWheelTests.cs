@@ -48,6 +48,45 @@ public sealed class OverlayWheelTests
         Assert.Equal(-1, OverlayWheel.EntryAt(300, 0, 0));
     }
 
+    // What is drawn as an entry's direction is exactly what chooses it, and the directions leave no gap.
+    [Fact]
+    public void Sector_IsWhatChoosesTheEntry()
+    {
+        for (int count = 1; count <= OverlayWheel.MaxEntries; count++)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                (double from, double to) = OverlayWheel.Sector(index, count);
+                Assert.Equal(OverlayWheel.Sector((index + 1) % count, count).From + (index + 1 == count ? 2 * Math.PI : 0), to, 9);
+                foreach (double angle in new[] { from + .01, (from + to) / 2, to - .01 })
+                {
+                    (double x, double y) = OverlayWheel.Toward(angle, 100);
+                    Assert.Equal(index, OverlayWheel.EntryAt(x, y, count));
+                }
+            }
+        }
+    }
+
+    // The lines between the directions keep off the cards, at every corner of theirs.
+    [Fact]
+    public void Entries_KeepAGapToTheLinesBetweenTheDirections()
+    {
+        for (int count = 2; count <= OverlayWheel.MaxEntries; count++)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                (double from, double to) = OverlayWheel.Sector(index, count);
+                (double x, double y) = OverlayWheel.Place(index, count);
+                foreach ((int right, int down) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) })
+                {
+                    double cornerX = x + right * OverlayWheel.EntryWidth / 2, cornerY = y + down * OverlayWheel.EntryHeight / 2;
+                    double left = cornerX * Math.Cos(from) + cornerY * Math.Sin(from), other = -(cornerX * Math.Cos(to) + cornerY * Math.Sin(to));
+                    Assert.True(Math.Min(left, other) >= 10, $"{count}/{index}: {left:0.0} and {other:0.0}");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void Entries_DoNotCoverEachOtherOrLeaveTheWheel()
     {
@@ -56,7 +95,8 @@ public sealed class OverlayWheelTests
             (double X, double Y)[] places = [.. Enumerable.Range(0, count).Select(index => OverlayWheel.Place(index, count))];
             foreach ((double x, double y) in places)
             {
-                Assert.True(Math.Abs(x) + OverlayWheel.EntryWidth / 2 <= OverlayWheel.Size / 2 && Math.Abs(y) + OverlayWheel.EntryHeight / 2 <= OverlayWheel.Size / 2);
+                // Its corners too, clear of what is drawn along the circle's edge.
+                Assert.True(Math.Sqrt(Math.Pow(Math.Abs(x) + OverlayWheel.EntryWidth / 2, 2) + Math.Pow(Math.Abs(y) + OverlayWheel.EntryHeight / 2, 2)) <= OverlayWheel.Size / 2 - 24, $"{count}: {(x, y)}");
                 Assert.All(places.Where(other => other != (x, y)), other =>
                     Assert.True(Math.Abs(other.X - x) >= OverlayWheel.EntryWidth || Math.Abs(other.Y - y) >= OverlayWheel.EntryHeight, $"{count}: {other} and {(x, y)}"));
             }

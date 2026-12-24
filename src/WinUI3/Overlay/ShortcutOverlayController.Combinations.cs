@@ -74,7 +74,7 @@ internal sealed partial class ShortcutOverlayController
 
         var picture = new Border
         {
-            Width = CombinationPictureWidth, Height = CombinationPictureHeight, CornerRadius = new CornerRadius(4), Background = ElementBrush,
+            Width = CombinationPictureWidth, Height = CombinationPictureHeight, CornerRadius = Look.PictureCorner, Background = ElementBrush,
             Child = (UIElement?)_actions.CreatePresetPreviewImage(preset.PreviewFile, CombinationPictureWidth, CombinationPictureHeight)
                 ?? new FontIcon { Glyph = "\uE8B9", FontSize = 18, Foreground = TextBrush, Opacity = .55 }
         };
@@ -101,9 +101,9 @@ internal sealed partial class ShortcutOverlayController
         var button = new Button
         {
             Content = layout, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton, Padding = new Thickness(6, 5, 8, 5),
-            BorderThickness = new Thickness(current ? 2 : 1)
+            Foreground = TextBrush, AllowFocusOnInteraction = false, Style = SecondaryButton, Padding = new Thickness(6, 5, 8, 5)
         };
+        Look.MarkRow(button, current);
         AutomationProperties.SetAutomationId(button, "OverlayCombinationItem");
         AutomationProperties.SetName(button, preset.Name);
         AutomationProperties.SetHelpText(button, counts + " · " + state);
@@ -148,7 +148,7 @@ internal sealed partial class ShortcutOverlayController
         AddCombinationActions(details, preset);
         return new Border
         {
-            Child = details, Background = ElementBrush, CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
+            Child = details, Background = ElementBrush, CornerRadius = Look.Corner,
             Padding = new Thickness(10, 6, 10, 8)
         };
     }

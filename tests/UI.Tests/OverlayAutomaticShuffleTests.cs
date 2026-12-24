@@ -50,12 +50,16 @@ public sealed class OverlayAutomaticShuffleTests
     {
         AutomationElement? Anywhere(string wanted) => Find(overlay, wanted) ?? overlay.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId(wanted));
         if (Anywhere(id) is { IsOffscreen: false } open) return open;
-        if (Anywhere("OverlayAutomaticShuffle") is null)
+        // Opened again when it closed: a switch that has just ended draws the page anew.
+        AutomationElement? automatic = Anywhere("OverlayAutomaticShuffle");
+        for (int attempt = 0; automatic is null && attempt < 5; attempt++)
         {
-            Find(overlay, "OverlayModShuffle")!.Patterns.ExpandCollapse.Pattern.Expand();
+            if (Find(overlay, "OverlayModShuffle") is { IsEnabled: true } menu && menu.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded)
+                menu.Patterns.ExpandCollapse.Pattern.Expand();
             Thread.Sleep(800);
+            automatic = Anywhere("OverlayAutomaticShuffle");
         }
-        AutomationElement automatic = Anywhere("OverlayAutomaticShuffle") ?? throw new InvalidOperationException("The automatic choices are not in the menu.");
+        if (automatic is null) throw new InvalidOperationException("The automatic choices are not in the menu.");
         if (automatic.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded) automatic.Patterns.ExpandCollapse.Pattern.Expand();
         AutomationElement? found = null;
         WaitUntil(() => (found = Anywhere(id)) is not null, id + " in the menu");

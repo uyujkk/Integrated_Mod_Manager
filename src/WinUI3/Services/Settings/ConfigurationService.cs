@@ -162,6 +162,7 @@ internal sealed class ConfigurationService(AppServices services)
                 config?.ShortcutPanelHotkeyEnabled ?? true, config?.ShortcutPanelHotkeyModifiers ?? ShortcutPageViewModel.DefaultHotkeyModifiers,
                 config?.ShortcutPanelHotkeyKey ?? ShortcutPageViewModel.DefaultHotkeyKey);
             _services.Shortcuts.OverlayElementOpacity = OverlayAppearancePolicy.ClampElementOpacity(config?.ShortcutOverlayElementOpacity);
+            _services.Shortcuts.OverlayStyle = OverlayStyles.Parse(config?.ShortcutOverlayStyle);
             _services.Shortcuts.OverlaySlotSwitchEnabled = config?.OverlaySlotSwitchEnabled ?? false;
             _services.Shortcuts.CapturePresetPreviews = config?.CapturePresetPreviews ?? false;
             _services.Shortcuts.OverlayCompactSlots = config?.OverlayCompactSlots ?? false;
@@ -496,6 +497,7 @@ internal sealed class ConfigurationService(AppServices services)
                 ShortcutInputMode = _services.Shortcuts.InputMode.ToString(),
                 ShortcutOverlayOpacity = _services.Shortcuts.OverlayOpacity,
                 ShortcutOverlayElementOpacity = _services.Shortcuts.OverlayElementOpacity,
+                ShortcutOverlayStyle = OverlayStyles.Name(_services.Shortcuts.OverlayStyle),
                 ShortcutHideUnsupported = _services.Shortcuts.HideUnsupported,
                 OverlaySlotSwitchEnabled = _services.Shortcuts.OverlaySlotSwitchEnabled,
                 CapturePresetPreviews = _services.Shortcuts.CapturePresetPreviews,

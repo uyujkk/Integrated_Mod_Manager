@@ -143,6 +143,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             // The overlay applies its own look (ShortcutOverlayController); the settings are saved here.
             case nameof(ShortcutPageViewModel.OverlayOpacity):
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
+            case nameof(ShortcutPageViewModel.OverlayStyle):
             case nameof(ShortcutPageViewModel.OverlayCompactView):
             case nameof(ShortcutPageViewModel.OverlayToolbar):
             case nameof(ShortcutPageViewModel.OverlayPage):

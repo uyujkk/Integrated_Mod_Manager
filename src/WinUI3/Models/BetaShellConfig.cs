@@ -16,6 +16,8 @@ public sealed class BetaShellConfig
     public string? ShortcutInputMode { get; set; }
     public int? ShortcutOverlayOpacity { get; set; }
     public int? ShortcutOverlayElementOpacity { get; set; }
+    /// <summary>How the overlay, its ball and the wheel are drawn, by name (OverlayStyles, OV-38).</summary>
+    public string? ShortcutOverlayStyle { get; set; }
     public bool? ShortcutHideUnsupported { get; set; }
     public string? ShortcutOverlayTextColor { get; set; }
     public bool? OverlaySlotSwitchEnabled { get; set; }
