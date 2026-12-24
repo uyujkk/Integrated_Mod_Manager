@@ -49,7 +49,7 @@ internal sealed partial class ShortcutPanelService
     private static bool OnlySharedKeys(IReadOnlyList<string> files, IEnumerable<ModIniConflictSummary> ini)
         => files.Count == 0 && ini.All(conflict => conflict.Kind == ModIniConflictKind.Shortcut);
 
-    private static string? SharedKeysNote(IEnumerable<ModIniConflictSummary> ini)
+    private string? SharedKeysNote(IEnumerable<ModIniConflictSummary> ini)
     {
         string[] mods = [.. ini.Where(conflict => conflict.Kind == ModIniConflictKind.Shortcut).Select(conflict => conflict.InstalledModName).Distinct(StringComparer.OrdinalIgnoreCase)];
         return mods.Length == 0 ? null
