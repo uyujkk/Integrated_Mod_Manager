@@ -25,6 +25,8 @@ internal sealed partial class ShortcutPanelService
     // Recognition by name: the text in the region, read by Windows, against each character's folder and catalog names.
     private readonly CharacterTextReader _characterText = new();
     private readonly CharacterConfirmation _nameConfirmation = new();
+    // The region has shown a character's name since it was chosen: the name decides, a picture only while there is none.
+    private bool _regionShowsNames;
     // Which character is shown while following, and whether the user locked it (OV-07).
     private readonly CharacterFollowView _followView = new();
     // The character whose Mod was the first of several, nothing telling which; until the user chooses one.
@@ -150,6 +152,7 @@ internal sealed partial class ShortcutPanelService
         ResetFollowView();
         _characterMatcher.Reset();
         _nameConfirmation.Reset();
+        _regionShowsNames = false;
         _characterNames = null;
         _characterProfile = new();
         _characterPreferredMods.Clear();
@@ -226,8 +229,13 @@ internal sealed partial class ShortcutPanelService
                 // Different geometry invalidates all old references.
                 _characterProfile.Templates.Clear();
                 _characterProfile.References.Clear();
+                _regionShowsNames = false;
                 SaveCharacterFollowProfile();
-                _shortcuts.CharacterFollowStatus = T("CharacterFollow.RegionSavedSaveReferencesForEach");
+                // Said at once whether the region will do by itself: a name that can be read needs no references.
+                (CharacterNameMatch? named, _) = await FindCharacterNameAsync(Cut(frame, chosen));
+                if (_services.IsClosing) return;
+                _shortcuts.CharacterFollowStatus = named is null ? T("CharacterFollow.RegionSavedSaveReferencesForEach")
+                    : T("CharacterFollow.RegionSavedReadsName", named.Name);
             }
         }
         catch (Exception ex) { if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
@@ -251,6 +259,22 @@ internal sealed partial class ShortcutPanelService
             if (_services.IsClosing) return;
             byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
             if (!CharacterImageMatcher.HasDetail(feature)) throw new InvalidOperationException(T("CharacterFollow.TheRegionIsTooUniformOr"));
+            // The picture is kept for the chosen Mod's character. When the game shows another one's name, it would be kept for
+            // the wrong one; the name is enough to follow that one anyway.
+            (CharacterNameMatch? named, _) = await FindCharacterNameAsync(frame);
+            if (_services.IsClosing) return;
+            if (named is { Exact: true } && !named.Role.Equals(role, StringComparison.OrdinalIgnoreCase))
+            {
+                saved = true;
+                throw new InvalidOperationException(T("CharacterFollow.RememberShowsAnother", named.Name, role));
+            }
+            // Kept for another character before: two with the same picture are never told apart, and this choice is the newer one.
+            string[] movedFrom = CharacterImageMatcher.RemoveFromOthers(_characterProfile.References, role, feature);
+            foreach (string other in movedFrom)
+            {
+                if (_characterProfile.References.TryGetValue(other, out List<byte[]>? left)) _characterProfile.Templates[other] = left[^1];
+                else _characterProfile.Templates.Remove(other);
+            }
             _characterProfile.References[role] = CharacterImageMatcher.AddReference(_characterProfile.References.GetValueOrDefault(role), feature);
             // Still written for older versions, which read one reference per character.
             _characterProfile.Templates[role] = feature;
@@ -258,7 +282,8 @@ internal sealed partial class ShortcutPanelService
             SaveCharacterFollowProfile();
             saved = true;
             if (!fromOverlay) _activate();
-            _shortcuts.CharacterFollowStatus = T("CharacterFollow.SavedReferenceForCount", role, _characterProfile.References[role].Count, _characterProfile.References.Count);
+            _shortcuts.CharacterFollowStatus = movedFrom.Length > 0 ? T("CharacterFollow.SavedReferenceMoved", role, string.Join(", ", movedFrom))
+                : T("CharacterFollow.SavedReferenceForCount", role, _characterProfile.References[role].Count, _characterProfile.References.Count);
         }
         catch (Exception ex) { if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
         finally
@@ -270,18 +295,43 @@ internal sealed partial class ShortcutPanelService
         }
     }
 
+    // The name in the picture and the text read: first as it is, then, without a name in it, its light text cut out piece by
+    // piece. That reads what the scene behind a HUD hides, and names of a single character.
+    private async Task<(CharacterNameMatch? Match, string Text)> FindCharacterNameAsync(CharacterFrame frame)
+    {
+        if (!CharacterTextReader.IsAvailable) return (null, string.Empty);
+        IReadOnlyDictionary<string, IReadOnlyList<string>> names = await CharacterNamesAsync();
+        if (names.Count == 0) return (null, string.Empty);
+        IEnumerable<string> all = names.Values.SelectMany(list => list);
+        bool chinese = all.Any(IsChineseName), latin = all.Any(name => name.All(character => character < 128));
+        string text = await _characterText.ReadAsync(frame, chinese, latin);
+        if (CharacterNameReader.Find(text, names) is { } whole) return (whole, text);
+        IReadOnlyList<HudTextPiece> pieces = await Task.Run(() => HudTextFinder.Find(frame.Bgra, frame.Width, frame.Height));
+        string read = text;
+        foreach (HudTextPiece piece in pieces)
+            read += "\n" + await _characterText.ReadAsync(new(piece.Width, piece.Height, piece.Bgra), chinese, latin);
+        return (CharacterNameReader.Find(read, names), text);
+    }
+
+    private static bool IsChineseName(string name) => name.Any(character => character >= '\u2E80');
+
+    private static CharacterFrame Cut(CharacterFrame frame, CharacterScreenRegion region)
+    {
+        int left = Math.Clamp((int)(region.X * frame.Width), 0, frame.Width - 1), top = Math.Clamp((int)(region.Y * frame.Height), 0, frame.Height - 1);
+        int width = Math.Clamp((int)(region.Width * frame.Width), 1, frame.Width - left), height = Math.Clamp((int)(region.Height * frame.Height), 1, frame.Height - top);
+        var cut = new byte[width * height * 4];
+        for (int y = 0; y < height; y++) Buffer.BlockCopy(frame.Bgra, ((top + y) * frame.Width + left) * 4, cut, y * width * 4, width * 4);
+        return new(width, height, cut);
+    }
+
     // The character whose name the region shows, once read the same three times; and what to show meanwhile
     // (null keeps the picture matcher's status).
     private async Task<(string? Role, string? Status)> ReadCharacterNameAsync(CharacterFrame frame)
     {
-        IReadOnlyDictionary<string, IReadOnlyList<string>> names = await CharacterNamesAsync();
-        if (names.Count == 0) return (null, null);
-        IEnumerable<string> all = names.Values.SelectMany(list => list);
-        bool chinese = all.Any(name => name.Any(character => character >= '\u2E80'));
-        string text = await _characterText.ReadAsync(frame, chinese, latin: all.Any(name => name.All(character => character < 128)));
-        CharacterNameMatch? match = CharacterNameReader.Find(text, names);
+        (CharacterNameMatch? match, string text) = await FindCharacterNameAsync(frame);
+        if (match is not null) _regionShowsNames = true;
         // Chinese names, but Windows cannot read Chinese here: say what to install rather than what was misread.
-        bool chineseMissing = chinese && !_characterText.CanReadChinese;
+        bool chineseMissing = !_characterText.CanReadChinese && (await CharacterNamesAsync()).Values.Any(list => list.Any(IsChineseName));
         string? role = _nameConfirmation.Observe(match?.Role);
         string shown = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (shown.Length > 24) shown = shown[..24] + "…";
@@ -362,14 +412,17 @@ internal sealed partial class ShortcutPanelService
             string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
             string status = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
                 : _characterMatcher.SeesOnlyBlankFrames ? T("CharacterFollow.RegionIsBlank")
+                : _characterMatcher.Undecided is { } two ? T("CharacterFollow.TwoLookAlike", two.First, two.Second)
                 : T("CharacterFollow.WaitingForStableRecognition", confidence);
-            // No picture the matcher is sure of: the name in the region, read as text.
-            if (role is null && confidence < CharacterImageMatcher.DefaultThreshold && !_characterMatcher.SeesOnlyBlankFrames
-                && CharacterTextReader.IsAvailable)
+            // The name in the region, read as text: it says who it is, while a picture is mostly the scene behind the HUD and
+            // may look alike for two characters. So it is read unless pictures alone have told the shown character here.
+            if (!_characterMatcher.SeesOnlyBlankFrames && CharacterTextReader.IsAvailable
+                && (role is null || _regionShowsNames || !role.Equals(_followView.Recognized, StringComparison.OrdinalIgnoreCase)))
             {
-                (role, string? byName) = await ReadCharacterNameAsync(frame);
+                (string? named, string? byName) = await ReadCharacterNameAsync(frame);
                 if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled || !ReferenceEquals(_shortcuts.SelectedTarget, current)) return;
-                if (byName is not null) status = byName;
+                if (named is not null || _nameConfirmation.Waiting) (role, status) = (named, byName ?? status);
+                else if (role is null && _characterMatcher.Undecided is null && byName is not null) status = byName;
             }
             else _nameConfirmation.Reset();
             string? shown = SelectedShortcutRole();

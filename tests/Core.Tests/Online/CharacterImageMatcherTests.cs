@@ -175,4 +175,31 @@ public sealed class CharacterImageMatcherTests
         byte[] feature = CharacterImageMatcher.Extract(image, 48, 48, new(0, 0, 1, 1));
         Assert.All(feature, value => Assert.InRange(value, 127, 128));
     }
+
+    private static byte[] Halves(Func<int, int, bool> white)
+    {
+        var cells = new byte[CharacterImageMatcher.FeatureBytes];
+        for (int i = 0; i < cells.Length; i++) cells[i] = white(i / 3 % CharacterImageMatcher.Side, i / 3 / CharacterImageMatcher.Side) ? (byte)255 : (byte)0;
+        return cells;
+    }
+
+    // Seen in a real profile: the same picture had been saved for two characters, and neither was ever recognised.
+    [Fact]
+    public void TheSamePictureForTwoCharacters_IsNamed_AndGoesToTheOneItIsSavedForLast()
+    {
+        byte[] left = Halves((x, _) => x < 12), top = Halves((_, y) => y < 12);
+        var references = new Dictionary<string, List<byte[]>>(StringComparer.OrdinalIgnoreCase) { ["A"] = [top, left], ["B"] = [left], ["C"] = [left] };
+        IReadOnlyDictionary<string, IReadOnlyList<byte[]>> Now() => references.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<byte[]>)pair.Value);
+        var matcher = new CharacterImageMatcher();
+        for (int i = 0; i < 4; i++) Assert.Null(matcher.Observe(left, Now(), out _));
+        Assert.NotNull(matcher.Undecided);
+
+        Assert.Equal(["A", "C"], CharacterImageMatcher.RemoveFromOthers(references, "b", left).Order());
+        Assert.Same(top, Assert.Single(references["A"]));
+        Assert.False(references.ContainsKey("C"));
+        string? seen = null;
+        for (int i = 0; i < 3; i++) seen = matcher.Observe(left, Now(), out _);
+        Assert.Equal("B", seen);
+        Assert.Null(matcher.Undecided);
+    }
 }

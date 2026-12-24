@@ -41,6 +41,20 @@ public sealed class CharacterNameReaderTests
         Assert.Null(CharacterNameReader.Find(text, Names));
     }
 
+    // Names of one Chinese character: read alone, once or twice (as HudTextFinder draws it), but not inside other text.
+    [Theory]
+    [InlineData("诀 诀", "Arcane")]
+    [InlineData("0\n诀 诀\nLv.80", "Arcane")]
+    [InlineData("诀", "Arcane")]
+    [InlineData("秘诀", null)]
+    [InlineData("诀 一", null)]
+    [InlineData("诀 诀\n祀 祀", null)]
+    public void ANameOfOneCharacter_IsReadOnlyByItself(string text, string? role)
+    {
+        var names = new Dictionary<string, IReadOnlyList<string>> { ["Arcane"] = CharacterNameReader.NamesOf("诀", null), ["Si"] = CharacterNameReader.NamesOf("祀", null) };
+        Assert.Equal(role, CharacterNameReader.Find(text, names)?.Role);
+    }
+
     // Review finding 19: a shared alias is ambiguous whichever character is listed first, and a Latin name is not
     // read inside another word.
     [Theory]
@@ -100,7 +114,7 @@ public sealed class CharacterNameReaderTests
             Key = "Zhuang", DisplayNameZh = "庄方怡", DisplayNameEn = "Zhuang Fangyi", Aliases = ["庄", "ZFY", "Zhuang"]
         };
         Assert.Equal(["Fangyi", "Zhuang", "庄方怡", "Zhuang Fangyi", "ZFY"], CharacterNameReader.NamesOf("Fangyi", character));
-        // One letter is never a name to look for; a Latin name needs three.
+        // An alias of one letter is never a name to look for; a Latin name needs three.
         Assert.Equal(["Fangyi"], CharacterNameReader.NamesOf("Fangyi", new OnlineCharacterOption { Key = "F", Aliases = ["Fy"] }));
     }
 
