@@ -198,6 +198,8 @@ public sealed partial class ShortcutsPage : UserControl
         ShortcutSaveReferenceButton.Content = T("CharacterFollow.SaveCharacterReference");
 
         ShortcutsSendingExpander.Header = T("ShortcutPanel.SendingSettings");
+        ShortcutsShaderCacheCard.Header = T("ShaderCache.Title");
+        SetToggleText(ShortcutShaderCacheToggle, T("ShaderCache.Title"));
         ShortcutsRefreshAfterSwitchCard.Header = T("RefreshAfterSwitch.Title");
         SetToggleText(ShortcutRefreshAfterSwitchToggle, T("RefreshAfterSwitch.Title"));
         ShortcutsInputModeCard.Header = T("ShortcutPanel.InputMethod");
@@ -281,6 +283,14 @@ public sealed partial class ShortcutsPage : UserControl
         if (_syncing) return;
         if (ShortcutPresetPicturesToggle.IsOn && !ViewModel.CapturePresetPreviews) ViewModel.Request(ShortcutPageAction.EnablePresetPreviews);
         else ViewModel.CapturePresetPreviews = ShortcutPresetPicturesToggle.IsOn;
+        SyncOverlaySettings();
+    }
+
+    // Written only when the user agrees; the switch shows what the file says meanwhile.
+    private void OnShaderCacheToggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || ShortcutShaderCacheToggle.IsOn == ViewModel.LoaderCachesShaders) return;
+        ViewModel.Request(ShortcutPageAction.SetLoaderShaderCache, ShortcutShaderCacheToggle.IsOn);
         SyncOverlaySettings();
     }
 
@@ -430,6 +440,8 @@ public sealed partial class ShortcutsPage : UserControl
             case nameof(ShortcutPageViewModel.LoaderAutoSaveChoices):
             case nameof(ShortcutPageViewModel.LoaderAutoSaveSeconds):
             case nameof(ShortcutPageViewModel.LoaderAutoSaveNote):
+            case nameof(ShortcutPageViewModel.LoaderCachesShaders):
+            case nameof(ShortcutPageViewModel.LoaderShaderCacheNote):
                 SyncOverlaySettings();
                 break;
             case nameof(ShortcutPageViewModel.InputMode):
@@ -483,6 +495,9 @@ public sealed partial class ShortcutsPage : UserControl
             ShortcutAutoSavePicker.SelectedItem = ViewModel.LoaderAutoSaveChoices.FirstOrDefault(choice => choice.Seconds == ViewModel.LoaderAutoSaveSeconds);
             ShortcutAutoSavePicker.IsEnabled = ViewModel.LoaderAutoSaveSeconds is not null;
             ShortcutsAutoSaveCard.Description = ViewModel.LoaderAutoSaveNote;
+            ShortcutShaderCacheToggle.IsOn = ViewModel.LoaderCachesShaders == true;
+            ShortcutsShaderCacheCard.IsEnabled = ViewModel.LoaderCachesShaders is not null;
+            ShortcutsShaderCacheCard.Description = ViewModel.LoaderShaderCacheNote;
             // Text-only slots only matter while the overlay shows slots.
             ShortcutsCompactSlotsCard.IsEnabled = ViewModel.OverlaySlotSwitchEnabled;
             ShortcutsOverlayLookExpander.Description = T("ShortcutPanel.OverlayLookSummary",

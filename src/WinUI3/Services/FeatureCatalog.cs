@@ -163,6 +163,8 @@ internal static class FeatureCatalog
             "ShortcutsFollowExpander", null, "", null),
         new("KeySending", 6, PrimarySection.Shortcuts, "\uE92E", T("Features.KeySending"), T("Features.KeySending.Where"), T("Features.KeySending.Words"),
             "ShortcutsSendingExpander", null, "", null),
+        new("ShaderCache", 6, PrimarySection.Shortcuts, "\uE916", T("ShaderCache.Title"), T("Features.KeySending.Where"), T("ShaderCache.Words"),
+            "ShortcutsSendingExpander", null, "", null),
         new("Elevate", 6, PrimarySection.Shortcuts, "\uE7EF", T("Features.Elevate"), T("Features.Elevate.Where"), T("Features.Elevate.Words"),
             "ShortcutsElevateButton", null, "", null),
         new("TargetWindow", 6, PrimarySection.Shortcuts, "\uE7C4", T("Features.TargetWindow"), T("Features.TargetWindow.Where"), T("Features.TargetWindow.Words"),

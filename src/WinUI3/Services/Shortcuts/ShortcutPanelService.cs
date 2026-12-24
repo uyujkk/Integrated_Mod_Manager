@@ -195,6 +195,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case ShortcutPageAction.SetLoaderAutoSave when request.Argument is int seconds:
                 _ = _runUiAction("Change loader auto-save interval", () => _services.Slots.SetLoaderAutoSaveAsync(seconds));
                 break;
+            case ShortcutPageAction.SetLoaderShaderCache when request.Argument is bool keep:
+                _ = _runUiAction("Change the loader's shader cache", () => _services.Slots.SetLoaderShaderCacheAsync(keep));
+                break;
             case ShortcutPageAction.RecordActionHotkey when request.Argument is bool recording: RecordActionHotkey(recording); break;
             case ShortcutPageAction.SetActionHotkey when request.Argument is OverlayHotkeyBinding chosen: SetActionHotkey(chosen.Action, chosen.Chord); break;
             case ShortcutPageAction.ClearActionHotkey when request.Argument is OverlayHotkeyAction cleared:
