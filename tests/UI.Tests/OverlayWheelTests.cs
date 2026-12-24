@@ -26,8 +26,15 @@ public sealed class OverlayWheelTests
 
     private static void WaitUntil(Func<bool> condition, string what, Func<string>? state = null, int seconds = 15)
     {
+        // One wheel closes when the next one opens: what is read just then may be gone, and is read again,
+        // as is a file the app is just replacing.
+        bool Holds()
+        {
+            try { return condition(); }
+            catch (Exception ex) when (ex is FlaUI.Core.Exceptions.PropertyNotSupportedException or COMException or IOException) { return false; }
+        }
         var watch = Stopwatch.StartNew();
-        while (!condition())
+        while (!Holds())
         {
             if (watch.ElapsedMilliseconds > seconds * 1000) throw new TimeoutException(what + (state is null ? string.Empty : " — " + state()));
             Thread.Sleep(50);
@@ -68,7 +75,8 @@ public sealed class OverlayWheelTests
     }
 
     // Chooses the test's window on the overlay, shows TestModA there, closes the overlay and brings the window to the front.
-    private static void ToTheGame(AppSession app)
+    // Armed, the manager may send keys to it.
+    private static void ToTheGame(AppSession app, bool armed = false)
     {
         Window? Overlay() => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal));
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
@@ -82,6 +90,12 @@ public sealed class OverlayWheelTests
         Thread.Sleep(500);
         picker.Items.First(entry => entry.Name.Contains(TestTargetWindow.Title, StringComparison.Ordinal)).Patterns.SelectionItem.Pattern.Select();
         picker.Collapse();
+        if (armed)
+        {
+            AutomationElement send = AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlaySendSwitch"), "the send switch");
+            if (send.Patterns.Toggle.Pattern.ToggleState.Value != FlaUI.Core.Definitions.ToggleState.On) send.Patterns.Toggle.Pattern.Toggle();
+            Thread.Sleep(300);
+        }
         AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName("TestModA")), "TestModA"));
         AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayCloseButton"), "close"));
         BackToTheGame(app);
@@ -285,6 +299,87 @@ public sealed class OverlayWheelTests
             app.AssertNoErrors();
         }
         finally { Keyboard.Release(Key); }
+    }
+
+    // Staying on a Mod opens its presets. Letting go there at once is still the Mod alone; a preset switches to the Mod, writes
+    // its values and reloads the game once for both. The middle goes back, and nothing is sent while switching is off.
+    [Fact]
+    public void TheWheel_OpensAModsPresets_AndUsesModAndPresetWithOneReload()
+    {
+        string keys = Path.Combine(Path.GetTempPath(), "imm-ui-keys-" + Guid.NewGuid().ToString("N") + ".txt");
+        using var target = TestTargetWindow.Start(keys);
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            foreach (JsonNode? slot in shell["ModPersistentSlots"]!.AsArray())
+                foreach (JsonNode? value in slot!["Values"]!.AsArray()) value!["Variable"] = "$" + (string?)value["Variable"];
+            shell["CopyDeployments"] = new JsonArray();
+            Configure(shell, session, ["TestModA", "TestModB"]);
+        }).Start();
+        string userIni = Path.Combine(app.TestData, "Loader", "d3dx_user.ini");
+        string Hair() => File.ReadAllLines(userIni).Single(line => line.StartsWith(@"$\Mods\TestModA\mod.ini\hair = ", StringComparison.OrdinalIgnoreCase)).Split('=')[1].Trim();
+        int Reloads() => TestTargetWindow.KeysIn(keys).Count(key => key == "F10");
+        string Now() => State(app) + $"; hair {Hair()}, reloads {Reloads()}; entries {string.Join(",", Entries())}; note '{Text(Wheel(app), "OverlayWheelNote")}'";
+        string[] Entries() => [.. Wheel(app)?.FindAllDescendants(cf => cf.ByAutomationId("OverlayWheelEntry")).Select(entry => entry.Name) ?? []];
+        // The start's scan gives every Mod a slot with its own values: last on TestModA's wheel, and no preset of TestModB's.
+        app.WaitForSaved(saved => saved["DefaultSlotSeeds"]?["ui-repository"]?.AsArray().Count == 2, "both Mods have their Default slot");
+        string stay = app.Text("Wheel.StayForPresets").Replace("{0}", "4");
+        ToTheGame(app, armed: true);
+        void OpenPresets()
+        {
+            Mouse.Position = new Point(700, 520);
+            AutomationElement wheel = Hold(app);
+            Assert.Equal(2, Entries().Length);
+            Assert.EndsWith("TestModA ›", Entries()[0]);
+            // Marked while it is the one in use, and without an arrow: it has only its own values.
+            Assert.EndsWith("TestModB", Entries()[1]);
+            PointAt(wheel, 0, -.35);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelNote") is { } note && note.EndsWith(stay, StringComparison.Ordinal) || Entries().Length == 4, "the note on presets", Now);
+            WaitUntil(() => Entries().Length == 4, "the presets", Now);
+        }
+        try
+        {
+            // The Mod alone, by letting go as soon as its presets are there.
+            string before = Hair();
+            OpenPresets();
+            Assert.Equal(["Battle", "Casual", "Everyday", app.Text("PersistentSlots.DefaultSlotName")], Entries());
+            Assert.Equal("TestModA", Text(Wheel(app), "OverlayWheelChoice"));
+            Assert.Equal(app.Text("Wheel.ModOnly"), Text(Wheel(app), "OverlayWheelNote"));
+            app.Capture("Wheel-presets");
+            LetGo(app);
+            WaitUntil(() => Loaded(app).SequenceEqual(["TestModA"]), "TestModA switched to", Now);
+            Thread.Sleep(1000);
+            Assert.Equal((before, 0), (Hair(), Reloads()));
+
+            // Back to the Mods from the middle, and to the other Mod.
+            OpenPresets();
+            Assert.Contains("● Everyday", Entries());
+            PointAt(Wheel(app)!, 0, .02);
+            WaitUntil(() => Entries().Length == 2, "back to the Mods", Now);
+            PointAt(Wheel(app)!, 0, .35);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "TestModB", "TestModB marked", Now);
+            LetGo(app);
+            WaitUntil(() => Loaded(app).SequenceEqual(["TestModB"]), "TestModB switched to", Now);
+            Thread.Sleep(1000);
+
+            // Mod and preset at once: "Casual" is the second of four, on the right.
+            OpenPresets();
+            PointAt(Wheel(app)!, .35, 0);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "Casual", "Casual marked", Now);
+            LetGo(app);
+            WaitUntil(() => Loaded(app).SequenceEqual(["TestModA"]) && Hair() == "0", "TestModA with Casual", Now);
+            WaitUntil(() => Reloads() == 1, "one reload", Now);
+            WaitUntil(() => !File.GetAttributes(userIni).HasFlag(FileAttributes.ReadOnly), "the loader's file writable again", Now, 20);
+            Thread.Sleep(1000);
+            Assert.Equal(1, Reloads());
+            Assert.True(app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal)) is null or { IsOffscreen: true }, "the overlay stayed closed — " + Now());
+            app.AssertNoErrors();
+        }
+        finally
+        {
+            Keyboard.Release(Key);
+            File.Delete(keys);
+        }
     }
 
     // One side button held for the wheel, the other one for the overlay: both only in the game's window.

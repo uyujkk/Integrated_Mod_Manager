@@ -292,8 +292,14 @@ internal sealed partial class SlotService(AppServices services)
     // some (OV-02). Reading them sends nothing.
     internal ModPersistentSlot[] SavedSlots(out string? modPath)
     {
-        WorkspaceRepository? repository = GetSelectedRepository();
         modPath = _shortcuts.SelectedMod?.Path;
+        return SlotsOf(modPath);
+    }
+
+    /// <summary>A Mod's saved slots, by name.</summary>
+    internal ModPersistentSlot[] SlotsOf(string? modPath)
+    {
+        WorkspaceRepository? repository = GetSelectedRepository();
         string? relative = TryGetCurrentModRelativePath(repository, modPath);
         return repository is null || relative is null ? [] : Items
             .Where(slot => slot.RepositoryId == repository.Id && string.Equals(slot.ModRelativePath, relative, StringComparison.OrdinalIgnoreCase))

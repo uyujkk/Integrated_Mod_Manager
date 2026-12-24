@@ -35,9 +35,16 @@ internal static class FileDialogs
         Thread.Sleep(1500);
         if (FileDialog(app, process) is not null)
         {
-            Box().Patterns.Value.Pattern.SetValue(string.Empty);
-            Thread.Sleep(300);
-            Open().Click();
+            try
+            {
+                Box().Patterns.Value.Pattern.SetValue(string.Empty);
+                Thread.Sleep(300);
+                Open().Click();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && FileDialog(app, process) is null)
+            {
+                // It had the path already and was only slow to close.
+            }
         }
         WaitUntil(() => FileDialog(app, process) is null, "the file dialog closed");
     }
