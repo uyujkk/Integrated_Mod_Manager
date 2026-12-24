@@ -791,7 +791,7 @@ internal sealed partial class ShortcutOverlayController
 
     // OV-14: the check comes first. With nothing to know it runs at once; otherwise the user reads it and goes on or
     // cancels, and cancelling writes nothing.
-    // Stepping (OV-17) runs a replace with nothing else to know at once.
+    // Stepping (OV-17) runs a change that leaves nothing to decide at once.
     private async Task BeginModToggleAsync(ShortcutModOption? target = null, bool stepping = false)
     {
         if ((target ?? _galleryCurrent) is not { } current || _modToggleBusy) return;
@@ -802,12 +802,12 @@ internal sealed partial class ShortcutOverlayController
             OverlayModToggleCheck check = await _actions.CheckModToggleAsync(current.Path);
             // The browsed Mod changed while reading: this check is for another one.
             if (!string.Equals((_shortcuts.SelectedMod ?? _galleryCurrent)?.Path, current.Path, StringComparison.OrdinalIgnoreCase)) return;
-            if (check.CanRun && (check.Lines.Count == 0 || stepping && check.OnlyReplaces))
+            if (check.CanRun && (check.Lines.Count == 0 || stepping && check.NothingToDecide))
             {
                 await RunModToggleAsync(current.Path, OverlayModGallery.NameOf(Path.GetFileName(current.Path)), check);
                 return;
             }
-            ShowModCheck(current.Path, [check.Title, .. check.Lines], check);
+            ShowModCheck(current.Path, [check.Title, .. check.Lines], check with { Note = null });
         }
         catch (Exception exception)
         {

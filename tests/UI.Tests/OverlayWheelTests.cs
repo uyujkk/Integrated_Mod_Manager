@@ -51,12 +51,15 @@ public sealed class OverlayWheelTests
     private static string State(AppSession app) => $"loaded {string.Join(",", Loaded(app))}; wheel {Wheel(app)?.BoundingRectangle} '{Text(Wheel(app), "OverlayWheelChoice")}'; "
         + $"mouse {Mouse.Position}, cursor {CursorFlags()}; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
 
-    private static AppSession Start(params string[] starred) => AppSession.Configured((shell, session) =>
+    private static AppSession Start(params string[] starred) => Start(_ => { }, starred);
+
+    private static AppSession Start(Action<AppSession> prepare, params string[] starred) => AppSession.Configured((shell, session) =>
     {
         shell["Repositories"]![0]!["UseDirectoryLinks"] = true;
         foreach (string folder in Directory.GetDirectories(Path.Combine(session.TestData, "Loader", "Mods"))) Directory.Delete(folder, recursive: true);
         shell["OverlayActionHotkeys"] = new JsonArray(new JsonObject { ["Action"] = 10, ["Modifiers"] = 7, ["Key"] = 0x75 });
         shell["OverlayFavoriteMods"] = new JsonArray([.. starred.Select(mod => (JsonNode)new JsonObject { ["RepositoryId"] = "ui-repository", ["RelativePath"] = @"TestCharacter\" + mod })]);
+        prepare(session);
     }).Start();
 
     // Chooses the test's window on the overlay, shows TestModA there, closes the overlay and brings the window to the front.
@@ -197,6 +200,47 @@ public sealed class OverlayWheelTests
             // Esc was taken only while the wheel was open, and the overlay's own hotkey is still there.
             Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
             WaitUntil(() => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal)) is { IsOffscreen: false }, "the overlay's own hotkey", Now);
+            app.AssertNoErrors();
+        }
+        finally { Keyboard.Release(Key); }
+    }
+
+    // Seen in a real game: another character's Mod uses the same key, and the wheel asked every time. That changes nobody's
+    // look, so it is only said with the result; the same game resource still asks first.
+    [Fact]
+    public void TheWheel_SwitchesAtOnce_WhenOnlyShortcutsAreShared()
+    {
+        using var target = TestTargetWindow.Start();
+        using AppSession app = Start(session =>
+        {
+            string other = Path.Combine(session.TestData, "Loader", "Mods", "Other");
+            Directory.CreateDirectory(other);
+            // TestModB's key, and the resource TestModA overrides.
+            File.WriteAllText(Path.Combine(other, "other.ini"), "[KeyOther]\nkey = s\ntype = cycle\n$other = 0,1\n[TextureOverrideOther]\nhash = 1234abcd\n");
+            File.WriteAllText(Path.Combine(session.TestData, "ModRepository", "TestCharacter", "TestModA", "mod.ini"), "[TextureOverrideA]\nhash = 1234abcd\n");
+        }, "TestModA", "TestModB");
+        string Now() => State(app);
+        Window? Overlay() => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal));
+        string[] Lines() => Overlay()?.FindAllDescendants(cf => cf.ByAutomationId("OverlayModCheckLine")).Select(line => line.Name).ToArray() ?? [];
+        ToTheGame(app);
+        try
+        {
+            Mouse.Position = new Point(700, 520);
+            AutomationElement wheel = Hold(app);
+            PointAt(wheel, 0, .35);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "TestModB", "TestModB marked", Now);
+            LetGo(app);
+            WaitUntil(() => Loaded(app).SequenceEqual(["Other", "TestModB"]), "TestModB switched to", () => string.Join(" / ", Lines()) + "; " + Now());
+            Thread.Sleep(1000);
+            Assert.True(Overlay() is null or { IsOffscreen: true }, "the overlay stayed closed — " + Now());
+
+            Mouse.Position = new Point(700, 520);
+            wheel = Hold(app);
+            PointAt(wheel, 0, -.35);
+            WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "TestModA", "TestModA marked", Now);
+            LetGo(app);
+            WaitUntil(() => Lines().Contains(app.Text("IniConflicts.OverrideTheSameGameResourcesWhen")), "the overlay asks", () => string.Join(" / ", Lines()) + "; " + Now());
+            Assert.Equal(["Other", "TestModB"], Loaded(app));
             app.AssertNoErrors();
         }
         finally { Keyboard.Release(Key); }

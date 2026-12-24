@@ -1322,6 +1322,7 @@
   "Overlay.ToggleForeignLink": "加载器里的 {0} 是指向别处（{1}）的链接。浮窗不会处理它，请在主窗口里启用或停用。",
   "Overlay.ToggleMore": "……还有 {0} 项，完整列表见主窗口",
   "Overlay.ToggleReplacesSiblings": "同角色只能启用一个，会先停用：{0}",
+  "Overlay.SharedKeysNote": "和 {0} 有相同的快捷键，按一次会同时触发。",
   "Overlay.ToggleKeepsSiblings": "这些同角色文件夹不是 IMM 放进去的，不会停用，可能仍会影响外观：{0}",
   "Overlay.ToggleRunning": "正在处理 {0}…",
   "Overlay.RestoreOriginal": "恢复原皮",

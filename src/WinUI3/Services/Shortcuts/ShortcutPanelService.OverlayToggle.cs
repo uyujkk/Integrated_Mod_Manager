@@ -40,7 +40,20 @@ internal sealed partial class ShortcutPanelService
             lines.AddRange(found.Take(OverlayConflictLines).Select(line => "• " + line));
             if (found.Count > OverlayConflictLines) lines.Add(T("Overlay.ToggleMore", found.Count - OverlayConflictLines));
         }
-        return new(enable, title, lines, true, plan, replaces, OnlyReplaces: replaces && lines.Count == 1);
+        return new(enable, title, lines, true, plan, replaces,
+            NothingToDecide: !(enable && plan.KeptSiblings.Count > 0) && OnlySharedKeys(plan.FileConflicts, plan.IniConflicts),
+            Note: SharedKeysNote(plan.IniConflicts));
+    }
+
+    // A key several Mods use changes nobody's look, and Mods of different characters share keys all the time.
+    private static bool OnlySharedKeys(IReadOnlyList<string> files, IEnumerable<ModIniConflictSummary> ini)
+        => files.Count == 0 && ini.All(conflict => conflict.Kind == ModIniConflictKind.Shortcut);
+
+    private static string? SharedKeysNote(IEnumerable<ModIniConflictSummary> ini)
+    {
+        string[] mods = [.. ini.Where(conflict => conflict.Kind == ModIniConflictKind.Shortcut).Select(conflict => conflict.InstalledModName).Distinct(StringComparer.OrdinalIgnoreCase)];
+        return mods.Length == 0 ? null
+            : T("Overlay.SharedKeysNote", string.Join(T("Common.ListSeparator"), mods.Take(OverlayConflictLines)) + (mods.Length > OverlayConflictLines ? "…" : string.Empty));
     }
 
     bool IShortcutOverlayActions.SwitchesOnStep(ShortcutModOption option)
@@ -99,7 +112,7 @@ internal sealed partial class ShortcutPanelService
 
     private async Task<ModToggleOutcome> RunModToggleCheckAsync(OverlayModToggleCheck check)
     {
-        if (check.Plan is OutfitApplyPlan outfit) return await RunOutfitAsync(outfit);
+        if (check.Plan is OutfitApplyPlan outfit) return await RunOutfitAsync(outfit, check.Note);
         if (check.Plan is UndoLastPlan undo)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;
@@ -133,6 +146,7 @@ internal sealed partial class ShortcutPanelService
         }
         if (check.Plan is not ModTogglePlan plan) return new(false);
         ModToggleOutcome outcome = await _services.ModToggle.RunCheckedAsync(plan);
+        if (outcome.Succeeded && check.Note is { } note) outcome = outcome with { Message = outcome.Message + "\n" + note };
         string text = outcome.Message ?? string.Empty;
         if (_services.IsClosing) return outcome;
         // The overlay keeps showing the Mod it changed, also once it is disabled; the window's own refresh moves on

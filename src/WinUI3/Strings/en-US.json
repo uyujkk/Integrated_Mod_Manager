@@ -1322,6 +1322,7 @@
   "Overlay.ToggleForeignLink": "{0} in the loader folder is a link to somewhere else ({1}). The overlay leaves it alone; enable or disable this Mod in the main window.",
   "Overlay.ToggleMore": "…and {0} more; the main window lists them all",
   "Overlay.ToggleReplacesSiblings": "Only one Mod of this character can be enabled, so this first disables: {0}",
+  "Overlay.SharedKeysNote": "Shares shortcuts with {0}; one press triggers both.",
   "Overlay.ToggleKeepsSiblings": "These folders of the character were not put there by IMM, so they stay and may still change how it looks: {0}",
   "Overlay.ToggleRunning": "Working on {0}…",
   "Overlay.RestoreOriginal": "Original look",
