@@ -36,7 +36,7 @@ Turn state capture off to save only the enabled set. The left panel lists this r
 
 - With directory links, if the preset enables several Mods of a single-selection character, you are asked first.
 - Unknown target folders, namespace conflicts, duplicate deployment names or concurrent changes stop the restore and leave things as they were.
-- Restoring never rewrites a Mod's original INI and never sends keys to the game.
+- Restoring never rewrites a Mod's original INI. In the main window it sends no keys to the game; the overlay's **Presets** page can apply a preset too, see [Shortcut panel and overlay](./Shortcut-Panel.md).
 
 ## Outfits of one character
 

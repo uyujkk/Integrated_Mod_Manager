@@ -117,7 +117,9 @@ internal sealed partial class ShortcutPanelService
         try { return outcome = await ChangeModsAsync(check); }
         finally
         {
-            RefreshGameAfter(_gameRefresh.End(outcome.Succeeded), outcome.Message);
+            int? ticket = _gameRefresh.End(outcome.Succeeded);
+            // Restored values went to the game with the reload key already; another would make the loader save over them.
+            RefreshGameAfter(check.Plan is CombinationApplyPlan { WithValues: true } ? null : ticket, outcome.Message);
             if (outcome.Succeeded) OfferWheelAfterSwitches();
         }
     }
@@ -125,6 +127,7 @@ internal sealed partial class ShortcutPanelService
     private async Task<ModToggleOutcome> ChangeModsAsync(OverlayModToggleCheck check)
     {
         if (check.Plan is OutfitApplyPlan outfit) return await RunOutfitAsync(outfit, check.Note);
+        if (check.Plan is CombinationApplyPlan combination) return await RunCombinationAsync(combination);
         if (check.Plan is UndoLastPlan undo)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;

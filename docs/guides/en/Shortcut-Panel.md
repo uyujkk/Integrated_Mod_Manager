@@ -57,7 +57,11 @@ The page is one column of cards. At the top are the Mod, the target game window 
 - When restoring a state slot or a whole `d3dx_user.ini` snapshot in the main window, you can also check "The game is running: send F10 to the game window after writing" instead of closing the game.
 - Hot apply relies on the loader re-reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 does not arrive, the loader overwrites the written values when the game exits; the status line says so.
 - More on [state slots](./State-Slots.md) and [combination presets](./Combination-Presets.md).
-- Restoring combination presets, repository settings, online downloads and other actions that need the game closed or several confirmations stay in the main window.
+- **Applying a combination preset:** open one on the **Presets** page and choose **Apply**. The overlay first says how many Mods it enables and disables and lists conflicts; only the button under that changes anything.
+  - In Endfield it can also **Change the Mods and restore values**: choose the game window and turn on **Send** first. It makes a backup, writes the values and sends F10 once. Values changed in the game but not yet saved with F10 are lost.
+  - Restoring values while other games run has not been checked, so there the overlay changes only the Mods. Use **Open in the main window** and restore the values with the game closed.
+  - When a step fails, the Mods and values go back to what they were and the overlay says why. External folders in the way and missing Mods are also dealt with in the main window.
+- Repository settings, online downloads and other actions that need the game closed or several confirmations stay in the main window.
 
 The overlay supports windowed and borderless full-screen modes; whether it shows over exclusive full screen depends on the game.
 

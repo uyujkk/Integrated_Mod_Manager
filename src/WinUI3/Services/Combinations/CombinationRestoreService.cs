@@ -22,8 +22,9 @@ internal sealed record CombinationConflicts(IReadOnlyList<string> Files, IReadOn
 /// What a restore did: whether it started changing folders and was committed, what it restored, and when it failed,
 /// what it put back and what to tell the user (each line of the message).
 /// </summary>
+/// <param name="WrittenState">What the loader's file holds after its values were written; null when none were.</param>
 internal sealed record CombinationRestoreOutcome(bool Started, bool Committed, int Mods, int Values, string? StateBackup, string RecordsNote,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors, byte[]? WrittenState = null);
 
 /// <summary>
 /// Restoring a combination preset, out of the Mod workspace page so the overlay can run the same flow (OV-25): the
@@ -198,7 +199,8 @@ internal sealed class CombinationRestoreService(AppServices services)
                 : ReviewMarksSaved.InSettings;
             _services.ShortcutPanel.RecordCombinationUse(repository, plan.ProfileId, plan.ProfileName, plan.Character);
             await _services.ShortcutPanel.RefreshDeployedModsAsync();
-            return new(true, true, actual.Count, runtimePlan?.Values.Count ?? 0, stateBackup, _services.Install.RecordsNotSavedNote(recordsSaved, affected), []);
+            return new(true, true, actual.Count, runtimePlan?.Values.Count ?? 0, stateBackup, _services.Install.RecordsNotSavedNote(recordsSaved, affected), [],
+                runtimePlan?.Edit.UpdatedBytes);
         }
         catch (Exception ex)
         {
