@@ -46,6 +46,13 @@ internal sealed record OverlayRecentUse(
 internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
     bool Restores = false, bool NothingToDecide = false, bool Undoes = false, bool Wears = false, string? Note = null);
 
+/// <param name="ManagerStart">When the manager starts, and the game does not run yet.</param>
+/// <param name="GameStart">When the game starts.</param>
+/// <param name="Entrance">When a character comes into the field, for those that take part.</param>
+/// <param name="CharacterTakesPart">The character shown is one of them.</param>
+/// <param name="Last">What happened the last time; null before the first.</param>
+internal sealed record OverlayAutomaticShuffle(bool ManagerStart, bool GameStart, bool Entrance, bool CharacterTakesPart, int CooldownSeconds, string? Last);
+
 /// <summary>What applying a combination preset from the overlay would do (OV-29).</summary>
 /// <param name="Lines">What to know first: the change, conflicts, and what cannot be done here.</param>
 /// <param name="Whole">Its Mods and values; null when the preset has no values or they cannot be restored here.</param>
@@ -110,6 +117,11 @@ internal interface IShortcutOverlayActions
 
     /// <summary>Holds the timed shuffle, or lets it go on with a whole interval.</summary>
     void PauseTimedShuffle(bool pause);
+
+    /// <summary>When random Mods come by themselves in the selected repository, for the character shown (OV-35, OV-36).</summary>
+    OverlayAutomaticShuffle AutomaticShuffle(string? character);
+
+    void SetAutomaticShuffle(OverlayAutomaticShuffle choice, string? character);
 
     /// <summary>The user does not want the game refreshed after every switch (OV-21); the overlay does not ask again.</summary>
     void DeclineRefreshAfterSwitch();

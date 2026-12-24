@@ -57,7 +57,12 @@ The page is one column of cards. At the top are the Mod, the target game window 
 - When restoring a state slot or a whole `d3dx_user.ini` snapshot in the main window, you can also check "The game is running: send F10 to the game window after writing" instead of closing the game.
 - Hot apply relies on the loader re-reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 does not arrive, the loader overwrites the written values when the game exits; the status line says so.
 - More on [state slots](./State-Slots.md) and [combination presets](./Combination-Presets.md).
-- **Timed shuffle:** on the **Mods** page, open the arrow beside the shuffle button and choose how often a random Mod comes (5, 10, 15, 30 or 60 minutes). It is off by default.
+- **Automatic shuffle:** on the **Mods** page, open the arrow beside the shuffle button and unfold **Automatic shuffle** at the bottom. Everything in it is off by default; the heading says how many are on, and the last result stands below.
+  - **When the manager starts, for every character:** each character with one enabled Mod gets another one; those without stay as they are. It is one change for all of them, so **Undo last change** takes it back as a whole. Nothing is switched while the game is running already, or while the repository or the game's Mod folder is not ready.
+  - **When the game starts, for every character:** once the game has started and its window is in front, the Mods are switched and the game is refreshed, once for each start.
+  - **When a character comes in:** needs character follow. Choose who takes part; a character counts after it was recognised for a few seconds, and after a switch nothing more is switched for the time you set (1 to 30 minutes, 5 by default). Nothing is switched while a character is locked, and fast changes of the character switch nothing.
+  - The last two are only for Endfield so far; they also turn on **Refresh the game after switching**.
+- **Timed shuffle:** in the same place, choose how often a random Mod comes (5, 10, 15, 30 or 60 minutes). It is off by default.
   - The time counts only while the game window is in front. In another window, while the computer sleeps or while something else is being changed, nothing is switched; back in the game the time starts again, and nothing is made up for.
   - It picks among the shown character's Mods and follows **Only starred Mods** and your exclusions. Mods with something for you to decide, such as a conflict, are passed over.
   - While it is on, the page says when the next one comes, with buttons to pause or stop it. A switch that fails pauses it and says why.

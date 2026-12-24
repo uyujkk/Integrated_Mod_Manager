@@ -378,6 +378,7 @@ internal sealed partial class ShortcutPanelService
                 : role is not null && _followGuessed is { } guessed && guessed.Equals(shown, StringComparison.OrdinalIgnoreCase) ? GuessedStatus(guessed)
                 : status;
             if (follow is not null) ShowFollowedCharacter(follow);
+            LookForEntrance(role);
         }
         catch (Exception ex) { _characterMatcher.Reset(); if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
         finally { _lookingAtCharacter = false; }

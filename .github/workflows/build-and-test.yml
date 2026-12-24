@@ -39,13 +39,13 @@ jobs:
       ui-tests: ${{ steps.ui-tests.outputs.matrix }}
     steps:
       # The UI tests start the built app on the runner's desktop and drive it with UI Automation, one test at a
-      # time. All of them take three runners about eight minutes each; on a pull request they mostly failed on
+      # time. All of them take four runners about eleven minutes each; on a pull request they mostly failed on
       # timing rather than on the change, so a pull request runs the smoke tests (every page opens, first
       # install, settings, shortcuts, the dashboard and page switching) on one runner. The rest run on main
       # after the merge, by hand, and before every release (release.yml).
-      # The full run is split by test class: part 3 takes every class the first two do not name, so a new test
-      # class always runs somewhere; a class moved into part 1 or 2 must also be added to part 3's exclusions,
-      # or it runs twice.
+      # The full run is split by test class: part 4 takes every class the others do not name, so a new test
+      # class always runs somewhere; what the others name is left out there by itself. A part that
+      # nears its time limit gives classes to a shorter one.
       - name: Choose the UI tests
         id: ui-tests
         shell: pwsh
@@ -53,12 +53,14 @@ jobs:
           $parts = if ('${{ github.event_name }}' -eq 'pull_request') {
             @(@{ id = 'smoke'; name = 'smoke'; filter = 'FullyQualifiedName~.SmokeTests.|FullyQualifiedName~.PageHostTests.' })
           } else {
-            $first = '.SmokeTests.', '.OnlineTests.', '.GameBananaPageTests.'
+            $first = '.SmokeTests.', '.OnlineTests.', '.GameBananaPageTests.', '.OnlineFilterTests.', '.OverlayCombinationTests.', '.OverlayRefreshTests.', '.OverlayTwoKeysTests.'
             $second = '.DiscoverabilityTests.', '.PageHostTests.', '.StateSlotTests.', '.ShortcutActionTests.', '.CombinationPresetTests.'
+            $third = '.OverlayAutomaticShuffleTests.', '.OverlayTimedShuffleTests.', '.OverlayToggleTests.', '.OutfitTests.'
             @(
-              @{ id = 'part1'; name = 'part 1 of 3'; filter = ($first | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
-              @{ id = 'part2'; name = 'part 2 of 3'; filter = ($second | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
-              @{ id = 'part3'; name = 'part 3 of 3'; filter = ($first + $second | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&' }
+              @{ id = 'part1'; name = 'part 1 of 4'; filter = ($first | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part2'; name = 'part 2 of 4'; filter = ($second | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part3'; name = 'part 3 of 4'; filter = ($third | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part4'; name = 'part 4 of 4'; filter = ($first + $second + $third | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&' }
             )
           }
           # Built item by item: ConvertTo-Json turns a list of one into a single object.
