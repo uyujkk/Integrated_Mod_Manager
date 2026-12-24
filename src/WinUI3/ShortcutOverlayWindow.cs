@@ -303,6 +303,9 @@ internal sealed class ShortcutOverlayWindow : Window
 
     private void UpdateDragRegions()
     {
+        // The layout still changes while the window closes, and there is no window to tell any more: that ended the app while
+        // it was closing, before the settings were saved.
+        if (closed || AppWindow is not { } window) return;
         FrameworkElement shown = ball ?? titleBar;
         if (shown.XamlRoot is null || shown.ActualWidth <= 0) return;
         double scale = shown.XamlRoot.RasterizationScale;
@@ -317,7 +320,7 @@ internal sealed class ShortcutOverlayWindow : Window
         if (caption.SequenceEqual(lastCaption) && passthrough.SequenceEqual(lastPassthrough)) return;
         lastCaption = caption;
         lastPassthrough = passthrough;
-        InputNonClientPointerSource source = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        if (InputNonClientPointerSource.GetForWindowId(window.Id) is not { } source) return;
         if (caption.Length == 0) source.ClearRegionRects(NonClientRegionKind.Caption);
         else source.SetRegionRects(NonClientRegionKind.Caption, caption);
         source.SetRegionRects(NonClientRegionKind.Passthrough, passthrough);
