@@ -161,7 +161,8 @@ internal sealed class OverlayLook
             Set(_edge, control + "BorderBrush", control + "BorderBrushDisabled");
             Set(_accent, control + "BorderBrushPointerOver", control + "BorderBrushPressed");
         }
-        Set(ElementBrush, "SplitButtonBackground", "SplitButtonBackgroundDisabled", "TextControlBackground");
+        // The search box keeps its colours while it is typed in: its own ones are the app's.
+        Set(ElementBrush, "SplitButtonBackground", "SplitButtonBackgroundDisabled", "TextControlBackground", "TextControlBackgroundFocused");
         Set(HoverBrush, "SplitButtonBackgroundPointerOver", "SplitButtonBackgroundPressed", "TextControlBackgroundPointerOver");
         Set(_edge, "SplitButtonBorderBrushDivider", "TextControlBorderBrush");
         Set(_accent, "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "SelectorBarItemPillFill",

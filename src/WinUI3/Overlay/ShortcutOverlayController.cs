@@ -203,7 +203,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                     // A language rebuild may already have opened a replacement overlay.
                     if (!ReferenceEquals(Window, overlay)) return;
                     Window = null; _shortcuts.OverlayVisible = false; _clickThrough = false;
-                    _guideLayer = null; _guideIndex = -1;
+                    _guideMotion?.Stop(); _guideMotion = null;
+                    _guideLayer = null; _guideIndex = -1; _firstGuide = false;
                     _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
                     _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
                 };
@@ -1207,6 +1208,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Refresh(bindingsChanged: true);
             return;
         }
+        // The mouse could not reach the tour's buttons any more.
+        if (enabled && IsGuiding) FinishGuide();
         _clickThrough = enabled;
         Window.SetClickThrough(enabled);
         // The status row is hidden in the compact view, and this is the one thing that must stay visible.

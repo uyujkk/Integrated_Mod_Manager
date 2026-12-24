@@ -226,21 +226,33 @@ public sealed class OverlayWheelTests
 
     // Seen in a real game: in two of the three styles the wheel did not come up at all with Windows' animations on.
     [Theory]
-    [InlineData("industrial")]
-    [InlineData("glass")]
-    [InlineData("refined")]
-    public void TheWheel_ComesUpInEveryStyle_AndMarksAnEntry(string style)
+    [InlineData("industrial", false)]
+    [InlineData("glass", false)]
+    [InlineData("refined", false)]
+    [InlineData("heavy", false)]
+    [InlineData("industrial", true)]
+    public void TheWheel_ComesUpInEveryStyle_AndMarksAnEntry(string style, bool reduceMotion)
     {
         using var target = TestTargetWindow.Start();
         using AppSession app = AppSession.Configured((shell, session) =>
         {
             Configure(shell, session, ["TestModA", "TestModB"]);
             shell["ShortcutOverlayStyle"] = style;
+            shell["ThemePreference"] = "dark";
+            shell["ReduceMotion"] = reduceMotion;
         }).Start();
         ToTheGame(app);
         try
         {
+            // Over the light test window. Its texts can be read even while nothing of it is seen, so its picture counts.
+            Mouse.Position = new Point(680, 530);
+            Thread.Sleep(300);
+            using CaptureImage without = Capture.Rectangle(new Rectangle(630, 480, 100, 100));
             AutomationElement wheel = Hold(app);
+            Thread.Sleep(reduceMotion ? 100 : 500);
+            using CaptureImage shown = Capture.Rectangle(new Rectangle(630, 480, 100, 100));
+            int changed = Enumerable.Range(0, 400).Count(at => Math.Abs(without.Bitmap.GetPixel(at % 20 * 5, at / 20 * 5).GetBrightness() - shown.Bitmap.GetPixel(at % 20 * 5, at / 20 * 5).GetBrightness()) > .1);
+            Assert.True(changed > 300, $"the wheel is seen: {changed} of 400 points changed");
             PointAt(wheel, 0, .35);
             WaitUntil(() => Text(Wheel(app), "OverlayWheelChoice") == "TestModB", "TestModB marked", () => State(app));
             PointAt(wheel, 0, .02);
@@ -480,7 +492,7 @@ public sealed class OverlayWheelTests
                 AutomationElement wheel = Hold(app);
                 Rectangle box = wheel.BoundingRectangle;
                 Assert.True(box.Left >= area.Left && box.Top >= area.Top && box.Right <= area.Right && box.Bottom <= area.Bottom, $"{corner}: {State(app)}");
-                Assert.InRange(box.Width * 96.0 / GetDpiForWindow(wheel.Properties.NativeWindowHandle.Value), 515, 525);
+                Assert.InRange(box.Width * 96.0 / GetDpiForWindow(wheel.Properties.NativeWindowHandle.Value), 595, 605);
                 // Nothing is starred: the character's Mods are there all the same.
                 Assert.Equal(["TestModA", "TestModB"], wheel.FindAllDescendants(cf => cf.ByAutomationId("OverlayWheelEntry")).Select(entry => entry.Name));
                 PointAt(wheel, 0, .02);

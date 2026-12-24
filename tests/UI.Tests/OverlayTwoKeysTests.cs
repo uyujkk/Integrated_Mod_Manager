@@ -35,12 +35,14 @@ public sealed class OverlayTwoKeysTests
         return overlay!;
     }
 
+    private static string Title(AppSession app, string step) => app.Text(step.Contains('.') ? step : $"OverlayGuide.{step}Title");
+
     // Goes through the cards from the one shown to the last, whose button ends the tour.
     private static void TakeTour(AppSession app, Window overlay, params string[] titles)
     {
         for (int step = 0; step < titles.Length; step++)
         {
-            string expected = app.Text($"OverlayGuide.{titles[step]}Title");
+            string expected = Title(app, titles[step]);
             WaitUntil(() => Card(overlay) == expected, "the card " + titles[step], () => $"shown '{Card(overlay)}'");
             if (titles.Length > 1)
                 Assert.True(overlay.FindFirstDescendant(cf => cf.ByName(string.Format(app.Text("OverlayGuide.StepOf"), step + 1, titles.Length))) is not null, "counted: " + titles[step]);
@@ -74,7 +76,13 @@ public sealed class OverlayTwoKeysTests
 
         // The menu has all of it, page by page.
         AppSession.Invoke(SmokeTests.OverlayMenuItem(app, overlay, "OverlayGuideButton"));
-        TakeTour(app, overlay, "Character", "Enable", "Refresh", "Close", "Pages", "Save", "Window", "Send", "Keys", "Follow");
+        WaitUntil(() => Card(overlay) == Title(app, "Character"), "the whole tour", () => $"shown '{Card(overlay)}'");
+        Assert.Null(Find(overlay, "OverlayGuideBack"));
+        AppSession.Invoke(Find(overlay, "OverlayGuideNext")!);
+        WaitUntil(() => Card(overlay) == Title(app, "Enable"), "the second card");
+        AppSession.Invoke(Find(overlay, "OverlayGuideBack")!);
+        TakeTour(app, overlay, "Character", "Enable", "Refresh", "Close", "Lists", "Undo", "Overlay.RestoreOriginal", "Outfits", "Shuffle", "Pages", "Save",
+            "Window", "Send", "Keys", "Follow", "Menu", "Ball", "Wheel.Title", "WheelPresets");
 
         // Opened again, also after a restart, the overlay is where it was left, and the tour does not come back.
         AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");

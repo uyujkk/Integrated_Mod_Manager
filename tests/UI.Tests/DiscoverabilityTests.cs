@@ -81,6 +81,8 @@ public sealed class DiscoverabilityTests
     [InlineData("Rollback", "RollbackLastInstallButton")]
     [InlineData("SearchStyle", "SearchStyleComboBox")]
     [InlineData("DeployMode", "LinkDeploymentSettingsCard")]
+    [InlineData("OverlayStyle", "ShortcutOverlayStylePicker")]
+    [InlineData("MouseButtons", "ShortcutActionHotkeyToggleOverlay")]
     public void Search_PickingAFeatureTakesYouThere(string feature, string place)
     {
         using AppSession app = AppSession.Configured().Start();
@@ -92,6 +94,36 @@ public sealed class DiscoverabilityTests
         app.Find(Spotlight_RingId, TimeSpan.FromSeconds(10));
         AutomationElement target = app.Find(place, TimeSpan.FromSeconds(5));
         Assert.False(target.IsOffscreen, place + " should be scrolled into view");
+        app.AssertNoErrors();
+    }
+
+    // What is inside the overlay is found as well: the overlay opens and points at it, or shows what it is. It does so from
+    // the one-row toolbar, which has none of it; and where that is the first open, the four first steps follow.
+    [Theory]
+    [InlineData("Shuffle", "OverlayGuide.ShuffleTitle", false, false)]
+    [InlineData("OverlayBall", "OverlayGuide.BallTitle", false, false)]
+    [InlineData("WheelPresets", "OverlayGuide.WheelPresetsTitle", false, false)]
+    [InlineData("Shuffle", "OverlayGuide.ShuffleTitle", true, false)]
+    [InlineData("Shuffle", "OverlayGuide.ShuffleTitle", false, true)]
+    public void Search_PickingAPartOfTheOverlayPointsAtIt(string feature, string title, bool toolbar, bool first)
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            shell["OverlayToolbar"] = toolbar;
+            if (first) shell["OverlayGuideSeen"] = false;
+        }).Start();
+        AutomationElement search = OpenSearch(app);
+        search.AsTextBox().Text = app.Text("Features." + feature);
+        app.Find("Feature" + feature, TimeSpan.FromSeconds(5));
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        AutomationElement? Part(string id) => app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))?.FindFirstDescendant(cf => cf.ByAutomationId(id));
+        string? Card() => Part("OverlayGuideCard")?.Properties.Name.ValueOrDefault;
+        WaitUntil(() => Card() == app.Text(title), "The overlay should explain " + feature);
+        Thread.Sleep(500);
+        AppSession.Invoke(Part("OverlayGuideNext")!);
+        if (first) WaitUntil(() => Card() == app.Text("OverlayGuide.CharacterTitle"), "The first steps should follow");
+        else WaitUntil(() => Card() is null, "One part is all");
         app.AssertNoErrors();
     }
 

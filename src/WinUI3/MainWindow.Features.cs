@@ -41,6 +41,16 @@ public sealed partial class MainWindow
                 DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, _services.Overlay.StartGuide);
                 return;
             }
+            // So does a part of the overlay.
+            if (feature.Prepare is { } prepare && prepare.StartsWith("overlay:", StringComparison.Ordinal))
+            {
+                _services.Overlay.Open();
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (!_services.Overlay.ShowPart(prepare["overlay:".Length..])) ShowAppNotification(T("Features.WhereNotice", feature.Title, feature.Where), InfoBarSeverity.Informational);
+                });
+                return;
+            }
             if (feature.Section is PrimarySection section && _shell.CurrentSection != section) NavigateToPrimarySection(section);
             switch (feature.Prepare)
             {

@@ -37,6 +37,8 @@
             <SolidColorBrush x:Key="AppCommandSurfaceBrush" Color="#B3FFFFFF" />
             <!-- AccentFillColorDefaultBrush: accent marks and badges. -->
             <SolidColorBrush x:Key="AppAccentBrush" Color="{ThemeResource SystemAccentColorDark1}" />
+            <!-- TextOnAccentFillColorPrimaryBrush: text on AppAccentBrush. -->
+            <SolidColorBrush x:Key="AppOnAccentBrush" Color="#FFFFFF" />
             <!-- SystemFillColorAttentionBackgroundBrush: quiet highlighted backgrounds. -->
             <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#80F6F6F6" />
             <!-- SubtleFillColorSecondaryBrush: selected navigation item. -->
@@ -106,6 +108,7 @@
             <SolidColorBrush x:Key="AppSidebarBackgroundBrush" Color="Transparent" />
             <SolidColorBrush x:Key="AppCommandSurfaceBrush" Color="#0DFFFFFF" />
             <SolidColorBrush x:Key="AppAccentBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+            <SolidColorBrush x:Key="AppOnAccentBrush" Color="#000000" />
             <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#08FFFFFF" />
             <SolidColorBrush x:Key="AppNavSelectedBrush" Color="#0FFFFFFF" />
             <SolidColorBrush x:Key="AppNavDefaultBrush" Color="#00FFFFFF" />
@@ -153,6 +156,7 @@
             <SolidColorBrush x:Key="AppSidebarBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="AppCommandSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="AppAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="AppOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="AppAccentSoftBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="AppNavSelectedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="AppNavDefaultBrush" Color="Transparent" />

@@ -451,7 +451,8 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         Content = new TextBlock
         {
             Text = text, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"], Margin = new Thickness(2, 6, 0, 0)
+            // Not the resource's colour, which is that of the system's theme and not of the app's.
+            Opacity = 0.75, Margin = new Thickness(2, 6, 0, 0)
         },
         IsHitTestVisible = false, IsTabStop = false, MinHeight = 28
     };
@@ -620,7 +621,7 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         FeatureRank rank = FeatureCatalog.RankOf(id);
         if (rank != FeatureRank.None)
         {
-            FrameworkElement label = FeatureRankBadge.Create(rank, T);
+            FrameworkElement label = FeatureRankBadge.Create(rank, T, _themeBrush("AppAccentBrush"), _themeBrush("AppOnAccentBrush"));
             label.HorizontalAlignment = HorizontalAlignment.Right;
             label.VerticalAlignment = VerticalAlignment.Top;
             if (entry.Shortcut.Length > 0) label.Margin = new Thickness(0, 0, 8 + entry.Shortcut.Length * 7, 0);
@@ -834,7 +835,7 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(trailing, 2);
         row.Children.Add(trailing);
-        if (rank != FeatureRank.None) trailing.Children.Add(FeatureRankBadge.Create(rank, T));
+        if (rank != FeatureRank.None) trailing.Children.Add(FeatureRankBadge.Create(rank, T, _themeBrush("AppAccentBrush"), _themeBrush("AppOnAccentBrush")));
         if (entry.Shortcut.Length > 0)
         {
             var key = new Border

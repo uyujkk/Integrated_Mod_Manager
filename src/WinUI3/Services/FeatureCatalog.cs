@@ -163,8 +163,8 @@ internal static class FeatureCatalog
             "ShortcutsFollowExpander", null, "", null),
         new("KeySending", 6, PrimarySection.Shortcuts, "\uE92E", T("Features.KeySending"), T("Features.KeySending.Where"), T("Features.KeySending.Words"),
             "ShortcutsSendingExpander", null, "", null),
-        new("ShaderCache", 6, PrimarySection.Shortcuts, "\uE916", T("ShaderCache.Title"), T("Features.KeySending.Where"), T("ShaderCache.Words"),
-            "ShortcutsSendingExpander", null, "", null),
+        new("ShaderCache", 6, PrimarySection.Shortcuts, "\uE916", T("ShaderCache.Title"), T("ShaderCache.Where"), T("ShaderCache.Words"),
+            "ShortcutsShaderCacheCard", "ShortcutsSendingExpander", "", null),
         new("Elevate", 6, PrimarySection.Shortcuts, "\uE7EF", T("Features.Elevate"), T("Features.Elevate.Where"), T("Features.Elevate.Words"),
             "ShortcutsElevateButton", null, "", null),
         new("TargetWindow", 6, PrimarySection.Shortcuts, "\uE7C4", T("Features.TargetWindow"), T("Features.TargetWindow.Where"), T("Features.TargetWindow.Words"),
@@ -215,6 +215,30 @@ internal static class FeatureCatalog
             "ShortcutsModCard", null, "", null, Wide: true),
         new("OverlayOpacity", 6, PrimarySection.Shortcuts, "\uE790", T("Features.OverlayOpacity"), T("Features.OverlayOpacity.Where"), T("Features.OverlayOpacity.Words"),
             "ShortcutsOverlayOpacityCard", "ShortcutsOverlayLookExpander", "", null),
+        new("OverlayStyle", 6, PrimarySection.Shortcuts, "\uE771", T("Features.OverlayStyle"), T("Features.OverlayStyle.Where"), T("Features.OverlayStyle.Words"),
+            "ShortcutsOverlayStyleCard", "ShortcutsOverlayLookExpander", "", null),
+        new("WheelPresets", 6, PrimarySection.Shortcuts, "\uE7C9", T("Features.WheelPresets"), T("Features.WheelPresets.Where"), T("Features.WheelPresets.Words"),
+            null, null, "", "overlay:wheelpresets"),
+        new("MouseButtons", 6, PrimarySection.Shortcuts, "\uE962", T("Features.MouseButtons"), T("Features.MouseButtons.Where"), T("Features.MouseButtons.Words"),
+            "ShortcutActionHotkeyToggleOverlay", "ShortcutsOverlayExpander", "", null),
+        new("RefreshAfterSwitch", 6, PrimarySection.Shortcuts, "\uE72C", T("Features.RefreshAfterSwitch"), T("Features.RefreshAfterSwitch.Where"), T("Features.RefreshAfterSwitch.Words"),
+            "ShortcutsRefreshAfterSwitchCard", "ShortcutsSendingExpander", "", null),
+        new("OverlayOutfits", 6, PrimarySection.Shortcuts, "\uE77B", T("Features.OverlayOutfits"), T("Features.OverlayOutfits.Where"), T("Features.OverlayOutfits.Words"),
+            null, null, "", "overlay:outfits"),
+        new("Shuffle", 6, PrimarySection.Shortcuts, "\uE8B1", T("Features.Shuffle"), T("Features.Shuffle.Where"), T("Features.Shuffle.Words"),
+            null, null, "", "overlay:shuffle"),
+        new("OriginalLook", 6, PrimarySection.Shortcuts, "\uE7A7", T("Features.OriginalLook"), T("Features.OriginalLook.Where"), T("Features.OriginalLook.Words"),
+            null, null, "", "overlay:restore"),
+        new("OverlayUndo", 6, PrimarySection.Shortcuts, "\uE7A7", T("Features.OverlayUndo"), T("Features.OverlayUndo.Where"), T("Features.OverlayUndo.Words"),
+            null, null, "", "overlay:undo"),
+        new("OverlayLists", 6, PrimarySection.Shortcuts, "\uE734", T("Features.OverlayLists"), T("Features.OverlayLists.Where"), T("Features.OverlayLists.Words"),
+            null, null, "", "overlay:lists"),
+        new("OverlaySave", 6, PrimarySection.Shortcuts, "\uE74E", T("Features.OverlaySave"), T("Features.OverlaySave.Where"), T("Features.OverlaySave.Words"),
+            null, null, "", "overlay:save"),
+        new("OverlayBall", 6, PrimarySection.Shortcuts, "\uE91F", T("Features.OverlayBall"), T("Features.OverlayBall.Where"), T("Features.OverlayBall.Words"),
+            null, null, "", "overlay:ball"),
+        new("OverlayMenu", 6, PrimarySection.Shortcuts, "\uE712", T("Features.OverlayMenu"), T("Features.OverlayMenu.Where"), T("Features.OverlayMenu.Words"),
+            null, null, "", "overlay:menu"),
         new("OverlayGuide", 6, PrimarySection.Shortcuts, "\uE897", T("Features.OverlayGuide"), T("Features.OverlayGuide.Where"), T("Features.OverlayGuide.Words"),
             null, null, "", "overlay:guide")
     ];
@@ -228,7 +252,8 @@ internal static class FeatureCatalog
         ["SwitchRepository"] = FeatureRank.Common, ["SearchMods"] = FeatureRank.Common, ["SwitchSlot"] = FeatureRank.Common,
         ["Covers"] = FeatureRank.Common, ["SearchOnline"] = FeatureRank.Common, ["SaveForLater"] = FeatureRank.Common,
         ["Rollback"] = FeatureRank.Common, ["OverlayHotkey"] = FeatureRank.Common, ["OverlaySlots"] = FeatureRank.Common,
-        ["CharacterFollow"] = FeatureRank.Common, ["SendKeys"] = FeatureRank.Common
+        ["CharacterFollow"] = FeatureRank.Common, ["SendKeys"] = FeatureRank.Common,
+        ["Wheel"] = FeatureRank.Core, ["OverlayGuide"] = FeatureRank.Common, ["Shuffle"] = FeatureRank.Common, ["RefreshAfterSwitch"] = FeatureRank.Common
     };
 
     public static FeatureRank RankOf(string id) => Ranks.TryGetValue(id, out FeatureRank rank) ? rank : FeatureRank.None;
