@@ -450,9 +450,7 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
     {
         Content = new TextBlock
         {
-            Text = text, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            // Not the resource's colour, which is that of the system's theme and not of the app's.
-            Opacity = 0.75, Margin = new Thickness(2, 6, 0, 0)
+            Text = text, Style = (Style)Application.Current.Resources["CaptionTextStyle"], Margin = new Thickness(2, 6, 0, 0)
         },
         IsHitTestVisible = false, IsTabStop = false, MinHeight = 28
     };

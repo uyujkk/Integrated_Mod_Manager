@@ -1845,11 +1845,7 @@ public sealed partial class WorkspacePage
         var surface = new Border
         {
             Child = content,
-            Padding = new Thickness(12),
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
-            BorderBrush = (Brush)Application.Current.Resources["SurfaceStrokeColorFlyoutBrush"]
+            Style = (Style)Application.Current.Resources["DetailDrawerStyle"]
         };
         var shadow = new ThemeShadow();
         shadow.Receivers.Add(_detailDrawerShadowReceiver);
