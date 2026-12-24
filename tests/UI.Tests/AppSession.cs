@@ -81,6 +81,7 @@ public sealed class AppSession : IDisposable
             ["ClosedPageHints"] = new JsonArray("repository", "online", "updates", "shortcuts", "overlay-wheel"),
             // Likewise the overlay's first-open tour; ShortcutActionTests takes it.
             ["OverlayGuideSeen"] = true,
+            ["OverlayPage"] = "keys",
             ["Repositories"] = new JsonArray(new JsonObject
             {
                 ["Id"] = "ui-repository", ["Name"] = "UI repository", ["SourcePath"] = mods, ["TargetPath"] = target,
