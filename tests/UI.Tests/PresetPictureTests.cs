@@ -72,4 +72,47 @@ public sealed class PresetPictureTests
         Assert.True(File.Exists(Path.Combine(Previews(app), "recent-orphan.jpg")));
         app.AssertNoErrors();
     }
+
+    // The settings file is held open, so it cannot be saved: the preset stays, the user is told, and its picture is still
+    // there for the next start. Once the file is free, deleting works.
+    [Fact]
+    public void DeletingAPreset_WhenTheSettingsCannotBeSavedKeepsItsPicture()
+    {
+        using AppSession app = AppSession.Configured((shell, _) =>
+        {
+            shell["CurrentPrimarySection"] = "repository";
+            shell["RepositoryWorkspaceView"] = "presets";
+            shell["SelectedConfigurationProfileId"] = "with-picture";
+            shell["ConfigurationProfiles"] = new JsonArray(new JsonObject
+            {
+                ["Id"] = "with-picture", ["RepositoryId"] = "ui-repository", ["Name"] = "With picture",
+                ["ModRelativePaths"] = new JsonArray(@"TestCharacter\TestModB"),
+                ["IncludesPersistentState"] = false, ["PersistentStates"] = new JsonArray(),
+                ["PreviewFile"] = "ui-repository/with-picture.jpg"
+            });
+        });
+        Directory.CreateDirectory(Previews(app));
+        string picture = Path.Combine(Previews(app), "with-picture.jpg");
+        File.Copy(Path.Combine(app.TestData, "OnlineFixtures", "img", "mod-01.png"), picture);
+        app.Start();
+        void Delete()
+        {
+            WaitUntil(() => app.Find("DeleteConfigurationProfileButton", TimeSpan.FromSeconds(15)).IsEnabled, "the preset selected");
+            AppSession.Invoke(app.Find("DeleteConfigurationProfileButton", TimeSpan.FromSeconds(15)));
+            AppSession.Invoke(app.FindByName(app.Text("Dialogs.Delete"), TimeSpan.FromSeconds(10)));
+        }
+
+        using (new FileStream(Path.Combine(app.AppFolder, "beta-shell.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Delete();
+            AppSession.Invoke(app.FindByName(app.Text("Dialogs.OK"), TimeSpan.FromSeconds(10)));
+        }
+        Assert.True(File.Exists(picture));
+        Assert.Equal("with-picture", (string?)Assert.Single(app.ShellConfig()["ConfigurationProfiles"]!.AsArray())!["Id"]);
+
+        // Still selected, so the button deletes it now.
+        Delete();
+        WaitUntil(() => app.TryShellConfig()?["ConfigurationProfiles"]?.AsArray().Count == 0, "the preset deleted");
+        WaitUntil(() => !File.Exists(picture), "its picture deleted");
+    }
 }

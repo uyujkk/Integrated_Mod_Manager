@@ -298,6 +298,85 @@ public sealed class CopyOwnershipTests : IDisposable
         Assert.False(Ledger.Owns(b, copy));
     }
 
+    // The loader folder by another path: a junction to it.
+    private string LoaderLink()
+    {
+        string link = Path.Combine(_root, "LoaderLink");
+        DirectoryLinkDeployment.CreateJunction(link, Loader);
+        return link;
+    }
+
+    // The repository's loader path was changed to a link to the same folder and back. A decision made by one path left
+    // the record made by the other, which then decided again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ledger_ADecisionByAnotherPathToTheFolderReplacesTheOldRecord(bool linkFirst)
+    {
+        string first = Mod(@"CharacterOne\Skin"), second = Mod(@"CharacterTwo\Skin", ("mod.ini", "hash = 2"));
+        string direct = CopyOf(second, Path.Combine(Loader, "Skin")), linked = Path.Combine(LoaderLink(), "Skin");
+        (string before, string after) = linkFirst ? (linked, direct) : (direct, linked);
+        Ledger.Record(first, before);
+
+        Ledger.Record(second, after);
+
+        foreach (string path in new[] { before, after })
+        {
+            Assert.False(Ledger.Owns(first, path));
+            Assert.False(Ledger.OwnsByRecord(first, path));
+            Assert.True(Ledger.Owns(second, path));
+            Assert.True(Ledger.OwnsByRecord(second, path));
+        }
+        Assert.Single(_records);
+    }
+
+    // Settings from before this fix may hold a record for each path.
+    [Fact]
+    public void Ledger_OfTwoRecordsForOneFolderTheNewerDecides()
+    {
+        string first = Mod(@"CharacterOne\Skin"), second = Mod(@"CharacterTwo\Skin", ("mod.ini", "hash = 2"));
+        string direct = CopyOf(second, Path.Combine(Loader, "Skin")), linked = Path.Combine(LoaderLink(), "Skin");
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        _records.Add(new() { RepositoryId = "repo", SourceRelativePath = @"CharacterOne\Skin", DeployedPath = direct, RecordedAtUtc = now.AddDays(-1) });
+        _records.Add(new() { RepositoryId = "repo", SourceRelativePath = @"CharacterTwo\Skin", DeployedPath = linked, RecordedAtUtc = now });
+
+        Assert.False(Ledger.Owns(first, direct));
+        Assert.True(Ledger.Owns(second, direct));
+        Ledger.Forget(direct);
+        Assert.Empty(_records);
+    }
+
+    [Fact]
+    public void Ledger_AReviewMarkMadeByAnotherPathProtectsTheFolder()
+    {
+        string source = Mod(@"TestCharacter\TestModA");
+        string direct = CopyOf(source, Path.Combine(Loader, "TestModA")), linked = Path.Combine(LoaderLink(), "TestModA");
+        Ledger.Record(source, direct);
+        Ledger.MarkForReview(linked);
+
+        Assert.True(Ledger.NeedsReview(direct));
+        Assert.False(Ledger.Owns(source, direct));
+
+        Ledger.Adopt(source, direct);
+        Assert.False(Ledger.NeedsReview(linked));
+        Assert.True(Ledger.Owns(source, linked));
+    }
+
+    // An old claim by sizes that proves wrong is dropped for good, not handed to the record of the other path.
+    [Fact]
+    public void Ledger_AWrongOldClaimDropsEveryRecordOfTheFolder()
+    {
+        string source = Mod(@"TestCharacter\TestModA");
+        string direct = CopyOf(source, Path.Combine(Loader, "TestModA")), linked = Path.Combine(LoaderLink(), "TestModA");
+        File.AppendAllText(Path.Combine(direct, "mod.ini"), "; edited");
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        _records.Add(new() { RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = linked, RecordedAtUtc = now.AddDays(-1), Origin = CopyDeploymentOrigin.ClaimedBySize });
+        _records.Add(new() { RepositoryId = "repo", SourceRelativePath = @"TestCharacter\TestModA", DeployedPath = direct, RecordedAtUtc = now, Origin = CopyDeploymentOrigin.ClaimedBySize });
+
+        Assert.False(Ledger.Owns(source, direct));
+        Assert.Empty(_records);
+    }
+
     [Fact]
     public void Ledger_ForgetsARemovedCopy()
     {

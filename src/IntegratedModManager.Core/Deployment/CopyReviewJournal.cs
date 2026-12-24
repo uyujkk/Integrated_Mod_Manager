@@ -175,9 +175,9 @@ public static class CopyReviewJournal
         if (!File.Exists(path)) return false;
         string text = File.ReadAllText(path, Encoding.UTF8);
         List<CopyDeploymentRecord> marks = Read(path);
-        HashSet<string> undone = folders.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> undone = folders.Select(Identity).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int before = marks.Count;
-        marks.RemoveAll(mark => mark.RecordedAtUtc <= undoStartedUtc && undone.Contains(Normalize(mark.DeployedPath)));
+        marks.RemoveAll(mark => mark.RecordedAtUtc <= undoStartedUtc && undone.Contains(Identity(mark.DeployedPath)));
         if (marks.Count == before) return false;
         // Not when another write changed it since it was read: that write's marks are newer than this undo.
         if (!string.Equals(File.ReadAllText(path, Encoding.UTF8), text, StringComparison.Ordinal)) return false;
@@ -204,7 +204,21 @@ public static class CopyReviewJournal
 
     private static bool SameFolder(CopyDeploymentRecord first, CopyDeploymentRecord second)
         => string.Equals(first.RepositoryId, second.RepositoryId, StringComparison.Ordinal)
-            && string.Equals(Normalize(first.DeployedPath), Normalize(second.DeployedPath), StringComparison.OrdinalIgnoreCase);
+            && string.Equals(Identity(first.DeployedPath), Identity(second.DeployedPath), StringComparison.OrdinalIgnoreCase);
+
+    // The folder, not the path to it: the loader folder may have been reached through a link when one of them was made,
+    // as the ledger matches them (CopyDeploymentLedger.FolderIdentity).
+    private static string Identity(string path)
+    {
+        try
+        {
+            return CopyDeploymentLedger.FolderIdentity(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path ?? string.Empty;
+        }
+    }
 
     // A record from the settings with an odd path is compared as written rather than stopping the merge.
     private static string Normalize(string path)

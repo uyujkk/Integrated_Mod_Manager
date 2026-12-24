@@ -120,7 +120,7 @@ public sealed class CopyDeploymentLedger
                 }
 
                 if (same) seen.Record.Origin = CopyDeploymentOrigin.ClaimedByContent;
-                else _records.Remove(seen.Record);
+                else RemoveOwnLocked(deployedPath);
                 Changed = true;
                 return same;
             }
@@ -359,7 +359,7 @@ public sealed class CopyDeploymentLedger
     // The caller holds the lock.
     private void AddLocked(string sourceRelativePath, string deployedPath, string origin)
     {
-        if (Find(deployedPath) is { } old) _records.Remove(old);
+        RemoveOwnLocked(deployedPath);
         string path = Normalize(deployedPath);
         // A deploy or take-over is the folder's owner from now on: another repository's record of it from before (the
         // two share the loader folder, or that one is this one's older self) no longer describes it, and would take
@@ -389,11 +389,31 @@ public sealed class CopyDeploymentLedger
         Changed = true;
     }
 
+    // The caller holds the lock. This repository's record of the folder: the newest, if it has several. The loader
+    // folder may have been reached by another path when a record was made (the repository's loader path changed to a
+    // junction or link to the same folder, or back), so records are matched by the folder, not by the path; otherwise
+    // an older record, or a review mark, under the other path would be missed now and decide again later.
     private CopyDeploymentRecord? Find(string deployedPath)
     {
         string path = Normalize(deployedPath);
-        return _records.FirstOrDefault(record => string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal)
-            && string.Equals(Normalize(record.DeployedPath), path, StringComparison.OrdinalIgnoreCase));
+        CopyDeploymentRecord? newest = null;
+        foreach (CopyDeploymentRecord record in OwnLocked(path))
+            if (newest is null || record.RecordedAtUtc > newest.RecordedAtUtc) newest = record;
+        return newest;
+    }
+
+    // The caller holds the lock. Every record this repository has of the folder, by any path to it.
+    private IEnumerable<CopyDeploymentRecord> OwnLocked(string normalizedPath) => _records.Where(record =>
+        string.Equals(record.RepositoryId, _repositoryId, StringComparison.Ordinal) && SameFolder(record.DeployedPath, normalizedPath));
+
+    // The caller holds the lock. A new decision about the folder replaces what this repository recorded of it, by any path.
+    private void RemoveOwnLocked(string deployedPath)
+    {
+        foreach (CopyDeploymentRecord old in OwnLocked(Normalize(deployedPath)).ToArray())
+        {
+            _records.Remove(old);
+            Changed = true;
+        }
     }
 
     // Whether two deployed paths are one folder, for records across repositories (PR #200 re-check): two repositories

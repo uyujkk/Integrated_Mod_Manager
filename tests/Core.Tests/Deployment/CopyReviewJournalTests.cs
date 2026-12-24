@@ -77,6 +77,36 @@ public sealed class CopyReviewJournalTests : IDisposable
         Assert.True(CopyReviewJournal.IsHeldBy(restarted, CopyReviewJournal.Read(Journal)));
     }
 
+    // The mark was kept aside while the loader folder was reached through a link; the settings name the folder itself.
+    [Fact]
+    public void AMarkMadeByAnotherPathToTheFolderIsForThatFolder()
+    {
+        string link = Path.Combine(_root, "LoaderLink");
+        DirectoryLinkDeployment.CreateJunction(link, Loader);
+        try
+        {
+            string folder = Path.Combine(Loader, "Skin"), linked = Path.Combine(link, "Skin");
+            var marked = new List<CopyDeploymentRecord>();
+            new CopyDeploymentLedger("repo", Repository, marked).MarkForReview(linked);
+            CopyReviewJournal.Write(Journal, marked);
+            var restarted = new List<CopyDeploymentRecord>
+            {
+                new() { RepositoryId = "repo", SourceRelativePath = @"Character\Skin", DeployedPath = folder, RecordedAtUtc = marked[0].RecordedAtUtc.AddDays(-1) }
+            };
+
+            Assert.Equal(1, CopyReviewJournal.MergeInto(restarted, CopyReviewJournal.Read(Journal)));
+            Assert.Equal(CopyDeploymentOrigin.NeedsReview, Assert.Single(restarted).Origin);
+
+            // An undo of the folder settles it, whichever path the undo names.
+            Assert.True(CopyReviewJournal.SettleAfterUndo(Journal, [folder], DateTimeOffset.UtcNow.AddSeconds(1)));
+            Assert.False(File.Exists(Journal));
+        }
+        finally
+        {
+            DirectoryLinkDeployment.RemoveLink(link);
+        }
+    }
+
     // A record read without a time (written by hand, or by a version that had none) never counts as a later decision.
     [Fact]
     public void MergeInto_ARecordWithoutATimeDoesNotWinOverAMark()

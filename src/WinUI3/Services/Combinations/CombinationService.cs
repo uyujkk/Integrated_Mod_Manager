@@ -51,6 +51,28 @@ internal sealed class CombinationService(AppServices services)
             && string.Equals(profile.RepositoryId, _services.Repositories.SelectedId, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Forgets the preset and the manager's copy of its picture; no Mod changes. The picture goes only once the settings
+    /// are saved without the preset: a restart after a failed save would bring it back without its picture. When they
+    /// cannot be saved, the preset stays and it throws.
+    /// </summary>
+    public void Delete(ModConfigurationProfile profile)
+    {
+        int index = Profiles.IndexOf(profile);
+        if (index < 0) return;
+        string? selectedBefore = SelectedId;
+        Profiles.RemoveAt(index);
+        SelectedId = null;
+        try { _services.Configuration.SaveShell(throwOnError: true); }
+        catch
+        {
+            Profiles.Insert(index, profile);
+            SelectedId = selectedBefore;
+            throw;
+        }
+        _services.PresetPreviews.DeletePresetPreview(profile.PreviewFile);
+    }
+
     /// <summary>A character of the repository was renamed (#108): its presets name the new folder.</summary>
     public void RenameCharacter(WorkspaceRepository repository, CharacterRenamePlan plan, ReferenceUndoLog log)
     {

@@ -56,6 +56,68 @@ public sealed class ModPersistentRuntimeRestoreTests
         Assert.Empty(Directory.GetFiles(f.Root, "*.bak"));
     }
 
+    // The loader saves d3dx_user.ini on F10 and when the game closes. A save between the check and the swap was
+    // replaced by values planned from the older file, and nothing said so.
+    [Fact]
+    public void AFileTheLoaderSavesRightBeforeTheSwap_IsKept()
+    {
+        using var f = new Fixture();
+        const string saved = "[Constants]\n$\\mods\\mod\\a.ini\\x=7\n$\\mods\\other\\a.ini\\x=8\n";
+        string user = f.User("[Constants]\n$\\mods\\mod\\a.ini\\x=0\n");
+        var plan = ModPersistentPresetEngine.PlanRuntimeRestore(f.Mod, "Mod", user, [Value("2")]);
+        int swaps = 0;
+
+        Assert.Throws<IOException>(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan, () => { if (++swaps == 1) f.User(saved); }));
+
+        Assert.Equal(2, swaps);
+        Assert.Equal(saved, File.ReadAllText(user));
+        // Nothing is left beside it: the values that were not restored, and no copy of the kept file.
+        Assert.Equal(["d3dx_user.ini"], Directory.GetFiles(f.Root).Select(Path.GetFileName));
+        // Prepared again, it works on the newer file.
+        ModPersistentPresetEngine.ApplyRuntimeRestore(ModPersistentPresetEngine.PlanRuntimeRestore(f.Mod, "Mod", user, [Value("2")]));
+        Assert.Equal(saved.Replace("x=7", "x=2"), File.ReadAllText(user));
+    }
+
+    [Fact]
+    public void AFileSavedAgainWhileTheNewerOneGoesBack_IsKept()
+    {
+        using var f = new Fixture();
+        string user = f.User("[Constants]\n$\\mods\\mod\\a.ini\\x=0\n");
+        var plan = ModPersistentPresetEngine.PlanRuntimeRestore(f.Mod, "Mod", user, [Value("2")]);
+        int swaps = 0;
+
+        Assert.Throws<IOException>(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan, () => { if (++swaps <= 2) f.User($"[Constants]\n; save {swaps}\n"); }));
+
+        Assert.Equal("[Constants]\n; save 2\n", File.ReadAllText(user));
+        Assert.Equal(["d3dx_user.ini"], Directory.GetFiles(f.Root).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void ANewerFileThatCannotGoBack_IsKeptBesideAndNamed()
+    {
+        using var f = new Fixture();
+        string user = f.User("[Constants]\n$\\mods\\mod\\a.ini\\x=0\n");
+        var plan = ModPersistentPresetEngine.PlanRuntimeRestore(f.Mod, "Mod", user, [Value("2")]);
+        FileStream? held = null;
+        int swaps = 0;
+        try
+        {
+            IOException error = Assert.Throws<IOException>(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan, () =>
+            {
+                if (++swaps == 1) f.User("[Constants]\n; newer\n");
+                else held = new FileStream(user, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }));
+
+            string kept = Assert.Single(Directory.GetFiles(f.Root, "*.bak"));
+            Assert.Equal("[Constants]\n; newer\n", File.ReadAllText(kept));
+            Assert.Contains(kept, error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData("utf8bom")]
     [InlineData("utf16le")]

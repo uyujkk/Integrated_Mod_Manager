@@ -180,10 +180,12 @@ public sealed partial class WorkspacePage
                 return;
             }
 
-            _services.Combinations.Profiles.Remove(profile);
-            _services.Combinations.SelectedId = null;
-            _host.SaveShellConfig();
-            _services.PresetPreviews.DeletePresetPreview(profile.PreviewFile);
+            try { _services.Combinations.Delete(profile); }
+            catch (Exception ex)
+            {
+                _host.LogApplicationIssue("Delete configuration profile", ex);
+                await ShowMessageAsync(T("ConfigurationProfiles.ProfileNotDeleted", ex.Message), T("ConfigurationProfiles.DeleteConfigurationProfile"));
+            }
             RefreshConfigurationProfiles();
         }
         catch (Exception ex)
