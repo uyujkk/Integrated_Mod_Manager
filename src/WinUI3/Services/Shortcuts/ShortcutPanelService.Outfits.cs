@@ -74,7 +74,7 @@ internal sealed partial class ShortcutPanelService
             {
                 CombinationRestoreOutcome outcome = await _services.CombinationRestore.RunAsync(plan.Restore);
                 string text = outcome.Errors.Count > 0 ? string.Join("\n", outcome.Errors)
-                    : T("Outfits.AppliedInGame", plan.Outfit.Name, plan.Change.Enable.Count, plan.Change.Disable.Count)
+                    : T(RefreshesAfterSwitch ? "Outfits.AppliedRefreshing" : "Outfits.AppliedInGame", plan.Outfit.Name, plan.Change.Enable.Count, plan.Change.Disable.Count)
                         + (outcome.RecordsNote.Length > 0 ? "\n" + outcome.RecordsNote : string.Empty)
                         + (note is null ? string.Empty : "\n" + note);
                 if (!_services.IsClosing) _shortcuts.StatusText = text;

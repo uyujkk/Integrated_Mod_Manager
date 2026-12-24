@@ -56,6 +56,13 @@ public sealed class WorkspaceRepository
 
     public Dictionary<string, string> CharacterCategoryMappings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// After a Mod is switched from the overlay, the game window gets the loader's reload key (OV-21). Null until the user
+    /// was asked; not written then.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RefreshAfterSwitch { get; set; }
+
     // By default each character folder has one Mod enabled as a link at a time; enabling
     // another replaces it. These settings let character folders keep several enabled.
     public bool AllowMultipleModsPerCharacter { get; set; }

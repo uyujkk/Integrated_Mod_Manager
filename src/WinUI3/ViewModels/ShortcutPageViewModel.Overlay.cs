@@ -30,6 +30,7 @@ public sealed partial class ShortcutPageViewModel
     private bool _overlaySlotSwitchEnabled;
     private bool _overlayCompactSlots;
     private HotApplyStatus? _hotApply;
+    private bool _refreshAfterSwitch, _canRefreshAfterSwitch, _offersRefreshAfterSwitch;
     private bool _capturePresetPreviews;
     private bool _keepMenuStateVariables;
     private bool _characterFollowEnabled;
@@ -96,6 +97,15 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Where the last slot switch from the overlay stands (OV-08); null once dismissed.</summary>
     public HotApplyStatus? HotApply { get => _hotApply; set => SetProperty(ref _hotApply, value); }
+
+    /// <summary>After a Mod is switched from the overlay, the game is told to read the Mods again (OV-21); the selected repository's.</summary>
+    public bool RefreshAfterSwitch { get => _refreshAfterSwitch; set => SetProperty(ref _refreshAfterSwitch, value); }
+
+    /// <summary>The selected repository's game was seen to show switched Mods on the loader's reload key.</summary>
+    public bool CanRefreshAfterSwitch { get => _canRefreshAfterSwitch; set => SetProperty(ref _canRefreshAfterSwitch, value); }
+
+    /// <summary>A Mod was switched and the user was never asked whether the game should follow by itself: the overlay asks.</summary>
+    public bool OffersRefreshAfterSwitch { get => _offersRefreshAfterSwitch; set => SetProperty(ref _offersRefreshAfterSwitch, value); }
 
     /// <summary>Presets saved from the overlay get a game screenshot; the user agreed to the privacy notice.</summary>
     public bool CapturePresetPreviews { get => _capturePresetPreviews; set => SetProperty(ref _capturePresetPreviews, value); }

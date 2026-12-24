@@ -101,6 +101,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         if (_shortcutsPrepared) return;
         _shortcutsPrepared = true;
         StartCharacterFollow();
+        ReadRefreshAfterSwitch();
         UpdateShortcutPrivilegeNotice();
         _services.Slots.RefreshLoaderAutoSave();
         RefreshShortcutTargets();
@@ -150,6 +151,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case nameof(ShortcutPageViewModel.KeepMenuStateVariables):
                 _services.Configuration.SaveShell();
                 break;
+            case nameof(ShortcutPageViewModel.RefreshAfterSwitch):
+                SaveRefreshAfterSwitch();
+                break;
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
                 OnCharacterFollowToggled();
                 break;
@@ -179,7 +183,10 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case ShortcutPageAction.ClearPresetPreviewRegion: _services.PresetPreviews.ClearPresetPreviewRegion(); break;
             case ShortcutPageAction.SelectCharacterRegion: _ = SelectCharacterRegionAsync(); break;
             case ShortcutPageAction.SaveCharacterReference: _ = SaveCharacterReferenceAsync(); break;
-            case ShortcutPageAction.RefreshLoaderAutoSave: _services.Slots.RefreshLoaderAutoSave(); break;
+            case ShortcutPageAction.RefreshLoaderAutoSave:
+                _services.Slots.RefreshLoaderAutoSave();
+                ReadRefreshAfterSwitch();
+                break;
             case ShortcutPageAction.SetLoaderAutoSave when request.Argument is int seconds:
                 _ = _runUiAction("Change loader auto-save interval", () => _services.Slots.SetLoaderAutoSaveAsync(seconds));
                 break;
@@ -226,6 +233,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     {
         if (!_shortcutsPrepared) return;
         string repository = _services.Repositories.Selected?.SourcePath ?? string.Empty;
+        ReadRefreshAfterSwitch();
         string? previous = _shortcuts.SelectedMod?.Path ?? _currentModPath();
         int revision = ++_shortcuts.ScanRevision;
         _shortcuts.InputEnabled = false;
