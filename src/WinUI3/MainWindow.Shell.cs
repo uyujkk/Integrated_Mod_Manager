@@ -490,6 +490,10 @@ public sealed partial class MainWindow
         SaveWindowPlacement();
         SaveShellConfig();
         _services.Tray.Dispose();
+        // The app ends with its last window, not with this one: a hidden one that was left over kept the process running, and
+        // starting the manager again only led to that process, which has nothing left to show.
+        // Ending the thread's event loop does it; Application.Exit leaves the process running while such a window is there.
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().EnqueueEventLoopExit();
     }
 
     private async void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
