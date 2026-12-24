@@ -13,6 +13,16 @@ public sealed class RepositoryWorkspacePolicyTests
     public void ShortViewportsKeepRecoveryBesideThePresetBrowser(double width, double height, bool expected)
         => Assert.Equal(expected, RepositoryWorkspacePolicy.InlineCombinationRecovery(width, height));
 
+    // The lists of a small window's presets were a few pixels high; the page scrolls instead.
+    [Theory]
+    [InlineData(290, true, 360)]
+    [InlineData(290, false, 590)]
+    [InlineData(800, false, 800)]
+    [InlineData(800, true, 800)]
+    [InlineData(double.NaN, true, 360)]
+    public void PresetsKeepRoomForTheirLists(double height, bool inlineRecovery, double expected)
+        => Assert.Equal(expected, RepositoryWorkspacePolicy.PresetsHeight(height, inlineRecovery));
+
     [Theory]
     [InlineData(314, 120)]
     [InlineData(400, 140)]

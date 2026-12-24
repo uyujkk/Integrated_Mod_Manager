@@ -137,7 +137,9 @@ public sealed partial class OnlinePage
         if (resultsWidth <= 0) return;
         bool labelsShown = OnlineSavedItemsTextBlock.Visibility == Visibility.Visible;
         double labels = MeasureOnlineLabel(OnlineSavedItemsTextBlock.Text) + MeasureOnlineLabel(OnlineDownloadOptionsTextBlock.Text) + 2 * 8;
-        double buttons = Math.Max(0, OnlineToolbarButtonsPanel.DesiredSize.Width - (labelsShown ? labels : 0));
+        double filterText = MeasureOnlineLabel(OnlineWorkFilterTextBlock.Text) + 8;
+        double buttons = Math.Max(0, OnlineToolbarButtonsPanel.DesiredSize.Width - (labelsShown ? labels : 0)
+            + (OnlineWorkFilterTextBlock.Visibility == Visibility.Visible ? 0 : filterText));
         bool forcedTwoRows = _onlineCharacterRailCollapsed || _onlineCategoryFolded;
         bool oneRowWithLabels = !forcedTwoRows && !OnlineLayoutPolicy.ToolbarOnTwoRows(resultsWidth, 176 + buttons + labels + 16);
         bool twoRows = forcedTwoRows || OnlineLayoutPolicy.ToolbarOnTwoRows(resultsWidth, 176 + buttons + 16);
@@ -146,6 +148,11 @@ public sealed partial class OnlinePage
             || (twoRows && resultsWidth - (_onlineCharacterRailCollapsed ? 2 * 140 : 140) - buttons - 3 * 8 >= labels);
         Visibility labelVisibility = showLabels ? Visibility.Visible : Visibility.Collapsed;
         OnlineSavedItemsTextBlock.Visibility = OnlineDownloadOptionsTextBlock.Visibility = labelVisibility;
+
+        // Beside the character list the sort box needs its 140 px for its text. The filter's own text goes first: its colour
+        // and the chip below say when it narrows the list, and the tooltip has the rest.
+        double sortRoom = _onlineCategoryFolded ? resultsWidth - OnlineCategoryDropDownButton.DesiredSize.Width - buttons - 2 * 8 : (resultsWidth - buttons - 2 * 8) / 2;
+        OnlineWorkFilterTextBlock.Visibility = _onlineCharacterRailCollapsed && sortRoom < 140 ? Visibility.Collapsed : Visibility.Visible;
 
         // Row spacing only between rows that are used (the filter row and the error bar carry their own top margins).
         OnlineToolbarGrid.RowSpacing = 0;

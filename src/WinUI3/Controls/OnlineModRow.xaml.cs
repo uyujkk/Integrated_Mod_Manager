@@ -9,6 +9,9 @@ public sealed partial class OnlineModRow : UserControl, IOnlineModView
     /// <summary>From this row width the stats get their own aligned columns before the buttons.</summary>
     public const double WideRowWidth = 820;
 
+    // Below this row width the picture is smaller, so the line under the title keeps room for all three stats.
+    private const double NarrowRowWidth = 560;
+
     // Each stat's column width on a wide row, so the numbers start at the same place on every row.
     private const double LikesColumn = 70, ViewsColumn = 84, DownloadsColumn = 76;
 
@@ -32,6 +35,7 @@ public sealed partial class OnlineModRow : UserControl, IOnlineModView
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        PreviewColumn.Width = new GridLength(e.NewSize.Width < NarrowRowWidth ? 132 : 176);
         bool wide = e.NewSize.Width >= WideRowWidth;
         if (wide == _wide) return;
         _wide = wide;

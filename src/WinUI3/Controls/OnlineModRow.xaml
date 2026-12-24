@@ -18,7 +18,7 @@
         Background="{ThemeResource AppInsetBackgroundBrush}">
         <Grid ColumnSpacing="14">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="176" />
+                <ColumnDefinition x:Name="PreviewColumn" Width="176" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -69,7 +69,7 @@
                     <TextBlock Grid.Column="1" Text="·" VerticalAlignment="Center" Style="{StaticResource MutedTextStyle}" />
                     <ContentControl x:Name="AuthorHost" Grid.Column="2" HorizontalContentAlignment="Left" VerticalAlignment="Center" IsTabStop="False" />
                 </Grid>
-                <StackPanel x:Name="MetaRow" Orientation="Horizontal" Spacing="16">
+                <local:FlowPanel x:Name="MetaRow" HorizontalSpacing="16" VerticalSpacing="2">
                     <StackPanel
                         x:Name="StatsPanel"
                         Orientation="Horizontal"
@@ -97,7 +97,7 @@
                         ToolTipService.ToolTip="{x:Bind ViewModel.StatusToolTip, Mode=OneWay}"
                         Style="{StaticResource CaptionTextStyle}"
                         TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                </local:FlowPanel>
             </StackPanel>
 
             <!-- A wide row's stats column; empty on a narrow row. -->

@@ -823,7 +823,13 @@ public sealed partial class WorkspacePage
         _repositoryOpenDetails!.Visibility = layout.InlineDetails || _modList.View == RepositoryWorkspaceView.Presets ? Visibility.Collapsed : Visibility.Visible;
         WorkspaceContentGrid.VerticalAlignment = VerticalAlignment.Stretch;
         double height = WorkspaceScrollViewer.ActualHeight;
-        if (height > 0) WorkspaceContentGrid.Height = height;
+        bool inlineRecovery = RepositoryWorkspacePolicy.InlineCombinationRecovery(width, height);
+        // The Mods fill the view and scroll in their lists. The presets need a certain height, and scroll as a page below it.
+        double contentHeight = _modList.View == RepositoryWorkspaceView.Presets ? RepositoryWorkspacePolicy.PresetsHeight(height, inlineRecovery) : height;
+        bool scrolls = height > 0 && contentHeight > height;
+        WorkspaceScrollViewer.VerticalScrollMode = scrolls ? ScrollMode.Enabled : ScrollMode.Disabled;
+        WorkspaceScrollViewer.VerticalScrollBarVisibility = scrolls ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        if (height > 0) WorkspaceContentGrid.Height = contentHeight;
         WorkspaceWorkbench.Height = double.NaN;
         FirstLevelListView.Height = double.NaN; SecondLevelListView.Height = double.NaN;
         PreviewCard.MinHeight = 0; ShortcutCard.MinHeight = 0;
@@ -844,9 +850,14 @@ public sealed partial class WorkspacePage
                 foreach (TextBlock label in iconLabel.Children.OfType<TextBlock>()) label.Visibility = narrowToolbar ? Visibility.Collapsed : Visibility.Visible;
         RepositoryCountTextBlock.Visibility = width < 620 ? Visibility.Collapsed : Visibility.Visible;
         foreach (AppBarButton command in new[] { RefreshButton, ImportZipButton, RunLauncherButton })
+        {
             if (ToolTipService.GetToolTip(command) is null || command == RefreshButton || command == RunLauncherButton) ToolTipService.SetToolTip(command, command.Label);
+            // An icon alone needs less than the 68 a labelled button is wide.
+            command.Width = narrowToolbar ? 48 : double.NaN;
+        }
+        // Its text leaves the state filters the room they need; the tooltip and the name have it.
+        CharacterMultipleModsTextBlock.Visibility = narrowToolbar ? Visibility.Collapsed : Visibility.Visible;
         _combinationWorkspace!.ColumnDefinitions.Clear(); _combinationWorkspace.RowDefinitions.Clear();
-        bool inlineRecovery = RepositoryWorkspacePolicy.InlineCombinationRecovery(width, height);
         _combinationWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width >= 1100 ? 220 : 160) });
         _combinationWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _combinationWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = inlineRecovery ? new GridLength(width >= 1100 ? 320 : 260) : new GridLength(0) });
@@ -854,7 +865,7 @@ public sealed partial class WorkspacePage
         _combinationWorkspace.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         if (!inlineRecovery)
         {
-            double recoveryHeight = RepositoryWorkspacePolicy.StackedRecoveryHeight(height);
+            double recoveryHeight = RepositoryWorkspacePolicy.StackedRecoveryHeight(contentHeight);
             _combinationWorkspace.RowDefinitions.Add(new RowDefinition { Height = new GridLength(recoveryHeight) });
             Place(_combinationRecoveryCard!, 2, 0, 2);
         }

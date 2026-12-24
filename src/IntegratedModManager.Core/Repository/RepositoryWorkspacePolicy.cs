@@ -38,6 +38,13 @@ public static class RepositoryWorkspacePolicy
     public static double StackedRecoveryHeight(double viewportHeight)
         => Math.Clamp((double.IsFinite(viewportHeight) ? Math.Max(0, viewportHeight) : 0) * .35, 120, 220);
 
+    /// <summary>
+    /// How high the presets are drawn: as high as the view, but never so low that their lists have no room for an entry. A
+    /// lower view scrolls. With saving and restoring below the lists instead of beside them, they need more.
+    /// </summary>
+    public static double PresetsHeight(double viewportHeight, bool inlineRecovery)
+        => Math.Max(double.IsFinite(viewportHeight) ? viewportHeight : 0, inlineRecovery ? 360 : 590);
+
     public static bool InlineCombinationRecovery(double width, double height)
         => double.IsFinite(width) && (width >= 780
             || (width >= 720 && double.IsFinite(height) && height > 0 && height < 420));
