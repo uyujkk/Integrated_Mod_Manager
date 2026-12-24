@@ -63,6 +63,10 @@ public sealed class WorkspaceRepository
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RefreshAfterSwitch { get; set; }
 
+    /// <summary>A random Mod of the shown character comes this often while the game is played (OV-34); null: never.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TimedShuffleSeconds { get; set; }
+
     // By default each character folder has one Mod enabled as a link at a time; enabling
     // another replaces it. These settings let character folders keep several enabled.
     public bool AllowMultipleModsPerCharacter { get; set; }

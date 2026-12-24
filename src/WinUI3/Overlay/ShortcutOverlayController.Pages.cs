@@ -130,6 +130,8 @@ internal sealed partial class ShortcutOverlayController
     private StackPanel? _galleryCheck;
     private bool _modToggleBusy;
     private string? _modToggleFor;
+    // The check shown waits for a yes or a no.
+    private bool _checkAsks;
     private string? _galleryCharacter;
     private string? _galleryFollowedMod;
     private string _gallerySearch = string.Empty;
@@ -252,6 +254,7 @@ internal sealed partial class ShortcutOverlayController
         };
         details.Children.Add(open);
         page.Children.Add(details);
+        page.Children.Add(BuildTimedShuffleRow());
 
         var stepping = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         var undo = _galleryUndo = new Button
@@ -709,6 +712,7 @@ internal sealed partial class ShortcutOverlayController
         AutomationProperties.SetAutomationId(favorites, "OverlayShuffleFavoritesOnly");
         favorites.Checked += (_, _) => _actions.SetShuffleFavoritesOnly(true);
         favorites.Unchecked += (_, _) => _actions.SetShuffleFavoritesOnly(false);
+        AddTimedShuffleChoice(options);
         options.Children.Add(favorites);
         options.Children.Add(new TextBlock
         {
@@ -846,6 +850,7 @@ internal sealed partial class ShortcutOverlayController
         string modPath = key;
         name ??= OverlayModGallery.NameOf(Path.GetFileName(key));
         _modToggleFor = key;
+        _checkAsks = check is { CanRun: true };
         // A question, or a reason why nothing was done; "checking" and "running" need no reading.
         bool progress = check is null && _modToggleBusy;
         if (!progress && ToolbarShown)
@@ -906,6 +911,7 @@ internal sealed partial class ShortcutOverlayController
     private void HideModCheck()
     {
         _modToggleFor = null;
+        _checkAsks = false;
         if (_galleryCheck is null) return;
         _galleryCheck.Children.Clear();
         _galleryCheck.Visibility = Visibility.Collapsed;

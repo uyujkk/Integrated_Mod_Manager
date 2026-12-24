@@ -39,6 +39,9 @@ public sealed partial class ShortcutPageViewModel
     private bool _overlayCompactSlots;
     private HotApplyStatus? _hotApply;
     private bool _refreshAfterSwitch, _canRefreshAfterSwitch, _offersRefreshAfterSwitch, _offersWheel;
+    private int? _timedShuffleSeconds;
+    private bool _timedShufflePaused;
+    private string _timedShuffleText = string.Empty;
     private OverlayPage _overlayPage = OverlayPage.Keys;
     private bool _capturePresetPreviews;
     private bool _keepMenuStateVariables;
@@ -81,6 +84,15 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Only starred Mods come at random (OV-24).</summary>
     public bool ShuffleFavoritesOnly { get => _shuffleFavoritesOnly; set => SetProperty(ref _shuffleFavoritesOnly, value); }
+
+    /// <summary>A random Mod comes this often in the selected repository's game (OV-34); null: never.</summary>
+    public int? TimedShuffleSeconds { get => _timedShuffleSeconds; set => SetProperty(ref _timedShuffleSeconds, value); }
+
+    /// <summary>The user paused the timed shuffle.</summary>
+    public bool TimedShufflePaused { get => _timedShufflePaused; set => SetProperty(ref _timedShufflePaused, value); }
+
+    /// <summary>When the next one comes, or why none does now; empty while it is off.</summary>
+    public string TimedShuffleText { get => _timedShuffleText; set => SetProperty(ref _timedShuffleText, value ?? string.Empty); }
 
     /// <summary>The Mods and presets switched to last, newest first, of every repository (OV-06).</summary>
     public IReadOnlyList<IntegratedModManager.Core.Shortcuts.RecentUse> OverlayRecents

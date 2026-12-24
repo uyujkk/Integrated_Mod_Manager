@@ -391,6 +391,10 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.OffersRefreshAfterSwitch):
                 UpdateRefreshAfterSwitch();
                 break;
+            case nameof(ShortcutPageViewModel.TimedShuffleText):
+            case nameof(ShortcutPageViewModel.TimedShufflePaused):
+                UpdateTimedShuffle();
+                break;
             case nameof(ShortcutPageViewModel.OffersWheel):
                 UpdateWheelOffer();
                 break;

@@ -18,6 +18,8 @@ internal sealed partial class ShortcutPanelService
     private string? _characterProfileUnread;
     private System.Threading.Timer? _characterFollowTimer;
     private bool _characterCaptureBusy;
+    // Following looks at the game right now. That changes nothing, so it keeps neither a hotkey nor a random Mod waiting.
+    private bool _lookingAtCharacter;
     private bool _characterAutoSelecting;
     private readonly Dictionary<string, string> _characterPreferredMods = new(StringComparer.OrdinalIgnoreCase);
     // Recognition by name: the text in the region, read by Windows, against each character's folder and catalog names.
@@ -214,6 +216,7 @@ internal sealed partial class ShortcutPanelService
         _shortcuts.CharacterFollowEnabled = false;
         try
         {
+            while (_lookingAtCharacter) await Task.Delay(20);
             CharacterFrame frame = await CaptureCharacterReferenceAsync();
             if (_services.IsClosing) return;
             _activate();
@@ -243,6 +246,7 @@ internal sealed partial class ShortcutPanelService
         {
             string role = SelectedShortcutRole() ?? throw new InvalidOperationException(T("CharacterFollow.SelectAModForThisCharacter"));
             CharacterScreenRegion region = _characterProfile.Region ?? throw new InvalidOperationException(T("CharacterFollow.SelectAHUDRegionFirst"));
+            while (_lookingAtCharacter) await Task.Delay(20);
             CharacterFrame frame = await CaptureCharacterReferenceAsync(region);
             if (_services.IsClosing) return;
             byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
@@ -332,7 +336,7 @@ internal sealed partial class ShortcutPanelService
 
     private async Task ObserveCharacterAsync()
     {
-        if (_characterCaptureBusy || _wheelOpen || _services.IsClosing || !_shortcuts.CharacterFollowEnabled
+        if (_characterCaptureBusy || _lookingAtCharacter || _wheelOpen || _services.IsClosing || !_shortcuts.CharacterFollowEnabled
             || _shortcuts.SendInProgress || _shortcuts.SelectedTarget is not ShortcutTarget target
             || _characterProfile.Region is not CharacterScreenRegion region) return;
         if (!ShortcutInputService.IsTargetForeground(target))
@@ -341,7 +345,7 @@ internal sealed partial class ShortcutPanelService
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.WaitingForTheSelectedGameTo");
             return;
         }
-        _characterCaptureBusy = true;
+        _lookingAtCharacter = true;
         try
         {
             // If our panel covers the chosen HUD region, never match the panel itself.
@@ -376,7 +380,7 @@ internal sealed partial class ShortcutPanelService
             if (follow is not null) ShowFollowedCharacter(follow);
         }
         catch (Exception ex) { _characterMatcher.Reset(); if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
-        finally { _characterCaptureBusy = false; }
+        finally { _lookingAtCharacter = false; }
     }
 
     // The character-follow references of the repository: keyed by character name, with each character's preferred Mod.

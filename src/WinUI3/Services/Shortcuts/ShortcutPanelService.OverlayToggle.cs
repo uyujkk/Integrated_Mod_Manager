@@ -120,7 +120,11 @@ internal sealed partial class ShortcutPanelService
             int? ticket = _gameRefresh.End(outcome.Succeeded);
             // Restored values went to the game with the reload key already; another would make the loader save over them.
             RefreshGameAfter(check.Plan is CombinationApplyPlan { WithValues: true } ? null : ticket, outcome.Message);
-            if (outcome.Succeeded) OfferWheelAfterSwitches();
+            if (outcome.Succeeded && !_switchingByTimer)
+            {
+                OfferWheelAfterSwitches();
+                _timed.Restart();
+            }
         }
     }
 

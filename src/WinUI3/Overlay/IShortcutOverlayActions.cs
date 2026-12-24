@@ -105,6 +105,12 @@ internal interface IShortcutOverlayActions
     /// </summary>
     Task RefreshGameAsync();
 
+    /// <summary>A random Mod of the shown character this often while the game is played; null turns it off (OV-34).</summary>
+    void SetTimedShuffle(int? seconds);
+
+    /// <summary>Holds the timed shuffle, or lets it go on with a whole interval.</summary>
+    void PauseTimedShuffle(bool pause);
+
     /// <summary>The user does not want the game refreshed after every switch (OV-21); the overlay does not ask again.</summary>
     void DeclineRefreshAfterSwitch();
 
