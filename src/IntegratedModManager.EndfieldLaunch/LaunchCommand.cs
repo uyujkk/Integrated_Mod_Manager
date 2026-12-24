@@ -8,20 +8,25 @@ namespace IntegratedModManager.EndfieldLaunch;
 
 /// <summary>
 /// Window-less entry points handled by the manager executable before any UI starts:
-/// <c>--endfield-launch</c> (started elevated by the manager) and
-/// <c>--endfield-game-only --from-xxmi</c> (XXMI's Custom Launch command).
+/// <c>--endfield-launch</c> (started elevated by the manager),
+/// <c>--endfield-game-only --from-xxmi</c> (XXMI's Custom Launch command) and
+/// <c>--end-xxmi</c> (started elevated to end an XXMI without a window, see <see cref="XxmiLeftover"/>).
 /// </summary>
 public static class LaunchCommand
 {
     public const string LaunchVerb = "--endfield-launch";
     public const string GameOnlyVerb = "--endfield-game-only";
+    public const string EndXxmiVerb = "--end-xxmi";
 
     /// <summary>Held by every launch process; the updater refuses to replace files while it exists.</summary>
     public static string RunningMutexName { get; internal set; } = @"Local\IntegratedModManager.EndfieldLaunch.Running";
     private const string GameSessionMutexName = @"Local\IntegratedModManager.EndfieldGameSession";
 
     public static bool IsLaunchCommand(string[] args) =>
-        args.Length > 0 && (args[0] == LaunchVerb || args[0] == GameOnlyVerb);
+        args.Length > 0 && (args[0] == LaunchVerb || args[0] == GameOnlyVerb || args[0] == EndXxmiVerb);
+
+    public static string EndXxmiArguments(IEnumerable<XxmiLeftover> leftovers) =>
+        EndXxmiVerb + " " + string.Join(' ', leftovers.Select(leftover => leftover.Argument));
 
     public static bool IsLaunchRunning()
     {
@@ -40,6 +45,12 @@ public static class LaunchCommand
 
     public static int Run(string[] args, string dataDirectory, string executablePath)
     {
+        // Not a launch: it needs no saved settings and says nothing itself, the manager looks whether the process is gone.
+        if (args.Length > 0 && args[0] == EndXxmiVerb)
+        {
+            return args.Length > 1 && args.Skip(1).Select(XxmiLeftover.Parse).All(leftover => leftover?.End() == true) ? 0 : 1;
+        }
+
         using var running = new Mutex(false, RunningMutexName);
         var store = new LaunchStore(dataDirectory);
         bool english = false;
