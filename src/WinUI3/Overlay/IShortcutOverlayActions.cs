@@ -92,6 +92,9 @@ internal interface IShortcutOverlayActions
     /// </summary>
     Task RefreshGameAsync();
 
+    /// <summary>The user does not want the game refreshed after every switch (OV-21); the overlay does not ask again.</summary>
+    void DeclineRefreshAfterSwitch();
+
     /// <summary>The state slots of the overlay's Mod (none unless hot switching is on), and that Mod's folder.</summary>
     ModPersistentSlot[] OverlaySlots(out string? modPath);
 

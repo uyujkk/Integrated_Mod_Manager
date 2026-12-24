@@ -33,7 +33,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private readonly LanguageService _language;
     private readonly AppearanceService _appearance;
     private StackPanel? _moreMenu;
-    private InfoBar? _statusBar, _hotApplyBar;
+    private InfoBar? _statusBar, _hotApplyBar, _refreshOffer;
+    private ToggleSwitch? _refreshAfterSwitch;
     private Button? _retryReloadButton;
     private Button? _statusButton;
     private FontIcon? _statusIcon;
@@ -382,6 +383,11 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.HotApply):
                 UpdateHotApply();
                 break;
+            case nameof(ShortcutPageViewModel.RefreshAfterSwitch):
+            case nameof(ShortcutPageViewModel.CanRefreshAfterSwitch):
+            case nameof(ShortcutPageViewModel.OffersRefreshAfterSwitch):
+                UpdateRefreshAfterSwitch();
+                break;
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
             case nameof(ShortcutPageViewModel.CharacterFollowLocked):
             case nameof(ShortcutPageViewModel.CharacterFollowStatus):
@@ -543,6 +549,14 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             _ = _actions.RunAsync("Refresh game", _actions.RefreshGameAsync);
         };
         menu.Children.Add(refreshGame);
+        // OV-21: only for a game that was seen to follow.
+        _refreshAfterSwitch = new ToggleSwitch { Header = T("RefreshAfterSwitch.Title"), OnContent = T("Common.On"), OffContent = T("Common.Off") };
+        AutomationProperties.SetAutomationId(_refreshAfterSwitch, "OverlayRefreshAfterSwitch");
+        AutomationProperties.SetName(_refreshAfterSwitch, T("RefreshAfterSwitch.Title"));
+        ToolTipService.SetToolTip(_refreshAfterSwitch, T("RefreshAfterSwitch.Hint"));
+        UpdateRefreshAfterSwitch();
+        _refreshAfterSwitch.Toggled += (_, _) => _shortcuts.RefreshAfterSwitch = _refreshAfterSwitch.IsOn;
+        menu.Children.Add(_refreshAfterSwitch);
         // The tour of the panel's parts, shown once on the first open; here it can be taken again.
         _guideMenuButton = new Button { Content = T("OverlayGuide.Start"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = SecondaryButton };
         AutomationProperties.SetAutomationId(_guideMenuButton, "OverlayGuideButton");
@@ -698,6 +712,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         AutomationProperties.SetAutomationId(_statusBar, "OverlayStatusBar");
         var footer = new StackPanel { Spacing = 8 };
         footer.Children.Add(_statusBar);
+        footer.Children.Add(BuildRefreshOffer());
         _footer = footer;
         Grid.SetRow(footer, 2);
 
@@ -1056,6 +1071,36 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         { Failure: HotApplyFailure.FileOverwritten } => T("HotReload.FileOverwritten"),
         _ => T("HotReload.SwitchFailed", status.Subject) + status.Detail
     };
+
+    // OV-21: asked once, at the moment it matters: a Mod was just switched and the game still shows the old one. Yes also
+    // refreshes the game now; closing the question is a no, and the ⋯ menu and the Shortcuts page keep the switch.
+    private InfoBar BuildRefreshOffer()
+    {
+        var yes = new Button { Content = T("RefreshAfterSwitch.Yes"), AllowFocusOnInteraction = false };
+        AutomationProperties.SetAutomationId(yes, "OverlayRefreshOfferYes");
+        yes.Click += (_, _) =>
+        {
+            _shortcuts.RefreshAfterSwitch = true;
+            _ = _actions.RunAsync("Refresh game", _actions.RefreshGameAsync);
+        };
+        _refreshOffer = new InfoBar { Title = T("RefreshAfterSwitch.OfferTitle"), Message = T("RefreshAfterSwitch.Offer"), ActionButton = yes, IsClosable = true };
+        AutomationProperties.SetAutomationId(_refreshOffer, "OverlayRefreshOffer");
+        AutomationProperties.SetName(_refreshOffer, T("RefreshAfterSwitch.OfferTitle"));
+        _refreshOffer.CloseButtonClick += (_, _) => _actions.DeclineRefreshAfterSwitch();
+        UpdateRefreshAfterSwitch();
+        return _refreshOffer;
+    }
+
+    private void UpdateRefreshAfterSwitch()
+    {
+        if (_refreshAfterSwitch is not null)
+        {
+            _refreshAfterSwitch.IsOn = _shortcuts.RefreshAfterSwitch;
+            _refreshAfterSwitch.Visibility = _shortcuts.CanRefreshAfterSwitch ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (_refreshOffer is not null) _refreshOffer.IsOpen = _shortcuts.OffersRefreshAfterSwitch;
+        QueueFit();
+    }
 
     private void ApplyCompactView()
     {

@@ -59,43 +59,41 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
     private async Task RefreshGameFromOverlayAsync()
     {
         if (_shortcuts.SendInProgress || _services.Slots.IsRestoring || _services.Combinations.IsApplying) return;
-        WorkspaceRepository? repository = _services.Repositories.Selected;
-        string? userIni = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured
-            : SlotService.TryGetDefaultPersistentIniPath(repository);
-        string text;
-        if (userIni is null) text = T("Overlay.RefreshGameNoLoader");
-        else
-        {
-            LoaderReloadKeySetting setting = await Task.Run(() => LoaderReloadKeySetting.ReadBeside(userIni));
-            if (setting.Plan is not { } plan)
-            {
-                text = setting.Status == LoaderReloadKeyStatus.Unsupported
-                    ? T("Overlay.RefreshGameUnsupported", setting.Expression ?? string.Empty)
-                    : T("Overlay.RefreshGameNoKey", LoaderReloadKeySetting.D3dxIniBeside(userIni));
-            }
-            else if (!_shortcuts.InputEnabled || _shortcuts.SelectedTarget is not ShortcutTarget target)
-            {
-                text = T("Overlay.RefreshGameNotArmed", setting.Expression ?? string.Empty);
-            }
-            else
-            {
-                _shortcuts.SendInProgress = true;
-                try
-                {
-                    // Sent only while the chosen window is in front and still the same one; otherwise it throws.
-                    await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
-                    text = T("Overlay.RefreshGameSent", setting.Expression ?? string.Empty);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    text = T("Overlay.RefreshGameNotSent", exception.Message, setting.Expression ?? string.Empty);
-                }
-                finally { _shortcuts.SendInProgress = false; }
-            }
-        }
+        // Who lets the game follow every switch by itself (OV-21) has agreed to this key already.
+        (bool sent, string text) = await SendReloadKeyAsync(_services.Repositories.Selected, _shortcuts.InputEnabled || RefreshesAfterSwitch);
+        if (sent) _gameRefresh.Drop();
         if (_services.IsClosing) return;
         _shortcuts.StatusText = text;
         RefreshShortcutOverlay();
+    }
+
+    // Sends the key once, to the chosen window only; says what was sent, or why nothing was and what to press by hand.
+    private async Task<(bool Sent, string Text)> SendReloadKeyAsync(WorkspaceRepository? repository, bool allowed)
+    {
+        string? userIni = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured
+            : SlotService.TryGetDefaultPersistentIniPath(repository);
+        if (userIni is null) return (false, T("Overlay.RefreshGameNoLoader"));
+        LoaderReloadKeySetting setting = await Task.Run(() => LoaderReloadKeySetting.ReadBeside(userIni));
+        string key = setting.Expression ?? string.Empty;
+        if (setting.Plan is not { } plan)
+        {
+            return (false, setting.Status == LoaderReloadKeyStatus.Unsupported
+                ? T("Overlay.RefreshGameUnsupported", key)
+                : T("Overlay.RefreshGameNoKey", LoaderReloadKeySetting.D3dxIniBeside(userIni)));
+        }
+        if (!allowed || _shortcuts.SelectedTarget is not ShortcutTarget target) return (false, T("Overlay.RefreshGameNotArmed", key));
+        _shortcuts.SendInProgress = true;
+        try
+        {
+            // Sent only while the chosen window is in front and still the same one; otherwise it throws.
+            await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
+            return (true, T("Overlay.RefreshGameSent", key));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return (false, T("Overlay.RefreshGameNotSent", exception.Message, key));
+        }
+        finally { _shortcuts.SendInProgress = false; }
     }
 
     ModPersistentSlot[] IShortcutOverlayActions.OverlaySlots(out string? modPath) => _services.Slots.OverlaySlots(out modPath);

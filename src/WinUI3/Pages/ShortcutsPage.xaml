@@ -234,6 +234,9 @@
                             <FontIcon Glyph="&#xE765;" />
                         </toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard x:Name="ShortcutsRefreshAfterSwitchCard">
+                                <ToggleSwitch x:Name="ShortcutRefreshAfterSwitchToggle" Toggled="OnOverlaySettingToggled" />
+                            </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Name="ShortcutsInputModeCard">
                                 <ComboBox x:Name="ShortcutInputModePicker" MinWidth="200" SelectionChanged="OnInputModeChanged" />
                             </toolkit:SettingsCard>

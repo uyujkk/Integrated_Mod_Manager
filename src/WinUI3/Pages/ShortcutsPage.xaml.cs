@@ -198,6 +198,8 @@ public sealed partial class ShortcutsPage : UserControl
         ShortcutSaveReferenceButton.Content = T("CharacterFollow.SaveCharacterReference");
 
         ShortcutsSendingExpander.Header = T("ShortcutPanel.SendingSettings");
+        ShortcutsRefreshAfterSwitchCard.Header = T("RefreshAfterSwitch.Title");
+        SetToggleText(ShortcutRefreshAfterSwitchToggle, T("RefreshAfterSwitch.Title"));
         ShortcutsInputModeCard.Header = T("ShortcutPanel.InputMethod");
         AutomationProperties.SetName(ShortcutInputModePicker, T("ShortcutPanel.InputMethod"));
         _syncing = true;
@@ -267,6 +269,7 @@ public sealed partial class ShortcutsPage : UserControl
     {
         if (_syncing || sender is not ToggleSwitch toggle) return;
         if (toggle == ShortcutOverlayAutoContrastToggle) ViewModel.OverlayAutoContrast = toggle.IsOn;
+        else if (toggle == ShortcutRefreshAfterSwitchToggle) ViewModel.RefreshAfterSwitch = toggle.IsOn;
         else if (toggle == ShortcutSlotSwitchToggle) ViewModel.OverlaySlotSwitchEnabled = toggle.IsOn;
         else if (toggle == ShortcutCompactSlotsToggle) ViewModel.OverlayCompactSlots = toggle.IsOn;
         else if (toggle == ShortcutKeepMenuStateToggle) ViewModel.KeepMenuStateVariables = toggle.IsOn;
@@ -412,6 +415,8 @@ public sealed partial class ShortcutsPage : UserControl
             case nameof(ShortcutPageViewModel.OverlayOpacity):
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
             case nameof(ShortcutPageViewModel.OverlayTextColor):
+            case nameof(ShortcutPageViewModel.RefreshAfterSwitch):
+            case nameof(ShortcutPageViewModel.CanRefreshAfterSwitch):
             case nameof(ShortcutPageViewModel.OverlayAutoContrast):
             case nameof(ShortcutPageViewModel.OverlaySlotSwitchEnabled):
             case nameof(ShortcutPageViewModel.OverlayCompactSlots):
@@ -461,6 +466,9 @@ public sealed partial class ShortcutsPage : UserControl
             ShortcutOverlayTextColorTextBlock.Text = ViewModel.OverlayTextColor;
             if (ShortcutOverlayTextColorPicker.Color != color) ShortcutOverlayTextColorPicker.Color = color;
             ShortcutOverlayAutoContrastToggle.IsOn = ViewModel.OverlayAutoContrast;
+            ShortcutRefreshAfterSwitchToggle.IsOn = ViewModel.RefreshAfterSwitch;
+            ShortcutsRefreshAfterSwitchCard.IsEnabled = ViewModel.CanRefreshAfterSwitch;
+            ShortcutsRefreshAfterSwitchCard.Description = T(ViewModel.CanRefreshAfterSwitch ? "RefreshAfterSwitch.Hint" : "RefreshAfterSwitch.NotChecked");
             ShortcutSlotSwitchToggle.IsOn = ViewModel.OverlaySlotSwitchEnabled;
             ShortcutCompactSlotsToggle.IsOn = ViewModel.OverlayCompactSlots;
             ShortcutPresetPicturesToggle.IsOn = ViewModel.CapturePresetPreviews;

@@ -112,6 +112,14 @@ internal sealed partial class ShortcutPanelService
 
     private async Task<ModToggleOutcome> RunModToggleCheckAsync(OverlayModToggleCheck check)
     {
+        _gameRefresh.Begin();
+        ModToggleOutcome outcome = new(false);
+        try { return outcome = await ChangeModsAsync(check); }
+        finally { RefreshGameAfter(_gameRefresh.End(outcome.Succeeded), outcome.Message); }
+    }
+
+    private async Task<ModToggleOutcome> ChangeModsAsync(OverlayModToggleCheck check)
+    {
         if (check.Plan is OutfitApplyPlan outfit) return await RunOutfitAsync(outfit, check.Note);
         if (check.Plan is UndoLastPlan undo)
         {
