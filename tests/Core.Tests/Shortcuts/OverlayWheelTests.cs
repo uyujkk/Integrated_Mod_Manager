@@ -128,4 +128,38 @@ public sealed class OverlayWheelTests
         session.MoveBy(0, 80);
         Assert.Equal(2, session.Release());
     }
+
+    // A Mod's presets open under a resting pointer: it chooses none until it goes on, further than an unsteady hand does.
+    [Fact]
+    public void Session_OpenedUnderThePointer_ChoosesNothingUntilItGoesOn()
+    {
+        var first = new OverlayWheelSession(4, (500, 500), (500, 500), 1);
+        first.MoveTo(660, 500);
+        Assert.True(first.Moved);
+        var presets = new OverlayWheelSession(3, first.Pointer, (500, 500), 1, OverlayWheel.PresetStartDistance);
+        presets.MoveTo(670, 510);
+        Assert.False(presets.Moved);
+        Assert.Equal(-1, presets.Chosen);
+        presets.MoveTo(500, 340);
+        Assert.Equal(0, presets.Chosen);
+        // Back near where it opened, the direction counts.
+        presets.MoveTo(660, 505);
+        Assert.Equal(1, presets.Chosen);
+    }
+
+    [Fact]
+    public void Dwell_TellsOnceForEachStay()
+    {
+        var dwell = new OverlayWheelDwell();
+        long now = 10_000;
+        Assert.False(dwell.StaysOn(2, now));
+        Assert.False(dwell.StaysOn(2, now + OverlayWheelDwell.Milliseconds - 1));
+        // On its way over another entry the time begins again.
+        Assert.False(dwell.StaysOn(3, now + OverlayWheelDwell.Milliseconds));
+        Assert.False(dwell.StaysOn(2, now += OverlayWheelDwell.Milliseconds + 1));
+        Assert.True(dwell.StaysOn(2, now + OverlayWheelDwell.Milliseconds));
+        Assert.False(dwell.StaysOn(2, now + 5 * OverlayWheelDwell.Milliseconds));
+        Assert.False(dwell.StaysOn(-1, now + 6 * OverlayWheelDwell.Milliseconds));
+        Assert.True(dwell.StaysOn(-1, now + 7 * OverlayWheelDwell.Milliseconds));
+    }
 }

@@ -12,12 +12,18 @@ using Windows.UI;
 
 namespace ModFolderCopier.WinUI;
 
-/// <summary>One place on the wheel (OV-37): a starred Mod or an outfit of the shown character.</summary>
+/// <summary>One place on the wheel (OV-37): a starred Mod or an outfit of the shown character, or a preset of one Mod.</summary>
 /// <param name="Current">In use already; choosing it changes nothing.</param>
-internal sealed record OverlayWheelEntry(string Name, ShortcutModOption? Mod, OverlayOutfit? Outfit, bool Current);
+/// <param name="Preset">One of the Mod's presets, on the wheel that has only those.</param>
+/// <param name="Presets">How many presets staying on the Mod opens; 0 for none.</param>
+internal sealed record OverlayWheelEntry(string Name, ShortcutModOption? Mod, OverlayOutfit? Outfit, bool Current, ModPersistentSlot? Preset = null, int Presets = 0);
 
 /// <summary>The wheel's texts in the app's language.</summary>
-internal sealed record OverlayWheelTexts(string Title, string Cancel, string Current, string Outfit, string Empty);
+/// <param name="Presets">Says that staying on a Mod opens its presets, and how many.</param>
+/// <param name="Rest">What letting go does before the pointer moved, with a note; null when it only cancels.</param>
+/// <param name="CancelNote">What staying in the middle does; empty for nothing.</param>
+internal sealed record OverlayWheelTexts(string Title, string Cancel, string Current, string Outfit, string Empty, Func<int, string> Presets,
+    (string Name, string Note)? Rest = null, string CancelNote = "");
 
 /// <summary>The wheel's colours, those of the overlay.</summary>
 internal sealed record OverlayWheelColors(ElementTheme Theme, Color Background, Color Element, Color Text);
@@ -36,6 +42,7 @@ internal sealed class OverlayWheelWindow : Window
     private readonly Brush accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
     private readonly Brush plain = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
     private int chosen = -1;
+    private bool resting = true;
     private bool closed;
 
     /// <param name="picture">The entry's picture, or null when it has none.</param>
@@ -110,9 +117,11 @@ internal sealed class OverlayWheelWindow : Window
     }
 
     /// <summary>Marks the entry that letting go would use, -1 for none.</summary>
-    public void Choose(int index)
+    /// <param name="resting">The pointer has not moved since the wheel opened.</param>
+    public void Choose(int index, bool resting)
     {
-        if (closed || index == chosen) return;
+        if (closed || (index == chosen && resting == this.resting)) return;
+        this.resting = resting;
         if (chosen >= 0) cards[chosen].BorderBrush = plain;
         chosen = index;
         if (chosen >= 0) cards[chosen].BorderBrush = accent;
@@ -122,8 +131,17 @@ internal sealed class OverlayWheelWindow : Window
     private void ShowChoice()
     {
         OverlayWheelEntry? entry = chosen >= 0 ? entries[chosen] : null;
-        name.Text = entry?.Name ?? (entries.Count == 0 ? texts.Empty : texts.Cancel);
-        note.Text = entry is null ? string.Empty : entry.Current ? texts.Current : entry.Outfit is not null ? texts.Outfit : string.Empty;
+        if (entry is null)
+        {
+            (name.Text, note.Text) = resting && texts.Rest is { } rest ? rest
+                : entries.Count == 0 ? (texts.Empty, string.Empty) : (texts.Cancel, texts.CancelNote);
+        }
+        else
+        {
+            name.Text = entry.Name;
+            string use = entry.Current ? texts.Current : entry.Outfit is not null ? texts.Outfit : string.Empty;
+            note.Text = entry.Presets == 0 ? use : use.Length == 0 ? texts.Presets(entry.Presets) : use + "\n" + texts.Presets(entry.Presets);
+        }
         note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -137,7 +155,8 @@ internal sealed class OverlayWheelWindow : Window
         var label = new TextBlock
         {
             // The sign, not a colour, says which one is in use: the text colour is the user's.
-            Text = (entry.Current ? "● " : string.Empty) + entry.Name, FontSize = 12, Foreground = text, TextTrimming = TextTrimming.CharacterEllipsis,
+            // The arrow says that there is more behind it.
+            Text = (entry.Current ? "● " : string.Empty) + entry.Name + (entry.Presets > 0 ? " ›" : string.Empty), FontSize = 12, Foreground = text, TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetAutomationId(label, "OverlayWheelEntry");

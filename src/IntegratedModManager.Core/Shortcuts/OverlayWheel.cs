@@ -18,6 +18,12 @@ public static class OverlayWheel
     public const double StartDistance = 8;
 
     /// <summary>
+    /// The same for a Mod's presets, which open while the pointer rests on the Mod: a hand that is only not quite still
+    /// chooses none of them.
+    /// </summary>
+    public const double PresetStartDistance = 24;
+
+    /// <summary>
     /// The starred Mods, the character's other Mods where there is room, then the outfits. When there are more starred Mods and
     /// outfits than fit, the outfits get up to half of the places. The order is always the same, so that a direction can be
     /// learnt: what was used last changes nothing.
@@ -59,20 +65,27 @@ public sealed class OverlayWheelSession
 {
     private readonly int count;
     private readonly (int X, int Y) start, middle;
-    private readonly double scale;
-    private (int X, int Y) pointer;
-    private bool moved, ended;
+    private readonly double scale, startDistance;
+    private bool ended;
 
     /// <param name="count">How many entries the wheel has.</param>
     /// <param name="start">Where the pointer was when the wheel opened.</param>
     /// <param name="middle">The wheel's middle, elsewhere at a screen's edge.</param>
-    public OverlayWheelSession(int count, (int X, int Y) start, (int X, int Y) middle, double scale)
+    /// <param name="startDistance">How far the pointer goes before anything is chosen.</param>
+    public OverlayWheelSession(int count, (int X, int Y) start, (int X, int Y) middle, double scale, double startDistance = OverlayWheel.StartDistance)
     {
         this.count = count;
-        this.start = pointer = start;
+        this.start = Pointer = start;
         this.middle = middle;
         this.scale = scale;
+        this.startDistance = startDistance;
     }
+
+    /// <summary>Where the pointer is, or would be if the game did not keep it in place.</summary>
+    public (int X, int Y) Pointer { get; private set; }
+
+    /// <summary>The pointer went far enough for its direction to count.</summary>
+    public bool Moved { get; private set; }
 
     /// <summary>The entry that letting go now would use; -1 for none.</summary>
     public int Chosen { get; private set; } = -1;
@@ -80,9 +93,9 @@ public sealed class OverlayWheelSession
     public void MoveTo(int x, int y)
     {
         if (ended) return;
-        pointer = (x, y);
-        moved |= Math.Max(Math.Abs(x - start.X), Math.Abs(y - start.Y)) > OverlayWheel.StartDistance * scale;
-        Chosen = moved ? OverlayWheel.EntryAt((x - middle.X) / scale, (y - middle.Y) / scale, count) : -1;
+        Pointer = (x, y);
+        Moved |= Math.Max(Math.Abs(x - start.X), Math.Abs(y - start.Y)) > startDistance * scale;
+        Chosen = Moved ? OverlayWheel.EntryAt((x - middle.X) / scale, (y - middle.Y) / scale, count) : -1;
     }
 
     /// <summary>
@@ -91,7 +104,7 @@ public sealed class OverlayWheelSession
     /// </summary>
     public void MoveBy(int x, int y)
     {
-        double toX = pointer.X + x - middle.X, toY = pointer.Y + y - middle.Y;
+        double toX = Pointer.X + x - middle.X, toY = Pointer.Y + y - middle.Y;
         double distance = Math.Sqrt(toX * toX + toY * toY), most = OverlayWheel.EntryDistance * scale;
         double shorter = distance > most ? most / distance : 1;
         MoveTo((int)Math.Round(middle.X + toX * shorter), (int)Math.Round(middle.Y + toY * shorter));
@@ -110,5 +123,29 @@ public sealed class OverlayWheelSession
     {
         ended = true;
         Chosen = -1;
+    }
+}
+
+/// <summary>Staying on one place of the wheel goes a level on: from a Mod to its presets, from their middle back.</summary>
+public sealed class OverlayWheelDwell
+{
+    /// <summary>Longer than choosing takes, so that only a rest does it.</summary>
+    public const int Milliseconds = 500;
+
+    private int? place;
+    private long since;
+    private bool told;
+
+    /// <summary>True once for each stay, when it has lasted long enough.</summary>
+    /// <param name="now">In milliseconds, from a clock that never goes back.</param>
+    public bool StaysOn(int here, long now)
+    {
+        if (place != here)
+        {
+            (place, since, told) = (here, now, false);
+            return false;
+        }
+        if (told || now - since < Milliseconds) return false;
+        return told = true;
     }
 }
