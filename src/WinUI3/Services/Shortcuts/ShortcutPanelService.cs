@@ -32,6 +32,8 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     private Action<string, Exception> _reportFailure = (_, _) => { };
     private Func<string, Func<Task>, Task> _runUiAction = (_, action) => action();
     private readonly ShortcutInputService _shortcutInput = new();
+    private readonly Queue<(DetectedModShortcut Shortcut, string Path)> _clickedShortcuts = new();
+    private bool _sendingClicked;
     private readonly ModShortcutScanCache _shortcutScanCache = new();
     // The overlay: its window, content and look (stage J5b); this service answers its requests (IShortcutOverlayActions).
     private ShortcutOverlayController _overlay = null!;
@@ -348,29 +350,52 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     // The page renders its own cards from the view model; the overlay follows here.
     private void RenderShortcutButtons() => _overlay.Refresh(bindingsChanged: true);
 
+    // Clicked while the key before is still down: sent after it, in the order of the clicks, and none is lost. A failure
+    // drops the ones waiting, which would fail or arrive in a game the user has left.
     private async Task SendShortcutFromPanelAsync(DetectedModShortcut shortcut)
     {
+        if (_sendingClicked) { _clickedShortcuts.Enqueue((shortcut, _shortcuts.LoadedPath)); return; }
         if (_shortcuts.SendInProgress) return;
-        _shortcuts.SendInProgress = true;
+        _shortcuts.SendInProgress = _sendingClicked = true;
+        try
+        {
+            (DetectedModShortcut Shortcut, string Path) next = (shortcut, _shortcuts.LoadedPath);
+            // Another Mod shown meanwhile: the clicks were for the one before.
+            do
+            {
+                if (next.Path != _shortcuts.LoadedPath || !await SendClickedAsync(next.Shortcut)) break;
+            }
+            while (!_services.IsClosing && _clickedShortcuts.TryDequeue(out next));
+        }
+        finally
+        {
+            _clickedShortcuts.Clear();
+            _shortcuts.SendInProgress = _sendingClicked = false;
+        }
+        if (!_services.IsClosing) RefreshShortcutOverlay();
+    }
+
+    private async Task<bool> SendClickedAsync(DetectedModShortcut shortcut)
+    {
         try
         {
             if (!_shortcuts.InputEnabled || _shortcuts.SelectedTarget is not ShortcutTarget target)
                 throw new InvalidOperationException(T("ShortcutPanel.SelectATargetWindowAndEnable"));
             if (!Directory.Exists(_shortcuts.LoadedPath) || Path.GetFileName(_shortcuts.LoadedPath).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(T("ShortcutPanel.TheModFolderChangedReloadIt"));
-            if (!ShortcutKeyPlan.TryCreate(shortcut.RawKey, out var plan)) return;
+            if (!ShortcutKeyPlan.TryCreate(shortcut.RawKey, out var plan)) return true;
             int hold = shortcut.Behavior.Equals("hold", StringComparison.OrdinalIgnoreCase)
                 ? _shortcuts.HoldMilliseconds
                 : _shortcuts.TapMilliseconds;
             string report = await _shortcutInput.SendAsync(target, plan!, hold, _shortcuts.InputMode, _services.Language.Current);
             if (!_services.IsClosing) _shortcuts.StatusText = shortcut.Shortcut + " · " + report;
+            return true;
         }
         catch (Exception ex)
         {
             if (!_services.IsClosing) _shortcuts.ReportError(ex.Message);
+            return false;
         }
-        finally { _shortcuts.SendInProgress = false; }
-        if (!_services.IsClosing) RefreshShortcutOverlay();
     }
 
     private static ShortcutModOption[] ReadShortcutModOptions(string root)

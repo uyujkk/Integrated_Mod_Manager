@@ -15,7 +15,7 @@ public sealed class OverlayCombinationTests
     private static string Mods(AppSession app) => Path.Combine(app.TestData, "Loader", "Mods");
     private static string KeyLog(AppSession app) => Path.Combine(app.Root, "target-keys.log");
     private static string[] Loaded(AppSession app) => [.. Directory.GetDirectories(Mods(app)).Select(path => Path.GetFileName(path)!).Order()];
-    private static int Reloads(AppSession app) => File.Exists(KeyLog(app)) ? File.ReadAllLines(KeyLog(app)).Count(key => key == "F10") : 0;
+    private static int Reloads(AppSession app) => TestTargetWindow.KeysIn(KeyLog(app)).Count(key => key == "F10");
 
     private static string Value(AppSession app, string mod, string variable)
     {

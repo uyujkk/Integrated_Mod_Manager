@@ -21,7 +21,8 @@ internal sealed class TestTargetWindow : IDisposable
     public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null)
     {
         string logKeys = keyLog is null ? string.Empty
-            : $"$f.KeyPreview = $true; $f.Add_KeyDown({{ Add-Content -LiteralPath '{keyLog}' -Value $_.KeyCode }}); ";
+            : $"$k = New-Object IO.StreamWriter (New-Object IO.FileStream ('{keyLog}', [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite, Delete')); "
+            + "$k.AutoFlush = $true; $f.KeyPreview = $true; $f.Add_KeyDown({ $k.WriteLine([string]$_.KeyCode) }); ";
         // F10 opens a plain window's menu, which then takes the next F10 for itself; a game has none.
         logKeys += "$f.KeyPreview = $true; $f.Add_KeyDown({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); $f.Add_KeyUp({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); ";
         string paint = picture is null ? string.Empty
@@ -44,6 +45,14 @@ internal sealed class TestTargetWindow : IDisposable
             Thread.Sleep(200);
         }
         return window;
+    }
+
+    /// <summary>The keys written there so far, also while the window writes the next one.</summary>
+    public static string[] KeysIn(string keyLog)
+    {
+        if (!File.Exists(keyLog)) return [];
+        using var reader = new StreamReader(new FileStream(keyLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return reader.ReadToEnd().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <summary>Puts the window there and brings it to the front with a click on its title.</summary>

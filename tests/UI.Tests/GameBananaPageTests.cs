@@ -32,8 +32,13 @@ public sealed class GameBananaPageTests
         var watch = Stopwatch.StartNew();
         while (true)
         {
-            AutomationElement? found = app.MainWindow.FindAllDescendants(cf => cf.ByName(name)).FirstOrDefault(element => !element.IsOffscreen);
-            if (found is not null) return found;
+            try
+            {
+                AutomationElement? found = app.MainWindow.FindAllDescendants(cf => cf.ByName(name)).FirstOrDefault(element => !element.IsOffscreen);
+                if (found is not null) return found;
+            }
+            // The app's thread is busy while the browser starts, and the question ran out of time: ask again.
+            catch (System.Runtime.InteropServices.COMException busy) when (busy.HResult == unchecked((int)0x80131505)) { }
             if (watch.ElapsedMilliseconds > seconds * 1000) throw new InvalidOperationException("Not visible: " + name);
             Thread.Sleep(200);
         }

@@ -380,7 +380,7 @@ public sealed class StateSlotTests
         string title = "Casual · " + app.Text("Overlay.HotApplyCheckInGame");
         WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) == title, "the switch by hotkey");
         Assert.Equal("0", Value(app, "TestModA", "hair"));
-        Assert.Equal(1, File.ReadAllLines(keys).Count(key => key == "F10"));
+        Assert.Equal(1, TestTargetWindow.KeysIn(keys).Count(key => key == "F10"));
         Thread.Sleep(1500);
         Assert.Equal(title, HotApplyBar(overlay).Title);
 
@@ -389,7 +389,7 @@ public sealed class StateSlotTests
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.SHIFT, VirtualKeyShort.F7);
         WaitUntil(() => (_lastSeen = HotApplyBar(overlay).Title) != title && _lastSeen.EndsWith(" · " + app.Text("Overlay.HotApplyCheckInGame"), StringComparison.Ordinal),
             "a random slot by hotkey");
-        Assert.Equal(2, File.ReadAllLines(keys).Count(key => key == "F10"));
+        Assert.Equal(2, TestTargetWindow.KeysIn(keys).Count(key => key == "F10"));
         AssertOthersUntouched(app);
         app.AssertNoErrors();
         File.Delete(keys);
