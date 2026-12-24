@@ -75,7 +75,7 @@ public sealed class OverlayRefreshTests
         }
         void Next(string expected)
         {
-            Find(overlay, "OverlayModNext")!.Click();
+            AppSession.ClickWhenReachable(() => Find(overlay, "OverlayModNext"), "The next Mod's button");
             WaitUntil(() => Loaded(app).SequenceEqual([expected]), expected + " switched to", State);
         }
 
@@ -154,7 +154,7 @@ public sealed class OverlayRefreshTests
         bool Offers() => Find(overlay, "OverlayShaderCacheOfferYes") is { IsOffscreen: false };
         void Next(string expected, int refreshes)
         {
-            Find(overlay, "OverlayModNext")!.Click();
+            AppSession.ClickWhenReachable(() => Find(overlay, "OverlayModNext"), "The next Mod's button");
             WaitUntil(() => Loaded(app).SequenceEqual([expected]) && Refreshes() == refreshes, expected + " switched to and shown", State);
         }
 
@@ -184,7 +184,7 @@ public sealed class OverlayRefreshTests
         string keyLog = Path.Combine(app.Root, "target-keys.log");
         using var target = TestTargetWindow.Start(keyLog);
         Window overlay = OpenOnTheGame(app);
-        Find(overlay, "OverlayModNext")!.Click();
+        AppSession.ClickWhenReachable(() => Find(overlay, "OverlayModNext"), "The next Mod's button");
         WaitUntil(() => Loaded(app).SequenceEqual(["TestModB"]), "TestModB switched to");
         Thread.Sleep(2000);
         Assert.True(Find(overlay, "OverlayRefreshOfferYes") is null or { IsOffscreen: true }, "asked for a game that was not checked");

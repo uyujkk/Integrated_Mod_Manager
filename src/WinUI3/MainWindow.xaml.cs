@@ -134,6 +134,7 @@ public sealed partial class MainWindow : Window
         TraceStartupStage("Initial shell rendered");
         RootGrid.Loaded += OnRootGridLoaded;
         Closed += OnWindowClosed;
+        AppWindow.Closing += OnWindowClosing;
 
         if (Directory.Exists(Paths.Source))
         {

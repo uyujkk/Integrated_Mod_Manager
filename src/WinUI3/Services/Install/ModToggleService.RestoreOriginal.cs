@@ -75,7 +75,7 @@ internal sealed partial class ModToggleService
             if (repository is null) return new(false, Message: T("Overlay.ToggleContextChanged"));
             var request = new ModToggleRequest(ModToggleKind.Remove, plan.Remove[0], plan.Remove.Skip(1).ToArray());
             ModToggleResult result = await ModToggleRun.RunAsync(request, new RestoreSteps(this, repository, plan));
-            string message = result.Error is { } error ? FailureText(result, error, repository, request.TargetPath) : services.Workspace.Status;
+            string message = result.Error is { } error ? FailureText(result, error, repository) : services.Workspace.Status;
             DeployedElsewhere?.Invoke(this, plan.CharacterFolder);
             return new(true, result, Message: message);
         }

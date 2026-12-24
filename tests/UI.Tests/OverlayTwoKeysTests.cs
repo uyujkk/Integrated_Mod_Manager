@@ -150,7 +150,7 @@ public sealed class OverlayTwoKeysTests
         AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayModItem").And(cf.ByName("TestModA")), "TestModA"));
         void Next(string expected)
         {
-            Find(overlay, "OverlayModNext")!.Click();
+            AppSession.ClickWhenReachable(() => Find(overlay, "OverlayModNext"), "The next Mod's button");
             WaitUntil(() => Loaded().SequenceEqual([expected]), expected + " switched to", State);
             Thread.Sleep(800);
         }

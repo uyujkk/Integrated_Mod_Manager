@@ -313,6 +313,37 @@ public sealed class AppSession : IDisposable
     }
 
     /// <summary>
+    /// Clicks an element with the mouse, finding it again for a few seconds while it cannot be clicked: the panel lays itself
+    /// out again after a change, and another window may pass over it. What is in its place is said when that does not end.
+    /// </summary>
+    public static void ClickWhenReachable(Func<AutomationElement?> find, string what)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            AutomationElement? element = find();
+            try
+            {
+                if (element is not null)
+                {
+                    element.Click();
+                    return;
+                }
+            }
+            catch (FlaUI.Core.Exceptions.NoClickablePointException) when (watch.Elapsed < TimeSpan.FromSeconds(5)) { }
+            catch (FlaUI.Core.Exceptions.NoClickablePointException ex)
+            {
+                System.Drawing.Rectangle place = element!.BoundingRectangle;
+                AutomationElement? over = element.Automation.FromPoint(new System.Drawing.Point(place.X + place.Width / 2, place.Y + place.Height / 2));
+                throw new InvalidOperationException($"{what} at {place} cannot be clicked; there is '{over?.Properties.Name.ValueOrDefault}' "
+                    + $"({over?.Properties.ClassName.ValueOrDefault}, process {over?.Properties.ProcessId.ValueOrDefault}).", ex);
+            }
+            if (element is null && watch.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException(what + " was not found.");
+            Thread.Sleep(250);
+        }
+    }
+
+    /// <summary>
     /// Finds an element by name and invokes it, finding it again while it can't be clicked. A character in the list is
     /// only text to UI Automation, so it gets a mouse click; right after a start the startup scan may be refilling the
     /// list, and the text found a moment ago can be off the screen (NoClickablePointException) or gone.

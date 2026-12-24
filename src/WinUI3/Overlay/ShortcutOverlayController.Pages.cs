@@ -858,6 +858,12 @@ internal sealed partial class ShortcutOverlayController
             ShowModCheck(key, [T("Overlay.ToggleRunning", name)], null);
             (succeeded, message) = await _actions.RunModToggleAsync(check);
         }
+        catch (Exception exception)
+        {
+            HideModCheck();
+            _actions.ReportFailure("Overlay Mod change", exception);
+            return;
+        }
         finally { SetModToggleBusy(false); }
         // Done: nothing is left to read, so the toolbar comes back or stays (OV-09). A failure is read in the whole panel.
         if (succeeded && _shortcuts.OverlayToolbar)

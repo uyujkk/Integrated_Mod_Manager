@@ -223,7 +223,7 @@ internal sealed class ShortcutOverlayWindow : Window
             return;
         }
         if (OverlayLayoutPolicy.KeepReachable(CurrentBounds(), displays.Select(display => display.Display).ToArray(), placements(), FallbackFor(displays)) is { } moved)
-            AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, moved.Height));
+            AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, toolbar ? CurrentBounds().Height : moved.Height)); // One row stays one.
     }
 
     /// <summary>The user moved or resized the panel: its place on that display, to remember (last used first).</summary>

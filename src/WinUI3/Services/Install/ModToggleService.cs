@@ -319,7 +319,7 @@ internal sealed partial class ModToggleService(AppServices services)
         try
         {
             ModToggleResult result = await ModToggleRun.RunAsync(request, steps);
-            string message = result.Error is { } error ? FailureText(result, error, repository, plan.TargetPath) : services.Workspace.Status;
+            string message = result.Error is { } error ? FailureText(result, error, repository) : services.Workspace.Status;
             return new(true, result, Message: message);
         }
         finally
@@ -328,19 +328,19 @@ internal sealed partial class ModToggleService(AppServices services)
         }
     }
 
-    private string FailureText(ModToggleResult result, Exception error, WorkspaceRepository repository, string targetPath)
+    private string FailureText(ModToggleResult result, Exception error, WorkspaceRepository repository)
     {
         Exception ex = error;
-        if (result.BackupKept)
+        if (result.ChangedFolder is { } changed)
         {
             // What was there is not what the backup holds, whether it is back at the target or, when it could not be
             // moved back, set aside with the target empty (PR #200 tenth and eleventh reviews). Only the backup holds
             // what was there before, so it stays; nothing is put at the target; and the old record, which would pass
             // to what is there now or put there next, becomes a review mark saved strictly.
-            ReviewMarksSaved saved = services.Install.RestoreCopyRecordsExcept(services.Install.CopyRecordsSnapshot(), repository, [targetPath]);
+            ReviewMarksSaved saved = services.Install.RestoreCopyRecordsExcept(services.Install.CopyRecordsSnapshot(), repository, [changed]);
             ex = new IOException(ex.Message + "\n\n"
                 + T(result.SetAside ? "InstallTransactions.BackupKeptForFolderSetAside" : "InstallTransactions.FolderNotAsBackedUpMarkedForReview")
-                + (services.Install.RecordsNotSavedNote(saved, [targetPath]) is { Length: > 0 } note ? "\n" + note : string.Empty), ex);
+                + (services.Install.RecordsNotSavedNote(saved, [changed]) is { Length: > 0 } note ? "\n" + note : string.Empty), ex);
         }
 
         return T(result.Committed ? "LocalLibrary.DoneButAfterwardsFailed"

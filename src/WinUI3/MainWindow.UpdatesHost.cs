@@ -160,7 +160,9 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(_services.Install.LastTransactionPath) || !Directory.Exists(_services.Install.LastTransactionPath))
+            // The change the user is asked about; another one may be made meanwhile.
+            string? asked = _services.Install.LastTransactionPath;
+            if (string.IsNullOrWhiteSpace(asked) || !Directory.Exists(asked))
             {
                 RefreshConfigurationProfiles();
                 return;
@@ -177,7 +179,7 @@ public sealed partial class MainWindow
             _workspaceView?.SetBusyState(true);
             try
             {
-                rolledBack = await _services.Install.RollbackInstallTransactionAsync(_services.Install.LastTransactionPath, clearLastTransaction: true);
+                rolledBack = await _services.Install.RollbackConfirmedAsync(asked, onlyWhileLast: true);
             }
             catch (Exception ex)
             {

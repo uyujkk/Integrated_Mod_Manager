@@ -655,8 +655,8 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.True(failed.IndexOf("else if", StringComparison.Ordinal) is > 0 and var nextBranch
             && nextBranch < failed.IndexOf("steps.Discard(backup)", StringComparison.Ordinal));
         Assert.DoesNotContain("steps.", failed[..failed.IndexOf("else if", StringComparison.Ordinal)], StringComparison.Ordinal);
-        string kept = library[library.IndexOf("if (result.BackupKept)", StringComparison.Ordinal)..];
-        Assert.Contains("RestoreCopyRecordsExcept(services.Install.CopyRecordsSnapshot(), repository, [targetPath])", kept, StringComparison.Ordinal);
+        string kept = library[library.IndexOf("if (result.ChangedFolder is { } changed)", StringComparison.Ordinal)..];
+        Assert.Contains("RestoreCopyRecordsExcept(services.Install.CopyRecordsSnapshot(), repository, [changed])", kept, StringComparison.Ordinal);
         int found = take.IndexOf("SourceForTakeOver(", StringComparison.Ordinal);
         int tryAt = take.IndexOf("try", found, StringComparison.Ordinal);
         int written = take.IndexOf("ledger.Adopt(", StringComparison.Ordinal);
