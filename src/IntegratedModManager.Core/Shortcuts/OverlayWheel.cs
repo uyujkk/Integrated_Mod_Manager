@@ -17,11 +17,16 @@ public static class OverlayWheel
     /// <summary>How far the pointer goes before anything is chosen: at a screen's edge the wheel does not open around it.</summary>
     public const double StartDistance = 8;
 
-    /// <summary>The Mods, then the outfits. When there are more than fit, the outfits get up to half of the places.</summary>
-    public static IReadOnlyList<T> Entries<T>(IReadOnlyList<T> mods, IReadOnlyList<T> outfits)
+    /// <summary>
+    /// The starred Mods, the character's other Mods where there is room, then the outfits. When there are more starred Mods and
+    /// outfits than fit, the outfits get up to half of the places. The order is always the same, so that a direction can be
+    /// learnt: what was used last changes nothing.
+    /// </summary>
+    public static IReadOnlyList<T> Entries<T>(IReadOnlyList<T> starred, IReadOnlyList<T> others, IReadOnlyList<T> outfits)
     {
-        int worn = Math.Min(outfits.Count, Math.Max(MaxEntries - mods.Count, MaxEntries / 2));
-        return [.. mods.Take(MaxEntries - worn), .. outfits.Take(worn)];
+        int worn = Math.Min(outfits.Count, Math.Max(MaxEntries - starred.Count, MaxEntries / 2));
+        int first = Math.Min(starred.Count, MaxEntries - worn);
+        return [.. starred.Take(first), .. others.Take(MaxEntries - worn - first), .. outfits.Take(worn)];
     }
 
     /// <summary>Where an entry's middle is, from the wheel's middle: the first at the top, the others clockwise.</summary>

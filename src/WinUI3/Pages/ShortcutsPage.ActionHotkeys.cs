@@ -11,12 +11,14 @@ using Windows.UI.Core;
 namespace ModFolderCopier.WinUI;
 
 // OV-23: one row per action that can have a hotkey. Its button shows the keys and records new ones; a chord that cannot
-// be used is refused under the row with the reason, and the previous one stays.
+// be used is refused under the row with the reason, and the previous one stays. The wheel's row stands with the overlay's
+// own hotkey: those two are all one needs to know, and the rest is optional.
 public sealed partial class ShortcutsPage
 {
     private sealed record ActionHotkeyRow(SettingsCard Card, Button Record, Button Clear);
 
     private readonly Dictionary<OverlayHotkeyAction, ActionHotkeyRow> _actionHotkeyRows = [];
+    private readonly Button _wheelSuggest = new();
     private OverlayHotkeyAction? _recordingAction;
     private DispatcherTimer? _recordingWatch;
 
@@ -34,11 +36,17 @@ public sealed partial class ShortcutsPage
             AutomationProperties.SetAutomationId(clear, "ShortcutActionHotkeyClear" + action);
             clear.Click += (_, _) => ViewModel.Request(ShortcutPageAction.ClearActionHotkey, action);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (action == OverlayHotkeyAction.Wheel)
+            {
+                AutomationProperties.SetAutomationId(_wheelSuggest, "ShortcutWheelSuggestButton");
+                _wheelSuggest.Click += (_, _) => ViewModel.Request(ShortcutPageAction.SuggestWheelHotkey);
+                buttons.Children.Add(_wheelSuggest);
+            }
             buttons.Children.Add(record);
             buttons.Children.Add(clear);
             var card = new SettingsCard { Content = buttons };
             _actionHotkeyRows[action] = new ActionHotkeyRow(card, record, clear);
-            ShortcutsActionHotkeysExpander.Items.Add(card);
+            (action == OverlayHotkeyAction.Wheel ? ShortcutsOverlayExpander : ShortcutsActionHotkeysExpander).Items.Add(card);
         }
         // Leaving the page or its window ends recording: the app's own hotkeys come back.
         Unloaded += (_, _) => StopRecording();
@@ -51,6 +59,8 @@ public sealed partial class ShortcutsPage
         ShortcutsActionHotkeysNoteTextBlock.Text = T("ActionHotkeys.Note");
         ShortcutActionHotkeysResetButton.Content = T("ActionHotkeys.Reset");
         ToolTipService.SetToolTip(ShortcutActionHotkeysResetButton, T("ActionHotkeys.ResetHint"));
+        _wheelSuggest.Content = T("ActionHotkeys.Suggest");
+        ToolTipService.SetToolTip(_wheelSuggest, T("ActionHotkeys.SuggestHint"));
         foreach ((OverlayHotkeyAction action, ActionHotkeyRow row) in _actionHotkeyRows)
         {
             string name = _services.ShortcutPanel.ActionHotkeyName(action);
@@ -74,7 +84,10 @@ public sealed partial class ShortcutsPage
                 : chord is { } held && ViewModel.ActionHotkeysRefused.Contains(action) ? T("ActionHotkeys.UsedBySystem", held.Label)
                 : ActionHotkeyNeeds(action);
         }
-        int assigned = ViewModel.ActionHotkeys.Count;
+        bool wheel = OverlayHotkeyMap.Of(ViewModel.ActionHotkeys, OverlayHotkeyAction.Wheel) is not null;
+        _wheelSuggest.Visibility = wheel ? Visibility.Collapsed : Visibility.Visible;
+        SyncOverlaySummary();
+        int assigned = ViewModel.ActionHotkeys.Count - (wheel ? 1 : 0);
         ShortcutActionHotkeysResetButton.IsEnabled = assigned > 0;
         ShortcutsActionHotkeysExpander.Description = assigned == 0 ? T("ActionHotkeys.SummaryNone") : T("ActionHotkeys.Summary", assigned);
     }

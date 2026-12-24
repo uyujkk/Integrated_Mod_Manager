@@ -3,7 +3,7 @@ using IntegratedModManager.Core.Shortcuts;
 
 namespace ModFolderCopier.WinUI;
 
-// OV-37: the wheel's hotkey. Holding it shows the shown character's starred Mods and its outfits around the pointer, moving
+// OV-37: the wheel's hotkey. Holding it shows the shown character's Mods, starred ones first, and its outfits around the pointer, moving
 // the mouse only marks one, and letting go uses it through the same checks as the overlay's buttons. Letting go in the
 // middle, Esc, another window coming forward and an entry that is gone by then change nothing.
 internal sealed partial class ShortcutPanelService
@@ -39,13 +39,12 @@ internal sealed partial class ShortcutPanelService
     {
         var overlay = (IShortcutOverlayActions)this;
         var starred = overlay.FavoriteMods().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        OverlayWheelEntry[] mods = [.. OverlayModGallery.Select(_shortcuts.ModOptions, option => option.Label, character, null)
-            .Where(option => starred.Contains(option.Label))
-            .Select(option => new OverlayWheelEntry(OverlayModGallery.NameOf(option.Label), option, null, IsShortcutModDeployed(option)))];
+        ILookup<bool, OverlayWheelEntry> mods = OverlayModGallery.Select(_shortcuts.ModOptions, option => option.Label, character, null)
+            .ToLookup(option => starred.Contains(option.Label), option => new OverlayWheelEntry(OverlayModGallery.NameOf(option.Label), option, null, IsShortcutModDeployed(option)));
         // An outfit with a Mod that is gone needs the overlay; the starred ones come first.
         OverlayWheelEntry[] outfits = [.. overlay.Outfits(character).Where(outfit => outfit.Missing == 0).OrderByDescending(outfit => outfit.Favorite)
             .Select(outfit => new OverlayWheelEntry(outfit.Name, null, outfit, outfit.IsCurrent))];
-        return OverlayWheel.Entries(mods, outfits);
+        return OverlayWheel.Entries([.. mods[true]], [.. mods[false]], outfits);
     }
 
     // Until the key is let go; returns the entry to use, or -1.
@@ -63,7 +62,7 @@ internal sealed partial class ShortcutPanelService
         (int X, int Y) middle = (bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         // Smaller than usual on a low display: the directions stay, the distances shrink with it.
         var session = new OverlayWheelSession(entries.Count, hidden ? middle : start, middle, bounds.Width / OverlayWheel.Size);
-        OverlayWheelWindow wheel = _overlay.ShowWheel(entries, character is null ? T("ShortcutPanel.SelectAMod") : T("Wheel.Empty", character), bounds);
+        OverlayWheelWindow wheel = _overlay.ShowWheel(entries, T("ShortcutPanel.SelectAMod"), bounds);
         try
         {
             while (true)

@@ -22,7 +22,7 @@ The page is one column of cards. At the top are the Mod, the target game window 
 
 - Click **Open** in the header of **In-game overlay**, or use the global hotkey **Ctrl + Alt + K** (default). The hotkey can be changed or disabled on the same card. **✕** hides the overlay; its tooltip names the hotkey.
 - The overlay never takes focus, so the game stays in the foreground after you click.
-- The first time it opens, a tour points out each part of the overlay and marks it core or common; you can skip it and see it again from **Overlay tour** in the **⋯** menu or from the feature search (Ctrl+K). The overlay fades and scales slightly when it shows and hides, unless reduced motion is on or Windows animations are off (4.9.0).
+- The first time it opens on the Mods page and takes four steps to show how a Mod is switched: choose the character, enable, make the game show it, hide the overlay. The Keys and Presets pages are explained once, when you first open them. The whole tour goes through every part, page by page, and marks it core or common; start it any time from **Overlay tour** in the **⋯** menu or from the feature search (Ctrl+K). After that the overlay opens on the page you left it on, also after the app was restarted. The overlay fades and scales slightly when it shows and hides, unless reduced motion is on or Windows animations are off (4.9.0).
 - **Layout (4.8.2):**
   - **Title bar:** drag it to move the overlay. On the left a dot shows the state: green while keys are sent to the chosen window, amber when a window is chosen but sending is off, grey when no window is chosen. Then the current Mod's name, an icon for the last read or send result (a warning icon while no window is chosen; point at it or focus it to read the text, click it to pin the text open), the **⋯** menu and **✕**.
   - **Top:** the Mod (the same Mod as on the Shortcuts page), the target window with a refresh button, and the **Send** switch, which turns green when on. A Mod that is not enabled in the game is marked "not enabled": its keys are shown but cannot be sent, and the overlay says how to enable it. The compact view hides the window and the switch.
@@ -61,18 +61,25 @@ The page is one column of cards. At the top are the Mod, the target game window 
 
 The overlay supports windowed and borderless full-screen modes; whether it shows over exclusive full screen depends on the game.
 
-## Outfit hotkeys
+## Two keys to remember
 
-Switch without opening the overlay. On the Shortcuts page open **Outfit hotkeys** and give keys to the actions you want; none is set by default.
+One key shows and hides the overlay; the other, held down, brings up the **selection wheel**, which switches Mods without the overlay. Both are set under **In-game overlay** on the Shortcuts page.
 
-- **Actions:** next and previous Mod, random Mod, next, previous and random state slot, random outfit, selection wheel, star the shown Mod, original look, undo the last change. The hotkey that shows and hides the overlay is set under **In-game overlay**.
+- **Use a suggested key** gives the wheel Alt with a letter the left hand reaches. It avoids letters that enabled Mods use, the keys of the overlay and of other actions, and keys another program holds; when nothing suitable is free, you are asked to record one. You can change or clear it any time.
+- After a few switches on the overlay while the wheel has no key, the overlay asks once whether to set one; **×** means it does not ask again.
+
+## More hotkeys (optional)
+
+Other actions can have a key of their own; nothing needs them. On the Shortcuts page open **More hotkeys (optional)**; none is set by default.
+
+- **Actions:** next and previous Mod, random Mod, next, previous and random state slot, random outfit, star the shown Mod, original look, undo the last change.
 - **Recording:** choose the button beside an action and press the keys; Esc cancels. They need Ctrl or Alt with a letter, digit, function key, numpad digit or navigation key. Keys already used by another action, by the overlay or by another program are refused in that row, and the previous ones stay.
-- **Clearing:** **×** clears one, **Reset** clears all; they stop at once.
+- **Clearing:** **×** clears one, **Reset** clears all of this list; they stop at once. The wheel's key stays.
 - **Only in the game:** the keys are taken only while the chosen game window is in front and given back when you switch to another program. When no window was chosen, a known game's window is chosen by itself.
 - **Holding them acts once** (except for the selection wheel), and a press while something is being switched is ignored rather than queued.
 - **Mods** are switched like **Previous** and **Next** on the overlay, with the same checks and backup; press F10 in the game afterwards. In a character that allows several Mods only the shown Mod changes.
 - **Random outfit** picks from the outfits of the shown Mod's character. It is put on at once when there is nothing to decide (see below) and no Mod is shared; otherwise the overlay opens for you to confirm.
-- **Selection wheel:** hold the keys, and a wheel with the character's starred Mods and its outfits, up to 8, appears around the pointer. Moving the mouse only marks one; letting go switches to it. Letting go in the middle, Esc or another window coming forward cancels. The one marked ● is in use, and choosing it changes nothing. When the game hides the pointer, the wheel is in the middle of the picture and follows the direction the mouse moves in. When the game runs as administrator, the manager has to as well; otherwise the overlay opens and says so.
+- **Selection wheel:** hold the keys, and a wheel with up to 8 of the character's Mods and outfits appears around the pointer: starred Mods first, then other Mods where there is room, so it works without starring any. Places stay the same whatever was used last. Moving the mouse only marks one; letting go switches to it. Letting go in the middle, Esc or another window coming forward cancels. The one marked ● is in use, and choosing it changes nothing. When the game hides the pointer, the wheel is in the middle of the picture and follows the direction the mouse moves in. When the game runs as administrator, the manager has to as well; otherwise the overlay opens and says so.
 - **Slots** need slot switching on the overlay and sending turned on; once you let the keys go, the values are written and F10 is sent to the game.
 - **When you should decide** (Mods that override the same game resources or files, a folder IMM did not put there, a change that cannot be undone) nothing runs, and the overlay opens with the reason and the choices; it also opens to say why something failed. When Mods only share shortcuts the switch goes ahead, and the result names those Mods.
 

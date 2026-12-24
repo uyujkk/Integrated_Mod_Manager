@@ -115,7 +115,11 @@ internal sealed partial class ShortcutPanelService
         _gameRefresh.Begin();
         ModToggleOutcome outcome = new(false);
         try { return outcome = await ChangeModsAsync(check); }
-        finally { RefreshGameAfter(_gameRefresh.End(outcome.Succeeded), outcome.Message); }
+        finally
+        {
+            RefreshGameAfter(_gameRefresh.End(outcome.Succeeded), outcome.Message);
+            if (outcome.Succeeded) OfferWheelAfterSwitches();
+        }
     }
 
     private async Task<ModToggleOutcome> ChangeModsAsync(OverlayModToggleCheck check)

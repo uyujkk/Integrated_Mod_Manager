@@ -54,6 +54,8 @@ public sealed class ConfigurationRoundTripTests
             shell["WorkspaceDetailWidth"] = 420.0;
             shell["OverlayCompactView"] = true;
             shell["OverlayToolbar"] = true;
+            shell["OverlayPage"] = "presets";
+            shell["OverlayPageHints"] = new JsonArray("Keys");
             shell["OverlayBallPlacements"] = new JsonArray(new JsonObject { ["Display"] = "test|800x600", ["Left"] = 12.5, ["Top"] = 34.0, ["Width"] = 48.0, ["MaxHeight"] = 48.0 });
             shell["OverlayCompactFontSize"] = 16;
             shell["OverlayAutoContrast"] = true;
@@ -94,6 +96,8 @@ public sealed class ConfigurationRoundTripTests
         Assert.Equal(420.0, (double)first["WorkspaceDetailWidth"]!);
         Assert.True((bool)first["OverlayCompactView"]!);
         Assert.True((bool)first["OverlayToolbar"]!);
+        Assert.Equal("presets", (string?)first["OverlayPage"]);
+        Assert.Equal("Keys", (string?)Assert.Single(first["OverlayPageHints"]!.AsArray()));
         Assert.Equal(12.5, (double)first["OverlayBallPlacements"]![0]!["Left"]!);
         Assert.Equal(16, (int)first["OverlayCompactFontSize"]!);
         Assert.True((bool)first["OverlayAutoContrast"]!);

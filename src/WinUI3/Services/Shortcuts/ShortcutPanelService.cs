@@ -141,6 +141,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
             case nameof(ShortcutPageViewModel.OverlayCompactView):
             case nameof(ShortcutPageViewModel.OverlayToolbar):
+            case nameof(ShortcutPageViewModel.OverlayPage):
             case nameof(ShortcutPageViewModel.OverlayPlacements):
             case nameof(ShortcutPageViewModel.OverlayBallPlacements):
             case nameof(ShortcutPageViewModel.OverlayCompactFontSize):
@@ -198,8 +199,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
                 break;
             case ShortcutPageAction.ClearActionHotkeys:
                 _shortcuts.ActionHotkeyProblem = null;
-                SaveActionHotkeys([]);
+                SaveActionHotkeys([.. _shortcuts.ActionHotkeys.Where(binding => binding.Action == OverlayHotkeyAction.Wheel)]);
                 break;
+            case ShortcutPageAction.SuggestWheelHotkey: _ = _runUiAction("Suggest a wheel hotkey", async () => await SuggestWheelHotkeyAsync()); break;
             case ShortcutPageAction.DisableHotkey:
                 _shortcutPanelHotkey?.Disable();
                 _shortcuts.HotkeyEnabled = false;

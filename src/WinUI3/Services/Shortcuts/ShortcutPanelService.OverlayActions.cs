@@ -25,6 +25,19 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
         }
     }
 
+    void IShortcutOverlayActions.PlanPageHints()
+    {
+        _services.ShellSettings.OverlayPageHints.UnionWith([nameof(OverlayPage.Presets), nameof(OverlayPage.Keys)]);
+        _services.Configuration.SaveShellDeferred();
+    }
+
+    bool IShortcutOverlayActions.TakePageHint(OverlayPage page)
+    {
+        if (!_services.ShellSettings.OverlayPageHints.Remove(page.ToString())) return false;
+        _services.Configuration.SaveShellDeferred();
+        return true;
+    }
+
     bool IShortcutOverlayActions.HotkeyAvailable => _shortcutPanelHotkey is not null;
 
     async Task IShortcutOverlayActions.EnsureShortcutsReadAsync()

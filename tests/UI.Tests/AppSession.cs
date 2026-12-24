@@ -68,7 +68,8 @@ public sealed class AppSession : IDisposable
             ["ShortcutPanelHotkeyModifiers"] = 3,
             ["ShortcutPanelHotkeyKey"] = 0x78,
             // The one-time page hints are closed, so the pages lay out as before; DiscoverabilityTests opens them.
-            ["ClosedPageHints"] = new JsonArray("repository", "online", "updates", "shortcuts"),
+            // So is the overlay's offer of a wheel hotkey after several switches; OverlayTwoKeysTests takes it.
+            ["ClosedPageHints"] = new JsonArray("repository", "online", "updates", "shortcuts", "overlay-wheel"),
             // Likewise the overlay's first-open tour; ShortcutActionTests takes it.
             ["OverlayGuideSeen"] = true,
             ["Repositories"] = new JsonArray(new JsonObject
@@ -138,6 +139,8 @@ public sealed class AppSession : IDisposable
     public AutomationElement FindByName(string name, TimeSpan? timeout = null)
         => CaptureOnFailure(() => FindIn(MainWindow, cf => cf.ByName(name), name, timeout), name);
 
+    private int _searchPresses;
+
     // A lookup that times out leaves a picture of the window (screenshots\NotFound-*.png, kept with the CI test results).
     private AutomationElement CaptureOnFailure(Func<AutomationElement> find, string what)
     {
@@ -145,29 +148,35 @@ public sealed class AppSession : IDisposable
         {
             return find();
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
             string name = new(what.Select(c => char.IsLetterOrDigit(c) ? c : '_').Take(60).ToArray());
             Capture($"NotFound-{name}-{DateTime.Now:HHmmss}");
+            if (_searchPresses > 1) throw new InvalidOperationException($"{ex.Message} (Ctrl+K was pressed {_searchPresses} times)", ex);
             throw;
         }
     }
 
     /// <summary>
     /// Opens the search with Ctrl+K and returns its search box. Right after the window appears the key press sometimes
-    /// arrives before the window has the keyboard, so it is pressed again (with the window focused) if nothing opened.
+    /// arrives before the window has the keyboard, so it is pressed again (with the window focused) if nothing opened. When
+    /// the first press was only slow to show, the second one closes the search: after a second press it has to stay open.
     /// </summary>
     public AutomationElement OpenSearch()
     {
         string placeholder = Text("CommandPalette.Placeholder");
-        for (int attempt = 0; ; attempt++)
+        for (_searchPresses = 1; ; _searchPresses++)
         {
             Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_K);
             try
             {
-                return FindIn(MainWindow, cf => cf.ByName(placeholder), placeholder, TimeSpan.FromSeconds(3));
+                AutomationElement box = FindIn(MainWindow, cf => cf.ByName(placeholder), placeholder, TimeSpan.FromSeconds(3));
+                if (_searchPresses == 1) return box;
+                // Nothing asks the window anything meanwhile, so that it gets to the keys it still has waiting.
+                Thread.Sleep(1500);
+                return FindIn(MainWindow, cf => cf.ByName(placeholder), placeholder, TimeSpan.FromSeconds(1));
             }
-            catch (InvalidOperationException) when (attempt < 2)
+            catch (InvalidOperationException) when (_searchPresses < 4)
             {
                 MainWindow.Focus();
                 Thread.Sleep(300);
@@ -362,7 +371,9 @@ public sealed class AppSession : IDisposable
         string startup = Path.Combine(AppFolder, "startup.log");
         if (File.Exists(startup)) errors.AddRange(File.ReadAllLines(startup).Where(line => line.Contains("Unhandled", StringComparison.Ordinal)));
         string issues = Path.Combine(AppFolder, "app-errors.log");
-        if (File.Exists(issues)) errors.AddRange(File.ReadAllLines(issues).Where(line => line.Length > 0).Take(20));
+        // A web request that is only tried again, or that a site could not answer (5xx), is nothing the app did wrong.
+        if (File.Exists(issues)) errors.AddRange(File.ReadAllLines(issues).Where(line => line.Length > 0 && !line.Contains(", trying again:", StringComparison.Ordinal)
+            && !line.Contains("status code does not indicate success: 5", StringComparison.Ordinal)).Take(20));
         return errors;
     }
 

@@ -78,6 +78,8 @@ internal sealed class ShellSettings
     public bool SearchUsed { get; set; }
     /// <summary>The overlay's tour of its parts was shown (on its first open).</summary>
     public bool OverlayGuideSeen { get; set; }
+    /// <summary>The overlay's pages still to be explained when they are first shown.</summary>
+    public HashSet<string> OverlayPageHints { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShortcutsVisited { get; set; }
     public bool NavigationCollapsed { get; set; }
     public InterfaceDensity InterfaceDensity { get; set; } = InterfaceDensity.Comfortable;

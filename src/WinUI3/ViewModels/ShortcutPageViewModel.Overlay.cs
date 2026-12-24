@@ -9,6 +9,14 @@ public sealed record LoaderAutoSaveChoice(int Seconds, string Label)
     public override string ToString() => Label;
 }
 
+/// <summary>The overlay's pages (OV-03): the Mods, the presets (state slots) and the keys, below the controls.</summary>
+internal enum OverlayPage
+{
+    Mods,
+    Presets,
+    Keys
+}
+
 /// <summary>
 /// Stage J5b: the overlay's look and behaviour, character follow and slot capture as page settings. The page shows
 /// and edits them; the window applies them (to the overlay, the loader files, the capture) and saves them.
@@ -30,7 +38,8 @@ public sealed partial class ShortcutPageViewModel
     private bool _overlaySlotSwitchEnabled;
     private bool _overlayCompactSlots;
     private HotApplyStatus? _hotApply;
-    private bool _refreshAfterSwitch, _canRefreshAfterSwitch, _offersRefreshAfterSwitch;
+    private bool _refreshAfterSwitch, _canRefreshAfterSwitch, _offersRefreshAfterSwitch, _offersWheel;
+    private OverlayPage _overlayPage = OverlayPage.Keys;
     private bool _capturePresetPreviews;
     private bool _keepMenuStateVariables;
     private bool _characterFollowEnabled;
@@ -86,6 +95,9 @@ public sealed partial class ShortcutPageViewModel
     /// <summary>The overlay is one row: character, position, previous and next, and the way back (OV-09).</summary>
     public bool OverlayToolbar { get => _overlayToolbar; set => SetProperty(ref _overlayToolbar, value); }
 
+    /// <summary>The page the overlay shows; the keys for settings saved before it was remembered.</summary>
+    internal OverlayPage OverlayPage { get => _overlayPage; set => SetProperty(ref _overlayPage, Enum.IsDefined(value) ? value : OverlayPage.Keys); }
+
     /// <summary>The overlay text turns dark over bright scenes.</summary>
     public bool OverlayAutoContrast { get => _overlayAutoContrast; set => SetProperty(ref _overlayAutoContrast, value); }
 
@@ -106,6 +118,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>A Mod was switched and the user was never asked whether the game should follow by itself: the overlay asks.</summary>
     public bool OffersRefreshAfterSwitch { get => _offersRefreshAfterSwitch; set => SetProperty(ref _offersRefreshAfterSwitch, value); }
+
+    /// <summary>Several Mods were switched on the overlay and the wheel has no hotkey: the overlay offers one, once.</summary>
+    public bool OffersWheel { get => _offersWheel; set => SetProperty(ref _offersWheel, value); }
 
     /// <summary>Presets saved from the overlay get a game screenshot; the user agreed to the privacy notice.</summary>
     public bool CapturePresetPreviews { get => _capturePresetPreviews; set => SetProperty(ref _capturePresetPreviews, value); }

@@ -283,7 +283,7 @@ public sealed class OverlayWheelTests
     }
 
     [Fact]
-    public void TheWheel_StaysOnTheScreenInEveryCorner_AndIsEmptyWithoutFavourites()
+    public void TheWheel_StaysOnTheScreenInEveryCorner_AndNeedsNoFavourites()
     {
         using var target = TestTargetWindow.Start();
         using AppSession app = Start();
@@ -298,14 +298,19 @@ public sealed class OverlayWheelTests
                 Rectangle box = wheel.BoundingRectangle;
                 Assert.True(box.Left >= area.Left && box.Top >= area.Top && box.Right <= area.Right && box.Bottom <= area.Bottom, $"{corner}: {State(app)}");
                 Assert.InRange(box.Width * 96.0 / GetDpiForWindow(wheel.Properties.NativeWindowHandle.Value), 455, 465);
-                Assert.Equal(app.Text("Wheel.Empty").Replace("{0}", "TestCharacter"), Text(wheel, "OverlayWheelChoice"));
-                PointAt(wheel, 0, .35);
+                // Nothing is starred: the character's Mods are there all the same.
+                Assert.Equal(["TestModA", "TestModB"], wheel.FindAllDescendants(cf => cf.ByAutomationId("OverlayWheelEntry")).Select(entry => entry.Name));
+                PointAt(wheel, 0, .02);
                 LetGo(app);
                 // A press right after the last one is not taken.
                 Thread.Sleep(400);
             }
             Thread.Sleep(1200);
             Assert.Empty(Loaded(app));
+            Mouse.Position = new Point(700, 520);
+            PointAt(Hold(app), 0, .35);
+            LetGo(app);
+            WaitUntil(() => Loaded(app).SequenceEqual(["TestModB"]), "a Mod that is not starred switched to", () => State(app));
             app.AssertNoErrors();
         }
         finally { Keyboard.Release(Key); }
