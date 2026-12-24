@@ -67,6 +67,23 @@ public sealed class WorkspaceRepository
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? TimedShuffleSeconds { get; set; }
 
+    /// <summary>Random Mods for every character that wears one, when the manager or the game starts (OV-35).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShuffleAtManagerStart { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShuffleAtGameStart { get; set; }
+
+    /// <summary>A random Mod for a character that comes into the field, of those the user chose (OV-36).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShuffleOnEntrance { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? EntranceCharacters { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EntranceCooldownSeconds { get; set; }
+
     // By default each character folder has one Mod enabled as a link at a time; enabling
     // another replaces it. These settings let character folders keep several enabled.
     public bool AllowMultipleModsPerCharacter { get; set; }

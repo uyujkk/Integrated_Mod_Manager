@@ -118,11 +118,13 @@ internal sealed partial class ShortcutPanelService
         finally
         {
             int? ticket = _gameRefresh.End(outcome.Succeeded);
-            // Restored values went to the game with the reload key already; another would make the loader save over them.
-            RefreshGameAfter(check.Plan is CombinationApplyPlan { WithValues: true } ? null : ticket, outcome.Message);
-            if (outcome.Succeeded && !_switchingByTimer)
+            // Restored values went to the game with the reload key already; another would make the loader save over them. And
+            // at the manager's start there is no game to refresh.
+            if (check.Plan is CombinationApplyPlan { WithValues: true } or StartShufflePlan { GameRuns: false }) _gameRefresh.Drop();
+            else RefreshGameAfter(ticket, outcome.Message);
+            if (outcome.Succeeded)
             {
-                OfferWheelAfterSwitches();
+                if (!_shufflingByItself) OfferWheelAfterSwitches();
                 _timed.Restart();
             }
         }
@@ -132,6 +134,7 @@ internal sealed partial class ShortcutPanelService
     {
         if (check.Plan is OutfitApplyPlan outfit) return await RunOutfitAsync(outfit, check.Note);
         if (check.Plan is CombinationApplyPlan combination) return await RunCombinationAsync(combination);
+        if (check.Plan is StartShufflePlan start) return await RunStartShuffleAsync(start);
         if (check.Plan is UndoLastPlan undo)
         {
             string? browsed = _shortcuts.SelectedMod?.Path;

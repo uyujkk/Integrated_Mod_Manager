@@ -15,12 +15,15 @@ internal sealed class TestTargetWindow : IDisposable
     /// Opens the window; with <paramref name="keyLog"/>, each key it gets is written there, one per line. With
     /// <paramref name="picture"/>, it paints what that file names and repaints when the file changes: A is white on the
     /// left, B white at the top, anything else a chequerboard. With <paramref name="hidePointer"/> the pointer is not
-    /// shown over it, as in a game that turns the view with the mouse.
+    /// shown over it, as in a game that turns the view with the mouse. <paramref name="program"/> is a copy of PowerShell with a
+    /// game's name, for what looks at the game's process.
     /// </summary>
-    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false)
+    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null)
     {
         string logKeys = keyLog is null ? string.Empty
             : $"$f.KeyPreview = $true; $f.Add_KeyDown({{ Add-Content -LiteralPath '{keyLog}' -Value $_.KeyCode }}); ";
+        // F10 opens a plain window's menu, which then takes the next F10 for itself; a game has none.
+        logKeys += "$f.KeyPreview = $true; $f.Add_KeyDown({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); $f.Add_KeyUp({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); ";
         string paint = picture is null ? string.Empty
             : $"$script:p = ''; $t = New-Object System.Windows.Forms.Timer; $t.Interval = 100; "
             + $"$t.Add_Tick({{ $n = ([string](Get-Content -LiteralPath '{picture}' -Raw -ErrorAction SilentlyContinue)).Trim(); if ($n -and $n -ne $script:p) {{ $script:p = $n; $f.Invalidate() }} }}); $t.Start(); "
@@ -31,7 +34,7 @@ internal sealed class TestTargetWindow : IDisposable
         string pointer = hidePointer ? "[System.Windows.Forms.Cursor]::Hide(); " : string.Empty;
         string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
             + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}{paint}{pointer}[System.Windows.Forms.Application]::Run($f)";
-        var process = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
+        var process = Process.Start(new ProcessStartInfo(program ?? "powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
         { UseShellExecute = false, CreateNoWindow = true })!;
         var window = new TestTargetWindow(process);
         var watch = Stopwatch.StartNew();

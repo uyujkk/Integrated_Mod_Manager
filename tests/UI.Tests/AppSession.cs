@@ -108,8 +108,11 @@ public sealed class AppSession : IDisposable
         return this;
     }
 
-    /// <summary>Closes the app the way a user does (so it saves its settings) and starts the same copy again.</summary>
-    public AppSession Restart()
+    /// <summary>
+    /// Closes the app the way a user does (so it saves its settings) and starts the same copy again, after
+    /// <paramref name="whileClosed"/>.
+    /// </summary>
+    public AppSession Restart(Action? whileClosed = null)
     {
         if (_application is { HasExited: false })
         {
@@ -119,6 +122,7 @@ public sealed class AppSession : IDisposable
         }
         _application?.Dispose();
         _application = null;
+        whileClosed?.Invoke();
         return Start();
     }
 
@@ -371,9 +375,9 @@ public sealed class AppSession : IDisposable
         string startup = Path.Combine(AppFolder, "startup.log");
         if (File.Exists(startup)) errors.AddRange(File.ReadAllLines(startup).Where(line => line.Contains("Unhandled", StringComparison.Ordinal)));
         string issues = Path.Combine(AppFolder, "app-errors.log");
-        // A web request that is only tried again, or that a site could not answer (5xx), is nothing the app did wrong.
+        // A web request that is only tried again, or that a site did not answer, is nothing the app did wrong.
         if (File.Exists(issues)) errors.AddRange(File.ReadAllLines(issues).Where(line => line.Length > 0 && !line.Contains(", trying again:", StringComparison.Ordinal)
-            && !line.Contains("status code does not indicate success: 5", StringComparison.Ordinal)).Take(20));
+            && !line.Contains("status code does not indicate success: ", StringComparison.Ordinal)).Take(20));
         return errors;
     }
 

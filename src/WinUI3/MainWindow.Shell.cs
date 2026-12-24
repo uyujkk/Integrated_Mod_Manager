@@ -451,6 +451,10 @@ public sealed partial class MainWindow
             // The "First steps" card is part of the dashboard, so it needs no wait for the startup dialogs.
             RefreshGettingStarted();
             _ = RunUiActionAsync("Show what's new", ShowWhatsNewOnceAsync);
+            _ = RunUiActionAsync("Automatic shuffle", async () =>
+            {
+                if (await _services.ShortcutPanel.OnManagerStartedAsync() is { } told) ShowAppNotification(told, InfoBarSeverity.Informational);
+            });
 
             if (_services.AppUpdates.HasUnpromptedLocalPackage)
             {

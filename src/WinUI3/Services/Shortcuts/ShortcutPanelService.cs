@@ -480,6 +480,8 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         _actionHotkeyWatch?.Stop();
         _actionHotkeys?.Dispose();
         _characterFollowTimer?.Dispose();
+        _timedTimer?.Stop();
+        _gameStartTimer?.Stop();
         _shortcutInput.Dispose();
         _overlay.Close();
     }

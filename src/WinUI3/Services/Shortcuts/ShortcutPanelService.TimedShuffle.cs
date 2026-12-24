@@ -9,12 +9,11 @@ namespace ModFolderCopier.WinUI;
 internal sealed partial class ShortcutPanelService
 {
     // Tries before a turn is given up because every Mod picked has something to decide.
-    private const int TimedPicks = 4;
+    private const int QuietPicks = 4;
     private readonly TimedShuffle _timed = new();
     private DispatcherQueueTimer? _timedTimer;
-    private bool _timedRunning;
-    // The Mods the timer switches itself are no switches by the user.
-    private bool _switchingByTimer;
+    // A random Mod is coming by itself: by the timer, at the game's start or with a character (OV-34 to OV-36).
+    private bool _shufflingByItself;
 
     // The repository's interval, read with the repository or set by the user; the clock runs only while there is one.
     private void ReadTimedShuffle()
@@ -54,10 +53,10 @@ internal sealed partial class ShortcutPanelService
         AskTimedShuffle();
     }
 
-    private bool CanShuffleByTimer => !_services.IsClosing && RefreshesAfterSwitch && _shortcuts.SelectedMod is not null
+    private bool CanShuffleByItself => !_services.IsClosing && RefreshesAfterSwitch && _shortcuts.SelectedMod is not null
         && _shortcuts.SelectedTarget is { } target && ShortcutInputService.IsTargetForeground(target);
 
-    private bool BusyForTimer => _timedRunning || IsChanging || _gameRefresh.IsOwed || _overlay.IsAsking;
+    private bool BusyWithMods => _shufflingByItself || IsChanging || _gameRefresh.IsOwed || _overlay.IsAsking;
 
     private void AskTimedShuffle()
     {
@@ -66,7 +65,7 @@ internal sealed partial class ShortcutPanelService
             _timedTimer?.Stop();
             return;
         }
-        bool due = _timed.Ask(DateTimeOffset.Now, CanShuffleByTimer, BusyForTimer);
+        bool due = _timed.Ask(DateTimeOffset.Now, CanShuffleByItself, BusyWithMods);
         ShowTimedShuffle();
         if (due) _ = _runUiAction("Timed shuffle", ShuffleByTimerAsync);
     }
@@ -82,42 +81,43 @@ internal sealed partial class ShortcutPanelService
 
     private async Task ShuffleByTimerAsync()
     {
-        if (_timedRunning || _shortcuts.SelectedMod is not { } shown) return;
-        _timedRunning = true;
+        if (_shortcuts.SelectedMod is not { } shown) return;
+        string character = OverlayModGallery.CharacterOf(shown.Label);
+        // The user may have gone to another character meanwhile.
+        (ModToggleOutcome? outcome, string? skipped) = await ShuffleQuietlyAsync(character, () => CanShuffleByItself && _timed is { IsOn: true, IsPaused: false }
+            && _shortcuts.SelectedMod is { } now && string.Equals(OverlayModGallery.CharacterOf(now.Label), character, StringComparison.OrdinalIgnoreCase));
+        if (_services.IsClosing) return;
+        if (skipped is not null) _shortcuts.StatusText = T("TimedShuffle.Skipped", skipped);
+        if (outcome is null or { Succeeded: true }) return;
+        // The next try would most likely fail the same way, so the user looks at it first.
+        _timed.Pause();
+        ShowTimedShuffle();
+        _shortcuts.ReportError(T("TimedShuffle.Failed") + "\n" + outcome.Message);
+    }
+
+    /// <summary>
+    /// A random Mod of the character without a question, over the running game. What it did; or why nothing came; or neither,
+    /// when <paramref name="still"/> no longer holds just before the change.
+    /// </summary>
+    private async Task<(ModToggleOutcome? Outcome, string? Skipped)> ShuffleQuietlyAsync(string character, Func<bool> still)
+    {
+        if (_shufflingByItself) return (null, null);
+        _shufflingByItself = true;
         try
         {
-            string character = OverlayModGallery.CharacterOf(shown.Label);
             var overlay = (IShortcutOverlayActions)this;
-            for (int tried = 0; tried < TimedPicks; tried++)
+            for (int tried = 0; tried < QuietPicks; tried++)
             {
                 (ShortcutModOption? pick, string? reason) = overlay.PickRandomMod(character);
-                if (pick is null || !overlay.SwitchesOnStep(pick))
-                {
-                    _shortcuts.StatusText = T("TimedShuffle.Skipped", reason ?? T("TimedShuffle.SeveralAllowed", character));
-                    return;
-                }
+                if (pick is null || !overlay.SwitchesOnStep(pick)) return (null, reason ?? T("TimedShuffle.SeveralAllowed", character));
                 OverlayModToggleCheck check = await overlay.CheckModToggleAsync(pick.Path);
-                // Looked at again just before the change: the user may have left the game or gone to another character.
-                if (!CanShuffleByTimer || IsChanging || _timed.IsPaused || !_timed.IsOn || _shortcuts.SelectedMod is not { } now
-                    || !string.Equals(OverlayModGallery.CharacterOf(now.Label), character, StringComparison.OrdinalIgnoreCase)) return;
+                if (!still() || IsChanging) return (null, null);
                 if (!check.CanRun || (check.Lines.Count > 0 && !check.NothingToDecide)) continue;
-                _switchingByTimer = true;
-                ModToggleOutcome outcome;
-                try
-                {
-                    _shortcuts.SelectedMod = pick;
-                    outcome = await RunModToggleCheckAsync(check);
-                }
-                finally { _switchingByTimer = false; }
-                if (outcome.Succeeded || _services.IsClosing) return;
-                // The next try would most likely fail the same way, so the user looks at it first.
-                _timed.Pause();
-                ShowTimedShuffle();
-                _shortcuts.ReportError(T("TimedShuffle.Failed") + "\n" + outcome.Message);
-                return;
+                _shortcuts.SelectedMod = pick;
+                return (await RunModToggleCheckAsync(check), null);
             }
-            _shortcuts.StatusText = T("TimedShuffle.Skipped", T("TimedShuffle.AllAsk", character));
+            return (null, T("TimedShuffle.AllAsk", character));
         }
-        finally { _timedRunning = false; }
+        finally { _shufflingByItself = false; }
     }
 }

@@ -689,12 +689,12 @@ internal sealed partial class ShortcutOverlayController
     // by one.
     private SplitButton BuildShuffleButton()
     {
-        var options = new StackPanel { Spacing = 6, Width = 260, RequestedTheme = Theme };
+        var options = new StackPanel { Spacing = 6, Width = 280, RequestedTheme = Theme };
         var shuffle = new SplitButton
         {
             Content = new FontIcon { Glyph = "\uE8B1", FontSize = 12 }, Foreground = TextBrush, AllowFocusOnInteraction = false,
             Padding = new Thickness(8, 2, 8, 3), MinHeight = 24, VerticalAlignment = VerticalAlignment.Center,
-            Flyout = new Flyout { Content = new ScrollViewer { Content = options, MaxHeight = 360 }, Placement = FlyoutPlacementMode.Bottom }
+            Flyout = new Flyout { Content = new ScrollViewer { Content = options, MaxHeight = 420 }, Placement = FlyoutPlacementMode.Bottom }
         };
         AutomationProperties.SetAutomationId(shuffle, "OverlayModShuffle");
         AutomationProperties.SetName(shuffle, T("Overlay.Shuffle"));
@@ -712,7 +712,6 @@ internal sealed partial class ShortcutOverlayController
         AutomationProperties.SetAutomationId(favorites, "OverlayShuffleFavoritesOnly");
         favorites.Checked += (_, _) => _actions.SetShuffleFavoritesOnly(true);
         favorites.Unchecked += (_, _) => _actions.SetShuffleFavoritesOnly(false);
-        AddTimedShuffleChoice(options);
         options.Children.Add(favorites);
         options.Children.Add(new TextBlock
         {
@@ -728,6 +727,7 @@ internal sealed partial class ShortcutOverlayController
             };
             options.Children.Add(comes);
         }
+        options.Children.Add(BuildAutomaticShuffle());
     }
 
     private async Task ShuffleAsync()

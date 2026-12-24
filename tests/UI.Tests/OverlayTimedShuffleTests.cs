@@ -148,8 +148,6 @@ public sealed class OverlayTimedShuffleTests
 
     private static ComboBox Choice(Window overlay)
     {
-        Find(overlay, "OverlayModShuffle")!.Patterns.ExpandCollapse.Pattern.Expand();
-        Thread.Sleep(800);
-        return (Find(overlay, "OverlayTimedShuffle") ?? overlay.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId("OverlayTimedShuffle"))).AsComboBox();
+        return OverlayAutomaticShuffleTests.Choice(overlay, "OverlayTimedShuffle").AsComboBox();
     }
 }

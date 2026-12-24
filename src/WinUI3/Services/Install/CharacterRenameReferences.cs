@@ -47,6 +47,7 @@ internal sealed class CharacterRenameReferences(AppServices services, WorkspaceR
 
         _log.Rekey(repository.CharacterAvatarBindings, plan.MapName);
         _log.Rekey(repository.CharacterSelectionOverrides, plan.MapName);
+        if (repository.EntranceCharacters is { } entering) _log.RewriteAll(entering, plan.MapName);
         services.Install.RenameCharacter(repository, plan, _log);
         services.Workspace.RenameCharacterTags(repository, plan, _log);
     }

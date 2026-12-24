@@ -35,8 +35,8 @@ internal sealed partial class ShortcutPanelService
         if (_readingRefreshAfterSwitch || _services.Repositories.Selected is not { } repository) return;
         repository.RefreshAfterSwitch = _shortcuts.RefreshAfterSwitch;
         _shortcuts.OffersRefreshAfterSwitch = false;
-        // A timed shuffle would go on without showing in the game.
-        if (!_shortcuts.RefreshAfterSwitch) repository.TimedShuffleSeconds = null;
+        // Random Mods that come by themselves would go on without showing in the game.
+        if (!_shortcuts.RefreshAfterSwitch) (repository.TimedShuffleSeconds, repository.ShuffleAtGameStart, repository.ShuffleOnEntrance) = (null, false, false);
         _services.Configuration.SaveShell();
         ReadTimedShuffle();
     }
