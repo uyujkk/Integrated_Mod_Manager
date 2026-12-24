@@ -201,7 +201,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
                 break;
             case ShortcutPageAction.ClearActionHotkeys:
                 _shortcuts.ActionHotkeyProblem = null;
-                SaveActionHotkeys([.. _shortcuts.ActionHotkeys.Where(binding => binding.Action == OverlayHotkeyAction.Wheel)]);
+                SaveActionHotkeys([.. _shortcuts.ActionHotkeys.Where(binding => binding.Action is OverlayHotkeyAction.Wheel or OverlayHotkeyAction.ToggleOverlay)]);
                 break;
             case ShortcutPageAction.SuggestWheelHotkey: _ = _runUiAction("Suggest a wheel hotkey", async () => await SuggestWheelHotkeyAsync()); break;
             case ShortcutPageAction.DisableHotkey:

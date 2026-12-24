@@ -67,10 +67,10 @@ internal sealed partial class ShortcutPanelService
         _shortcuts.ActionHotkeyProblem = conflict switch
         {
             HotkeyConflict.None => null,
-            HotkeyConflict.NotAllowed => new(action, T("ActionHotkeys.NotAllowed", chord.Label)),
-            HotkeyConflict.OtherAction => new(action, T("ActionHotkeys.UsedByAction", chord.Label, ActionHotkeyName(with!.Value))),
-            HotkeyConflict.OverlayHotkey => new(action, T("ActionHotkeys.UsedByOverlay", chord.Label)),
-            _ => new(action, T("ActionHotkeys.UsedBySystem", chord.Label))
+            HotkeyConflict.NotAllowed => new(action, T("ActionHotkeys.NotAllowed", ChordText(chord))),
+            HotkeyConflict.OtherAction => new(action, T("ActionHotkeys.UsedByAction", ChordText(chord), ActionHotkeyName(with!.Value))),
+            HotkeyConflict.OverlayHotkey => new(action, T("ActionHotkeys.UsedByOverlay", ChordText(chord))),
+            _ => new(action, T("ActionHotkeys.UsedBySystem", ChordText(chord)))
         };
         if (conflict != HotkeyConflict.None) return;
         SaveActionHotkeys(OverlayHotkeyMap.Assign(_shortcuts.ActionHotkeys, action, chord));
@@ -101,6 +101,9 @@ internal sealed partial class ShortcutPanelService
         FollowGameWindow();
     }
 
+    /// <summary>The chord's name, on the page and in messages.</summary>
+    internal string ChordText(HotkeyChord chord) => chord.Text(T("ActionHotkeys.MouseBack"), T("ActionHotkeys.MouseForward"));
+
     /// <summary>The action's name, on the page and in messages.</summary>
     internal string ActionHotkeyName(OverlayHotkeyAction action) => action switch
     {
@@ -114,6 +117,7 @@ internal sealed partial class ShortcutPanelService
         OverlayHotkeyAction.RandomSlot => T("ActionHotkeys.RandomSlot"),
         OverlayHotkeyAction.RandomOutfit => T("ActionHotkeys.RandomOutfit"),
         OverlayHotkeyAction.Wheel => T("ActionHotkeys.Wheel"),
+        OverlayHotkeyAction.ToggleOverlay => T("ActionHotkeys.ToggleOverlay"),
         _ => T("ActionHotkeys.UndoLast")
     };
 
@@ -127,6 +131,7 @@ internal sealed partial class ShortcutPanelService
         {
             // Pressed in the game that was chosen, not in a window that took its place since.
             if (_services.IsClosing || _shortcuts.SelectedTarget is not { } target || !ShortcutInputService.IsTargetForeground(target)) return;
+            if (action == OverlayHotkeyAction.ToggleOverlay) { _overlay.Toggle(); return; }
             // This press is dropped, not queued.
             if (IsChanging) return;
             if (!_shortcutsPrepared) await ((IShortcutOverlayActions)this).EnsureShortcutsReadAsync();

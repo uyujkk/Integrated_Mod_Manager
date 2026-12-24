@@ -18,31 +18,36 @@ internal sealed class OverlayHotkeyRegistrar : IDisposable
     private readonly WindowProc callback;
     private readonly Action<OverlayHotkeyAction> pressed;
     private readonly HashSet<int> registered = [];
+    // Side buttons cannot be registered: they are watched for the same time, and reach the game as well.
+    private readonly SideButtonWatcher sideButtons;
 
     public OverlayHotkeyRegistrar(nint handle, Action<OverlayHotkeyAction> pressed)
     {
         this.handle = handle;
         this.pressed = pressed;
         callback = OnMessage;
+        sideButtons = new SideButtonWatcher(pressed);
         if (!SetWindowSubclass(handle, callback, 82, 0)) throw new InvalidOperationException("Action hotkey window setup failed.");
     }
 
     /// <summary>Registers these and no others; returns the actions whose keys another program holds.</summary>
-    public IReadOnlyList<OverlayHotkeyAction> Register(IEnumerable<OverlayHotkeyBinding> bindings)
+    public IReadOnlyList<OverlayHotkeyAction> Register(IReadOnlyList<OverlayHotkeyBinding> bindings)
     {
         Release();
         var refused = new List<OverlayHotkeyAction>();
-        foreach (OverlayHotkeyBinding binding in bindings)
+        foreach (OverlayHotkeyBinding binding in bindings.Where(binding => !binding.Chord.IsMouse))
         {
             int id = FirstId + (int)binding.Action;
             if (RegisterHotKey(handle, id, binding.Modifiers | NoRepeat, binding.Key)) registered.Add(id);
             else refused.Add(binding.Action);
         }
+        sideButtons.Start(bindings);
         return refused;
     }
 
     public void Release()
     {
+        sideButtons.Stop();
         foreach (int id in registered) UnregisterHotKey(handle, id);
         registered.Clear();
     }
@@ -50,6 +55,7 @@ internal sealed class OverlayHotkeyRegistrar : IDisposable
     /// <summary>Whether Windows would give these keys out now. Nothing stays registered.</summary>
     public bool IsFree(HotkeyChord chord)
     {
+        if (chord.IsMouse) return true;
         if (!RegisterHotKey(handle, ProbeId, chord.Modifiers | NoRepeat, chord.Key)) return false;
         UnregisterHotKey(handle, ProbeId);
         return true;

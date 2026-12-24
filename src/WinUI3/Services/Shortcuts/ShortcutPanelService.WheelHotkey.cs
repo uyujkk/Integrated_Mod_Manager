@@ -53,7 +53,7 @@ internal sealed partial class ShortcutPanelService
             if (free is { } chosen) SetActionHotkey(OverlayHotkeyAction.Wheel, chosen);
             else _shortcuts.ActionHotkeyProblem = new(OverlayHotkeyAction.Wheel, T("ActionHotkeys.NoSuggestion"));
             if (!fromOverlay) return;
-            if (OverlayHotkeyMap.Of(_shortcuts.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } set) _shortcuts.StatusText = T("Wheel.OfferDone", set.Label);
+            if (OverlayHotkeyMap.Of(_shortcuts.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } set) _shortcuts.StatusText = T("Wheel.OfferDone", ChordText(set));
             else _shortcuts.ReportError(_shortcuts.ActionHotkeyProblem?.Text ?? T("ActionHotkeys.NoSuggestion"));
             RefreshShortcutOverlay();
         }
