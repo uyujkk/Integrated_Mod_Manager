@@ -17,7 +17,9 @@ internal sealed class OverlayLook
 {
     private readonly GradientStop _elementTop = new() { Offset = 0 }, _elementBottom = new() { Offset = 1 };
     private readonly GradientStop _chosenFrom = new() { Offset = 0 }, _chosenTo = new() { Offset = 1 };
-    private readonly SolidColorBrush _plainElement = new(), _edge = new(), _accent = new(), _onAccent = new();
+    private readonly SolidColorBrush _plainElement = new(), _edge = new(), _accent = new(), _onAccent = new(), _sunk = new();
+    // The heavy style's block and name of what is chosen.
+    private readonly SolidColorBrush _block = new(), _marked = new();
     private readonly double _controlCorner;
 
     /// <param name="style">Null in high contrast.</param>
@@ -26,13 +28,13 @@ internal sealed class OverlayLook
         Style = style;
         _controlCorner = style switch
         {
-            OverlayStyle.Industrial => 0,
+            OverlayStyle.Industrial or OverlayStyle.Heavy => 0,
             OverlayStyle.Glass => 8,
             OverlayStyle.Refined => 6,
             _ => ((CornerRadius)Application.Current.Resources["ControlCornerRadius"]).TopLeft
         };
         ElementBrush = style is OverlayStyle.Refined ? Gradient(_elementTop, _elementBottom, down: true) : _plainElement;
-        ChosenBrush = Gradient(_chosenFrom, _chosenTo, down: style is not OverlayStyle.Industrial);
+        ChosenBrush = Gradient(_chosenFrom, _chosenTo, down: style is not (OverlayStyle.Industrial or OverlayStyle.Heavy));
         var secondary = (Style)Application.Current.Resources["SecondaryButtonStyle"];
         ButtonStyle = secondary;
         if (style is null) return;
@@ -54,6 +56,12 @@ internal sealed class OverlayLook
 
     public Brush AccentBrush => _accent;
 
+    /// <summary>The heavy style's block behind what is chosen and behind a tab that is not.</summary>
+    public Brush BlockBrush => _block;
+
+    /// <summary>The name of a chosen row, which only the heavy style colours.</summary>
+    public Brush? MarkedBrush => Style is OverlayStyle.Heavy ? _marked : null;
+
     public Brush EdgeBrush => _edge;
 
     /// <summary>The overlay's buttons; the app's secondary button in high contrast.</summary>
@@ -61,7 +69,7 @@ internal sealed class OverlayLook
 
     public CornerRadius Corner => new(_controlCorner);
 
-    public CornerRadius PictureCorner => new(Style switch { OverlayStyle.Industrial => 0, OverlayStyle.Glass => 6, _ => 4 });
+    public CornerRadius PictureCorner => new(Style switch { OverlayStyle.Industrial or OverlayStyle.Heavy => 0, OverlayStyle.Glass => 6, _ => 4 });
 
     /// <param name="lightBacking">The text is dark, so what is behind it has to be light, whatever the theme is.</param>
     public void PaintElements(bool dark, bool lightBacking, int elementOpacity)
@@ -75,6 +83,8 @@ internal sealed class OverlayLook
             (OverlayStyle.Glass, true) => (Rgb(255, 255, 255), Rgb(255, 255, 255), Rgb(226, 233, 242)),
             (OverlayStyle.Refined, false) => (Rgb(68, 76, 94), Rgb(43, 48, 59), Rgb(84, 94, 116)),
             (OverlayStyle.Refined, true) => (Rgb(255, 255, 255), Rgb(238, 242, 248), Rgb(222, 229, 240)),
+            (OverlayStyle.Heavy, false) => (Rgb(22, 33, 31), Rgb(22, 33, 31), Rgb(52, 80, 78)),
+            (OverlayStyle.Heavy, true) => (Rgb(244, 248, 247), Rgb(244, 248, 247), Rgb(204, 221, 217)),
             (_, false) => (Rgb(45, 45, 55), Rgb(45, 45, 55), Rgb(68, 68, 78)),
             _ => (Rgb(235, 235, 235), Rgb(235, 235, 235), Rgb(215, 215, 215))
         };
@@ -86,11 +96,14 @@ internal sealed class OverlayLook
         Color accent = Accent(dark);
         _accent.Color = accent;
         _onAccent.Color = OnAccent(dark);
-        (double from, double to) = Style is OverlayStyle.Industrial ? (.34, .06) : (.36, .2);
+        (double from, double to) = Style switch { OverlayStyle.Industrial => (.34, .06), OverlayStyle.Heavy => (.12, .12), _ => (.36, .2) };
         byte chosenAlpha = Math.Max(alpha, (byte)150);
         _chosenFrom.Color = Alpha(Mix(top, accent, from), chosenAlpha);
         _chosenTo.Color = Alpha(Mix(bottom, accent, to), chosenAlpha);
         _edge.Color = Edge(lightBacking);
+        _sunk.Color = Alpha(lightBacking ? Rgb(228, 236, 234) : Rgb(13, 22, 21), alpha);
+        _block.Color = Alpha(OverlayConsole.Block(!lightBacking), chosenAlpha);
+        _marked.Color = OverlayConsole.Marked(!lightBacking);
     }
 
     /// <summary>Marks a row's button as chosen or not; the industrial look has a bar at the left instead of an outline.</summary>
@@ -99,6 +112,15 @@ internal sealed class OverlayLook
         if (Style is null)
         {
             row.BorderThickness = new Thickness(chosen ? 2 : 1);
+            return;
+        }
+        if (Style is OverlayStyle.Heavy)
+        {
+            row.Background = chosen ? _block : _sunk;
+            row.BorderThickness = chosen ? new Thickness(4, 0, 4, 0) : new Thickness(1);
+            if (!chosen) return;
+            row.BorderBrush = AccentBrush;
+            row.Padding = new Thickness(Math.Max(0, row.Padding.Left - 3), row.Padding.Top + 1, Math.Max(0, row.Padding.Right - 3), row.Padding.Bottom + 1);
             return;
         }
         if (Style is OverlayStyle.Industrial) row.BorderThickness = new Thickness(chosen ? 4 : 2, 0, 0, 0);
@@ -149,14 +171,15 @@ internal sealed class OverlayLook
             "ToggleSwitchStrokeOn", "ToggleSwitchStrokeOnPointerOver", "ToggleSwitchStrokeOnPressed");
         Set(_onAccent, "ToggleButtonForegroundChecked", "ToggleButtonForegroundCheckedPointerOver", "ToggleButtonForegroundCheckedPressed",
             "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed");
-        if (Style is not OverlayStyle.Industrial) return;
+        if (Style is not (OverlayStyle.Industrial or OverlayStyle.Heavy)) return;
         Set(_accent, "SelectorBarItemBackgroundSelected", "AccentButtonBackground", "AccentButtonBackgroundPointerOver", "AccentButtonBackgroundPressed",
             "AccentButtonBorderBrush", "AccentButtonBorderBrushPointerOver", "AccentButtonBorderBrushPressed");
         Set(_onAccent, "SelectorBarItemForegroundSelected", "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed");
     }
 
-    /// <summary>The style's own yellow, else the user's Windows accent in the shade Windows uses on that theme.</summary>
+    /// <summary>The style's own yellow or pale gold, else the user's Windows accent in the shade Windows uses on that theme.</summary>
     public Color Accent(bool dark) => Style is OverlayStyle.Industrial ? dark ? Rgb(247, 233, 46) : Rgb(236, 205, 0)
+        : Style is OverlayStyle.Heavy ? dark ? Rgb(238, 205, 156) : Rgb(152, 92, 26)
         : Style is null && Application.Current.Resources["AccentFillColorDefaultBrush"] is SolidColorBrush system ? system.Color
         : new Windows.UI.ViewManagement.UISettings().GetColorValue(dark ? Windows.UI.ViewManagement.UIColorType.AccentLight2 : Windows.UI.ViewManagement.UIColorType.AccentDark1);
 
@@ -167,6 +190,7 @@ internal sealed class OverlayLook
     {
         OverlayStyle.Industrial => light ? Color.FromArgb(110, 0, 0, 0) : Color.FromArgb(82, 255, 255, 255),
         OverlayStyle.Glass => light ? Color.FromArgb(44, 0, 0, 0) : Color.FromArgb(40, 255, 255, 255),
+        OverlayStyle.Heavy => light ? Rgb(142, 157, 154) : Rgb(74, 88, 85),
         _ => light ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(30, 255, 255, 255)
     };
 
@@ -177,6 +201,8 @@ internal sealed class OverlayLook
         (OverlayStyle.Industrial, false) => (Rgb(241, 242, 243), Rgb(222, 223, 226)),
         (OverlayStyle.Glass, true) => (Rgb(58, 66, 78), Rgb(24, 28, 36)),
         (OverlayStyle.Glass, false) => (Rgb(250, 252, 255), Rgb(226, 233, 242)),
+        (OverlayStyle.Heavy, true) => (Rgb(13, 24, 25), Rgb(9, 16, 17)),
+        (OverlayStyle.Heavy, false) => (Rgb(238, 243, 242), Rgb(219, 227, 225)),
         (_, true) => (Rgb(55, 63, 81), Rgb(23, 26, 33)),
         _ => (Rgb(252, 253, 255), Rgb(226, 231, 240))
     };
@@ -214,11 +240,11 @@ internal sealed class OverlayLook
         return new PathGeometry { Figures = new PathFigureCollection { new PathFigure { StartPoint = points[0], IsClosed = true, Segments = segments } } };
     }
 
-    /// <summary>A part of a circle, in degrees clockwise from the top, less than half of it.</summary>
+    /// <summary>A part of a circle, in degrees clockwise from the top.</summary>
     public static PathGeometry Arc(double x, double y, double radius, double from, double to)
     {
         Point At(double degrees) => new(x + radius * Math.Sin(degrees * Math.PI / 180), y - radius * Math.Cos(degrees * Math.PI / 180));
-        var arc = new ArcSegment { Point = At(to), Size = new Size(radius, radius), SweepDirection = SweepDirection.Clockwise };
+        var arc = new ArcSegment { Point = At(to), Size = new Size(radius, radius), SweepDirection = SweepDirection.Clockwise, IsLargeArc = to - from > 180 };
         return new PathGeometry { Figures = new PathFigureCollection { new PathFigure { StartPoint = At(from), Segments = new PathSegmentCollection { arc } } } };
     }
 

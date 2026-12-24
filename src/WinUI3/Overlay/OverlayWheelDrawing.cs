@@ -22,6 +22,9 @@ internal sealed class OverlayWheelDrawing
     private readonly OverlayLook look;
     private readonly bool dark;
     private readonly Color background, element, ink, accent;
+    // The heavy style's: how far its field reaches, with a scale outside it, the circle between the middle and the cards, and
+    // the entries' numbers inside that.
+    private const double Field = Edge - 14, Orbit = 106, NumbersAt = 92;
 
     /// <param name="background">The plain disc, used in high contrast.</param>
     /// <param name="element">The plain cards, used in high contrast.</param>
@@ -39,7 +42,15 @@ internal sealed class OverlayWheelDrawing
     public Brush Text { get; }
 
     /// <summary>The chosen card's text, where the card is filled with the accent.</summary>
-    public Brush ChosenText => look.Style is OverlayStyle.Industrial ? new SolidColorBrush(look.OnAccent(dark)) : Text;
+    public Brush ChosenText => look.Style switch
+    {
+        OverlayStyle.Industrial => new SolidColorBrush(look.OnAccent(dark)),
+        OverlayStyle.Heavy => new SolidColorBrush(OverlayConsole.Marked(dark)),
+        _ => Text
+    };
+
+    /// <summary>Before the name of what is in use.</summary>
+    public string CurrentSign => look.Style is OverlayStyle.Heavy ? "◆ " : "● ";
 
     private Brush Ink(double alpha) => new SolidColorBrush(OverlayLook.Alpha(ink, alpha));
 
@@ -53,6 +64,11 @@ internal sealed class OverlayWheelDrawing
         disc.Fill = OverlayLook.Gradient(OverlayLook.Alpha(top, style is OverlayStyle.Glass ? 214 : 236), OverlayLook.Alpha(bottom, style is OverlayStyle.Glass ? 222 : 240));
         disc.Stroke = Ink(style is OverlayStyle.Glass ? 84 : 44);
         disc.StrokeThickness = 1;
+        if (style is OverlayStyle.Heavy)
+        {
+            foreach (UIElement part in Radar(disc, count, bottom)) yield return part;
+            yield break;
+        }
         // Between one entry's directions and the next one's, clear of the cards, the middle and the edge.
         if (count > 1)
             yield return Lines(Enumerable.Range(0, count).Select(index => (OverlayWheel.Sector(index, count).From, OverlayWheel.DeadZone + 18, Edge - (style is OverlayStyle.Industrial ? 24 : 14))), Ink(dark ? 30 : 36));
@@ -65,10 +81,108 @@ internal sealed class OverlayWheelDrawing
         yield return dashed;
     }
 
+    // A radar's screen: squared paper, circles, a scale along the edge, a number for every direction, and a dashed line with an
+    // arrow between every two.
+    private IEnumerable<UIElement> Radar(Ellipse disc, int count, Color bottom)
+    {
+        disc.Fill = new SolidColorBrush(OverlayLook.Alpha(bottom, 246));
+        disc.Stroke = Print(190);
+        disc.StrokeThickness = 1.5;
+        yield return Ring(Field, new SolidColorBrush(OverlayConsole.Line(dark)), 1);
+        const int Marks = 144, Eighth = Marks / 8;
+        yield return Lines(Enumerable.Range(0, Marks).Where(mark => mark % Eighth != 0)
+            .Select(mark => (2 * Math.PI * mark / Marks, Field + (mark % 6 == 0 ? 3 : 6), Edge - 3)), Print(150));
+        var blocks = new GeometryGroup { Children = new GeometryCollection() };
+        for (double turn = 0; turn < 2 * Math.PI - .01; turn += Math.PI / 4)
+            blocks.Children.Add(OverlayLook.Shape([At(turn - .0175, Edge - 3), At(turn + .0175, Edge - 3), At(turn + .0175, Field + 3), At(turn - .0175, Field + 3)]));
+        yield return new Path { Data = blocks, Fill = Print(215) };
+        double clear = count > 0 ? Orbit + 7 : 0;
+        yield return new Path
+        {
+            Data = OverlayConsole.Crosses(Middle - 239.5, Middle - 239.5, Middle + 240, Middle + 240, (x, y) => Math.Sqrt((x - Middle) * (x - Middle) + (y - Middle) * (y - Middle)) is var away && away > clear && away < Field - 9),
+            Stroke = Print(dark ? 31 : 42), StrokeThickness = 1
+        };
+        // An empty wheel's middle is wide.
+        if (count == 0) yield break;
+        yield return Ring(Orbit, new SolidColorBrush(OverlayLook.Alpha(OverlayConsole.Line(dark), 200)), 1);
+        double step = 2 * Math.PI / count;
+        yield return Lines(Enumerable.Range(0, 72).Select(mark => 2 * Math.PI * mark / 72).Where(turn => turn % step is var past && past > .17 && step - past > .17).Select(turn => (turn, Orbit - 6, Orbit - 3)), Print(115));
+        for (int index = 0; index < count; index++) yield return Number(index, count, Print(185));
+        if (count < 2) yield break;
+        double[] between = [.. Enumerable.Range(0, count).Select(index => OverlayWheel.Sector(index, count).From)];
+        Path lines = Lines(between.Select(line => (line, Orbit + 12, Field - 22)), Print(140));
+        lines.StrokeDashArray = new DoubleCollection { 3, 4 };
+        yield return lines;
+        foreach (double line in between)
+            yield return new Path { Data = OverlayLook.Shape([At(line, Field - 7), At(line - .017, Field - 15), At(line + .017, Field - 15)]), Fill = Print(215) };
+    }
+
+    private static TextBlock Number(int index, int count, Brush color)
+    {
+        const double Width = 24, Size = 10.5;
+        Point at = At(2 * Math.PI * index / count, NumbersAt);
+        var number = new TextBlock
+        {
+            Text = (index + 1).ToString("00"), Width = Width, TextAlignment = TextAlignment.Center, Foreground = color, FontFamily = OverlayConsole.Lettering, FontSize = Size,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, IsHitTestVisible = false
+        };
+        Canvas.SetLeft(number, at.X - Width / 2);
+        Canvas.SetTop(number, at.Y - Size * .6);
+        return number;
+    }
+
+    private SolidColorBrush Print(double alpha) => new(OverlayLook.Alpha(OverlayConsole.Print(dark), alpha));
+
+    // The beam in that direction, brighter towards the edge and along its sides, a mark of the accent on the scale and at the
+    // middle, and its number.
+    private Canvas Beam(int index, int count)
+    {
+        var parts = new Canvas { Opacity = 0, IsHitTestVisible = false };
+        var mark = new SolidColorBrush(accent);
+        var screen = new SolidColorBrush(look.Panel(dark).Bottom);
+        const double Inner = OverlayWheel.DeadZone + 20, Outer = Field - .5, OnScale = (Field + Edge) / 2, AtMiddle = OverlayWheel.DeadZone + 5;
+        Color beam = OverlayConsole.Beam(dark);
+        if (count == 1)
+        {
+            foreach (UIElement part in new UIElement[]
+            {
+                Ring((Outer + Inner) / 2, new SolidColorBrush(OverlayLook.Alpha(beam, 70)), Outer - Inner), Ring(OnScale, screen, 11), Ring(OnScale, mark, 5), Ring(AtMiddle, mark, 4), Number(index, count, ChosenText)
+            }) parts.Children.Add(part);
+            return parts;
+        }
+        (double from, double to) = OverlayWheel.Sector(index, count);
+        double middle = (from + to) / 2, near = Math.Min((to - from) / 2 - .1, .36);
+        parts.Children.Add(new Path
+        {
+            Data = Wedge(from, to, Inner, Outer),
+            Fill = new RadialGradientBrush
+            {
+                MappingMode = BrushMappingMode.Absolute, Center = new Point(Middle, Middle), GradientOrigin = new Point(Middle, Middle), RadiusX = Outer, RadiusY = Outer,
+                GradientStops = { new GradientStop { Color = OverlayLook.Alpha(beam, 10), Offset = .25 }, new GradientStop { Color = OverlayLook.Alpha(beam, 158), Offset = 1 } }
+            }
+        });
+        const double SideFrom = 150, SideTo = Field - 5, Inside = Field - 7;
+        var bright = new SolidColorBrush(OverlayLook.Alpha(OverlayLook.Mix(beam, dark ? OverlayLook.Rgb(255, 255, 255) : OverlayLook.Rgb(0, 0, 0), .3), 150));
+        var sides = new GeometryGroup { Children = new GeometryCollection() };
+        sides.Children.Add(new LineGeometry { StartPoint = At(from + Beside(SideFrom), SideFrom), EndPoint = At(from + Beside(SideTo), SideTo) });
+        sides.Children.Add(new LineGeometry { StartPoint = At(to - Beside(SideFrom), SideFrom), EndPoint = At(to - Beside(SideTo), SideTo) });
+        parts.Children.Add(new Path { Data = sides, Stroke = bright, StrokeThickness = 1 });
+        parts.Children.Add(new Path { Data = Between(from + .05, to - .05, Inside), Stroke = bright, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 4 } });
+        parts.Children.Add(Number(index, count, ChosenText));
+        parts.Children.Add(new Path { Data = Between(from + .02, to - .02, OnScale), Stroke = screen, StrokeThickness = 11 });
+        parts.Children.Add(new Path { Data = Between(from + .03, to - .03, OnScale), Stroke = mark, StrokeThickness = 5 });
+        parts.Children.Add(new Path { Data = Between(middle - near, middle + near, AtMiddle), Stroke = mark, StrokeThickness = 4 });
+        return parts;
+    }
+
+    private static PathGeometry Between(double from, double to, double radius) => Figure(At(from, radius), closed: false,
+        new ArcSegment { Point = At(to, radius), Size = new Size(radius, radius), SweepDirection = SweepDirection.Clockwise });
+
     /// <summary>What lights up in an entry's direction, hidden until it is chosen; null in high contrast.</summary>
     public UIElement? Sector(int index, int count)
     {
         if (look.Style is not { } style) return null;
+        if (style is OverlayStyle.Heavy) return Beam(index, count);
         var parts = new Canvas { Opacity = 0, IsHitTestVisible = false };
         var fill = new SolidColorBrush(OverlayLook.Alpha(accent, dark ? 44 : 60));
         double rim = style is OverlayStyle.Industrial ? 4 : 3, inner = OverlayWheel.DeadZone + 12, outer = Edge - (style is OverlayStyle.Industrial ? 18 : 8);
@@ -96,6 +210,18 @@ internal sealed class OverlayWheelDrawing
             var line = new Rectangle { Width = Width - CardCut, Height = 2, Fill = Ink(84), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
             return ([Cut(dark ? Color.FromArgb(246, 38, 39, 42) : Color.FromArgb(246, 250, 250, 251)), line], [Cut(accent)]);
         }
+        if (look.Style is OverlayStyle.Heavy)
+        {
+            const double Fold = 9;
+            Rectangle Block(Color color) => new() { Fill = new SolidColorBrush(color) };
+            Rectangle Bar(HorizontalAlignment side) => new() { Width = 4, Fill = new SolidColorBrush(accent), HorizontalAlignment = side };
+            Rectangle plain = Block(dark ? OverlayLook.Rgb(18, 29, 29) : OverlayLook.Rgb(246, 249, 248));
+            plain.Stroke = new SolidColorBrush(OverlayLook.Alpha(OverlayConsole.Line(dark), 210));
+            plain.StrokeThickness = 1;
+            var corner = new Path { Data = OverlayLook.Shape([new(1, Height - Fold - 1), new(Fold + 1, Height - 1), new(1, Height - 1)]), Fill = new SolidColorBrush(OverlayConsole.Line(dark)) };
+            var bracket = new Path { Data = OverlayConsole.Drawing(FormattableString.Invariant($"M{Width - 10} 1H{Width - 1}V10")), Stroke = Print(230), StrokeThickness = 1.5 };
+            return ([plain, corner, bracket], [Block(OverlayConsole.Block(dark)), Bar(HorizontalAlignment.Left), Bar(HorizontalAlignment.Right)]);
+        }
         Border Area(Brush fill, Brush border, double thickness) => new()
         {
             Background = fill, BorderBrush = border, BorderThickness = new Thickness(thickness), CornerRadius = new CornerRadius(look.Style is OverlayStyle.Glass ? 12 : look.Style is null ? 8 : 10)
@@ -117,11 +243,12 @@ internal sealed class OverlayWheelDrawing
     /// <summary>The middle, which says what is chosen.</summary>
     public Border Hub(double width, double height, bool round)
     {
-        var hub = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(round ? height / 2 : look.Style is OverlayStyle.Industrial ? 0 : 8) };
+        var hub = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(round ? height / 2 : look.Style is OverlayStyle.Industrial or OverlayStyle.Heavy ? 0 : 8) };
         (Brush Fill, Brush? Rim) parts = look.Style switch
         {
             OverlayStyle.Industrial => (new SolidColorBrush(dark ? Color.FromArgb(250, 20, 21, 22) : Color.FromArgb(250, 250, 250, 251)), Ink(90)),
             OverlayStyle.Glass => (new SolidColorBrush(dark ? Color.FromArgb(150, 20, 25, 33) : Color.FromArgb(190, 255, 255, 255)), Ink(64)),
+            OverlayStyle.Heavy => (new SolidColorBrush(dark ? OverlayLook.Rgb(15, 26, 27) : OverlayLook.Rgb(248, 250, 250)), Print(180)),
             OverlayStyle.Refined => (dark ? OverlayLook.Gradient(OverlayLook.Rgb(62, 70, 88), OverlayLook.Rgb(33, 37, 46)) : OverlayLook.Gradient(OverlayLook.Rgb(255, 255, 255), OverlayLook.Rgb(234, 239, 247)), Ink(40)),
             _ => (new SolidColorBrush(element), null)
         };
@@ -130,6 +257,22 @@ internal sealed class OverlayWheelDrawing
         hub.BorderBrush = rim;
         hub.BorderThickness = new Thickness(1);
         return hub;
+    }
+
+    /// <summary>What is drawn over the middle, beside its text.</summary>
+    public IEnumerable<UIElement> OverHub(int count)
+    {
+        if (look.Style is not OverlayStyle.Heavy || count == 0) yield break;
+        const double Rim = OverlayWheel.DeadZone;
+        // To the left and the right, where the text is not as wide.
+        yield return Lines(Enumerable.Range(-4, 9).SelectMany(mark => new[] { Math.PI / 2, 3 * Math.PI / 2 }.Select(side => (side + mark * Math.PI / 30, Rim - 6.5, Rim - 3.5))), Print(130));
+        foreach (double y in new[] { Middle - Rim + 9, Middle + Rim - 11 })
+        {
+            var bar = new Rectangle { Width = 20, Height = 2, Fill = new SolidColorBrush(accent), Opacity = .8, IsHitTestVisible = false };
+            Canvas.SetLeft(bar, Middle - 10);
+            Canvas.SetTop(bar, y);
+            yield return bar;
+        }
     }
 
     private static Point At(double angle, double distance)

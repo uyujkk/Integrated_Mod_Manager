@@ -823,6 +823,9 @@ internal sealed class ShortcutOverlayWindow : Window
         glass?.Paint(dark, shown / 100.0);
     }
 
+    /// <summary>Where the browsed Mod is in its list, 0 to 1, for a style that shows it; null when no list is shown.</summary>
+    public void MarkPlace(double? place) => skin?.MarkPlace(place);
+
     // Away for the ball, and for a frame that the game has to be seen through.
     private void ShowSkin(bool on)
     {

@@ -105,6 +105,15 @@ public sealed class OverlayStyleTests
         WaitUntil(() => Has(app, "OverlayCloseButton") && !Has(app, "OverlayBall"), "the panel again");
         Thread.Sleep(1200);
         AssertCornersAreOpen(app, before, "refined", left: true);
+
+        Picker().Select(app.Text("OverlayStyle.Heavy"));
+        app.WaitForSaved(saved => (string?)saved["ShortcutOverlayStyle"] == "heavy", "The style should be saved");
+        WaitUntil(() => Has(app, "OverlayCloseButton") && !Has(app, "OverlayBall"), "the panel in the last style");
+        Thread.Sleep(1200);
+        Assert.False(HasYellowLine(app), "only the industrial style has a yellow line");
+        AppSession.Invoke(AppSession.FindIn(Overlay(app)!, cf => cf.ByAutomationId("OverlayBallButton"), "the ball button"));
+        WaitUntil(() => Has(app, "OverlayBall"), "the ball in the last style");
+        AssertNothingAroundTheBall(app);
         app.AssertNoErrors();
     }
 }
