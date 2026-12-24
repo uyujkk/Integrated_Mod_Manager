@@ -10,16 +10,21 @@ public sealed record CharacterNameMatch(string Role, string Name, bool Exact);
 /// Finds which character a piece of recognised HUD text names, so recognition works without saved references.
 /// Text recognition puts spaces between Chinese characters and misreads a glyph now and then: names are compared
 /// without spaces or punctuation, and a name of three or more letters may differ in one of them (one in four for longer
-/// ones). Two characters named in the same text is ambiguous: no match.
+/// ones). A name of a single Chinese character counts only as a line of its own, as it is part of many other words. Two
+/// characters named in the same text is ambiguous: no match.
 /// </summary>
 public static class CharacterNameReader
 {
-    /// <summary>The names a character folder can show as: the folder's own name, and the catalog's names and aliases.</summary>
+    /// <summary>
+    /// The names a character folder can show as: the folder's own name, and the catalog's names and aliases. A single
+    /// Chinese character is a name, but as an alias it is only a part of one.
+    /// </summary>
     public static IReadOnlyList<string> NamesOf(string folderName, OnlineCharacterOption? character)
     {
         IEnumerable<string> names = [folderName];
         if (character is not null)
-            names = names.Concat([character.Key, character.DisplayNameZh, character.DisplayNameEn]).Concat(character.Aliases ?? []);
+            names = names.Concat([character.Key, character.DisplayNameZh, character.DisplayNameEn])
+                .Concat((character.Aliases ?? []).Where(alias => CharacterFolderAvatars.Normalize(alias ?? string.Empty).Length > 1));
         return names.Where(name => Usable(CharacterFolderAvatars.Normalize(name ?? string.Empty)))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
@@ -54,12 +59,21 @@ public static class CharacterNameReader
         return ambiguous ? null : winner.Match;
     }
 
-    // Two letters at least; a Latin name needs three (two-letter words turn up everywhere).
-    private static bool Usable(string key) => key.Length >= 2 && (key.Length >= 3 || key.Any(character => character > 127));
+    // A Latin name needs three letters (two-letter words turn up everywhere); others two, or one Chinese character.
+    private static bool Usable(string key) => key.Length switch
+    {
+        0 => false,
+        1 => key[0] is >= '\u3400' and <= '\u9FFF',
+        2 => key.Any(character => character > 127),
+        _ => true
+    };
 
     // True when the text shows the name exactly, false when nearly, null when not.
     private static bool? Score(string text, string normalizedText, string name, string key)
     {
+        // One character: a line with nothing else in it, however often it is there (HudTextFinder draws it twice).
+        if (key.Length == 1)
+            return text.Split('\n').Select(CharacterFolderAvatars.Normalize).Any(line => line.Length > 0 && line.All(character => character == key[0])) ? true : null;
         bool latin = key.All(character => character < 128);
         // A Latin name must stand as a word ("Kay" is not in "okay"); other names are compared without spaces.
         if (latin ? OnlineCharacterCatalogMatcher.ContainsAlias(Fold(text), Fold(name)) : normalizedText.Contains(key, StringComparison.Ordinal))
@@ -148,6 +162,9 @@ public sealed class CharacterConfirmation
     private int streak;
 
     public void Reset() { candidate = null; streak = 0; }
+
+    /// <summary>One was seen, but not often enough yet.</summary>
+    public bool Waiting => candidate is not null && streak < Needed;
 
     public string? Observe(string? role)
     {

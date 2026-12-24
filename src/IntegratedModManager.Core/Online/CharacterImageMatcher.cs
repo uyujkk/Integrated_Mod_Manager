@@ -26,7 +26,10 @@ public sealed class CharacterImageMatcher
 
     private string? candidate;
     private int streak, blankStreak;
-    public void Reset() { candidate = null; streak = 0; blankStreak = 0; }
+    public void Reset() { candidate = null; streak = 0; blankStreak = 0; Undecided = null; }
+
+    /// <summary>The two characters the last frame matched equally well, so neither counts: their references look alike.</summary>
+    public (string First, string Second)? Undecided { get; private set; }
 
     /// <summary>
     /// The last frames were all black or one flat colour: what a capture of an exclusive full-screen game, or a region
@@ -58,7 +61,12 @@ public sealed class CharacterImageMatcher
         if (matches.Length == 0) { Reset(); return null; }
         confidence = matches[0].Score;
         if (confidence < threshold || (matches.Length > 1 && confidence - matches[1].Score < margin))
-        { Reset(); return null; }
+        {
+            Reset();
+            if (confidence >= threshold) Undecided = (matches[0].Key, matches[1].Key);
+            return null;
+        }
+        Undecided = null;
         if (candidate == matches[0].Key) streak++; else { candidate = matches[0].Key; streak = 1; }
         return streak >= 3 ? candidate : null;
     }
@@ -69,6 +77,23 @@ public sealed class CharacterImageMatcher
         var references = (existing ?? []).Where(item => item.Length == FeatureBytes).ToList();
         references.Add(reference);
         return references.Skip(Math.Max(0, references.Count - MaxReferencesPerCharacter)).ToList();
+    }
+
+    /// <summary>
+    /// Takes a picture kept for one character away from all others, which could no longer be told apart from it; returns
+    /// whose references changed. A character without any left is removed.
+    /// </summary>
+    public static string[] RemoveFromOthers(IDictionary<string, List<byte[]>> references, string role, byte[] reference)
+    {
+        var changed = new List<string>();
+        foreach (string other in references.Keys.Where(key => !key.Equals(role, StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            List<byte[]> kept = [.. references[other].Where(item => item.Length != FeatureBytes || Similarity(item, reference) <= 1 - DefaultMargin)];
+            if (kept.Count == references[other].Count) continue;
+            changed.Add(other);
+            if (kept.Count > 0) references[other] = kept; else references.Remove(other);
+        }
+        return [.. changed];
     }
 
     public static bool HasDetail(byte[] pixels)
