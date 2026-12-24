@@ -57,6 +57,11 @@ The page is one column of cards. At the top are the Mod, the target game window 
 - When restoring a state slot or a whole `d3dx_user.ini` snapshot in the main window, you can also check "The game is running: send F10 to the game window after writing" instead of closing the game.
 - Hot apply relies on the loader re-reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 does not arrive, the loader overwrites the written values when the game exits; the status line says so.
 - More on [state slots](./State-Slots.md) and [combination presets](./Combination-Presets.md).
+- **Timed shuffle:** on the **Mods** page, open the arrow beside the shuffle button and choose how often a random Mod comes (5, 10, 15, 30 or 60 minutes). It is off by default.
+  - The time counts only while the game window is in front. In another window, while the computer sleeps or while something else is being changed, nothing is switched; back in the game the time starts again, and nothing is made up for.
+  - It picks among the shown character's Mods and follows **Only starred Mods** and your exclusions. Mods with something for you to decide, such as a conflict, are passed over.
+  - While it is on, the page says when the next one comes, with buttons to pause or stop it. A switch that fails pauses it and says why.
+  - Only for Endfield so far; it also turns on **Refresh the game after switching**.
 - **Applying a combination preset:** open one on the **Presets** page and choose **Apply**. The overlay first says how many Mods it enables and disables and lists conflicts; only the button under that changes anything.
   - In Endfield it can also **Change the Mods and restore values**: choose the game window and turn on **Send** first. It makes a backup, writes the values and sends F10 once. Values changed in the game but not yet saved with F10 are lost.
   - Restoring values while other games run has not been checked, so there the overlay changes only the Mods. Use **Open in the main window** and restore the values with the game closed.

@@ -10,6 +10,9 @@ public sealed class GameRefreshQueue
     private int _running, _ticket;
     private bool _owed;
 
+    /// <summary>A change is running, or its refresh is still to come.</summary>
+    public bool IsOwed => _owed || _running > 0;
+
     /// <summary>A change begins; a refresh that is waiting waits for it as well.</summary>
     public void Begin()
     {

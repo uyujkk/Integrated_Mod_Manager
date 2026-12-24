@@ -27,6 +27,7 @@ internal sealed partial class ShortcutPanelService
             if (repository?.RefreshAfterSwitch is not null || !_shortcuts.CanRefreshAfterSwitch) _shortcuts.OffersRefreshAfterSwitch = false;
         }
         finally { _readingRefreshAfterSwitch = false; }
+        ReadTimedShuffle();
     }
 
     private void SaveRefreshAfterSwitch()
@@ -34,7 +35,10 @@ internal sealed partial class ShortcutPanelService
         if (_readingRefreshAfterSwitch || _services.Repositories.Selected is not { } repository) return;
         repository.RefreshAfterSwitch = _shortcuts.RefreshAfterSwitch;
         _shortcuts.OffersRefreshAfterSwitch = false;
+        // A timed shuffle would go on without showing in the game.
+        if (!_shortcuts.RefreshAfterSwitch) repository.TimedShuffleSeconds = null;
         _services.Configuration.SaveShell();
+        ReadTimedShuffle();
     }
 
     void IShortcutOverlayActions.DeclineRefreshAfterSwitch()
@@ -49,9 +53,15 @@ internal sealed partial class ShortcutPanelService
     /// <param name="changed">What the change did, kept in front of what became of the refresh.</param>
     private void RefreshGameAfter(int? ticket, string? changed)
     {
-        if (ticket is not { } mine || _services.IsClosing || !_shortcuts.CanRefreshAfterSwitch) return;
-        if (_shortcuts.RefreshAfterSwitch) _ = _runUiAction("Refresh game after a switch", () => RefreshGameWhenSettledAsync(mine, changed));
-        else if (_services.Repositories.Selected is { RefreshAfterSwitch: null }) _shortcuts.OffersRefreshAfterSwitch = true;
+        if (ticket is not { } mine || _services.IsClosing) return;
+        if (RefreshesAfterSwitch)
+        {
+            _ = _runUiAction("Refresh game after a switch", () => RefreshGameWhenSettledAsync(mine, changed));
+            return;
+        }
+        // None comes by itself, so nothing may go on waiting for one, as the timed shuffle would.
+        _gameRefresh.Drop();
+        if (_shortcuts.CanRefreshAfterSwitch && _services.Repositories.Selected is { RefreshAfterSwitch: null }) _shortcuts.OffersRefreshAfterSwitch = true;
     }
 
     private async Task RefreshGameWhenSettledAsync(int ticket, string? changed)
@@ -63,7 +73,12 @@ internal sealed partial class ShortcutPanelService
             // The key is not sent while the user holds others, and a hotkey's own may still be down.
             bool free = await ShortcutInputService.WaitForModifiersReleasedAsync(TimeSpan.FromMilliseconds(500)) && !IsChanging;
             await Task.Delay(SettleMilliseconds);
-            if (_services.IsClosing || !_gameRefresh.IsCurrent(ticket) || !ReferenceEquals(repository, _services.Repositories.Selected)) return;
+            if (_services.IsClosing || !_gameRefresh.IsCurrent(ticket)) return;
+            if (!ReferenceEquals(repository, _services.Repositories.Selected))
+            {
+                _gameRefresh.Drop();
+                return;
+            }
             if (free && !IsChanging && await ShortcutInputService.WaitForModifiersReleasedAsync(TimeSpan.Zero)) break;
             if (Environment.TickCount64 >= until) break; // Sending then says which keys are held.
         }
