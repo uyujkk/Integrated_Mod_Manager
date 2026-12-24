@@ -147,9 +147,16 @@ public sealed class EndfieldLauncher
     private readonly LaunchStore _store;
     private readonly Action<LaunchText> _log;
     private readonly Func<string, bool> _isProcessRunning;
+    private readonly Func<XxmiLeftover, bool> _endLeftover;
 
     public EndfieldLauncher(LaunchStore store, Action<LaunchText> log, Func<string, bool>? isProcessRunning = null)
+        : this(store, log, isProcessRunning, leftover => leftover.End())
     {
+    }
+
+    internal EndfieldLauncher(LaunchStore store, Action<LaunchText> log, Func<string, bool>? isProcessRunning, Func<XxmiLeftover, bool> endLeftover)
+    {
+        _endLeftover = endLeftover;
         _store = store;
         _log = log;
         _isProcessRunning = isProcessRunning ?? XxmiIntegration.IsProcessRunning;
@@ -208,9 +215,17 @@ public sealed class EndfieldLauncher
         if (_isProcessRunning("Endfield")) throw new EndfieldLaunchException("游戏已经运行，请先退出。", "The game is already running. Exit it first.");
         integration.ValidateMode(profile);
         _log(integration.Import(profile, strict: true));
-        if (_isProcessRunning("XXMI Launcher"))
+        foreach (XxmiLeftover leftover in profile.EndFirst ?? [])
         {
-            throw new EndfieldLaunchException("请退出已运行的 XXMI 后再启动，避免请求被现有窗口接管。", "Exit the running XXMI instance before launching, so the request is not taken over by it.");
+            _log(_endLeftover(leftover)
+                ? new LaunchText($"已结束没有窗口的 XXMI（进程 {leftover.ProcessId}）。", $"Ended the XXMI without a window (process {leftover.ProcessId}).")
+                : new LaunchText($"没能结束没有窗口的 XXMI（进程 {leftover.ProcessId}）。", $"The XXMI without a window (process {leftover.ProcessId}) could not be ended."));
+        }
+
+        if (_isProcessRunning(XxmiLeftover.ProcessName))
+        {
+            throw new EndfieldLaunchException("请退出已运行的 XXMI 后再启动，避免请求被现有窗口接管。看不到它的窗口时，请在任务管理器里结束 XXMI Launcher.exe。",
+                "Exit the running XXMI instance before launching, so the request is not taken over by it. If you see no window of it, end XXMI Launcher.exe in Task Manager.");
         }
 
         _log(new LaunchText("调用 XXMI --nogui --xxmi EFMI。首次弹窗核对命令指向管理器后选“保持”；“重置”会清空命令。",

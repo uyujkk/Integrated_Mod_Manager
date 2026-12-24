@@ -102,6 +102,9 @@ internal sealed partial class ShortcutPanelService
         return running;
     }
 
+    /// <summary>Whether the repository's game runs; false when the game is not one the manager knows.</summary>
+    internal bool IsGameRunning(WorkspaceRepository repository) => RunningGame(repository).Count > 0;
+
     private async Task LookForGameStartAsync()
     {
         if (_services.IsClosing) { _gameStartTimer?.Stop(); return; }

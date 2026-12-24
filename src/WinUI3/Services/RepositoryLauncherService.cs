@@ -145,6 +145,9 @@ internal sealed class RepositoryLauncherService(AppServices services)
                 return;
             }
 
+            // An XXMI with a window comes to the front when it is started again; one without a window would do nothing.
+            if (XxmiLaunchPolicy.IsXxmiLauncher(loader) && repository is not null
+                && await Task.Run(XxmiLeftover.FindAll) is { Count: > 0 } && !await ClearRunningXxmiAsync(repository)) return;
             _services.Launch.StartLoader(loader);
             _services.Workspace.Status = T("EndfieldBridge.ExistingLoaderStarted");
             if (string.IsNullOrWhiteSpace(_services.Paths.Launcher)) _services.Paths.Launcher = loader;
@@ -166,11 +169,6 @@ internal sealed class RepositoryLauncherService(AppServices services)
         string loader = EndfieldBridgeService.ResolveLoader(_services.Paths.Launcher);
         if (!XxmiLaunchPolicy.IsXxmiLauncher(loader) || !File.Exists(loader)) return false;
 
-        if (Process.GetProcessesByName(Path.GetFileNameWithoutExtension(XxmiLaunchPolicy.LauncherFileName)).Length > 0)
-        {
-            await ShowMessageAsync(T("XxmiLaunch.AlreadyRunning"), T("EndfieldBridge.LaunchFailed"));
-            return true;
-        }
         string workingDirectory = Path.GetDirectoryName(loader) ?? AppContext.BaseDirectory;
         try
         {
@@ -194,11 +192,60 @@ internal sealed class RepositoryLauncherService(AppServices services)
             _log("Read XXMI configuration", ex);
         }
 
+        if (!await ClearRunningXxmiAsync(repository)) return true;
         _services.Launch.StartWithArguments(loader, XxmiLaunchPolicy.Arguments(importer), workingDirectory);
         _services.Workspace.Status = T("XxmiLaunch.Started", importer);
         if (string.IsNullOrWhiteSpace(_services.Paths.Launcher)) _services.Paths.Launcher = loader;
         _services.Configuration.Save();
         return true;
+    }
+
+    /// <summary>
+    /// A running XXMI would take over a new start. One with a window is the user's to close; for one without, which they
+    /// cannot see, the user is asked whether to end it. Returns the processes they agreed to end (none when XXMI does
+    /// not run), or null to stop, and then the user has been told.
+    /// </summary>
+    private async Task<IReadOnlyList<XxmiLeftover>?> AskAboutRunningXxmiAsync(WorkspaceRepository repository)
+    {
+        (bool runs, bool game, IReadOnlyList<XxmiLeftover> leftovers) = await Task.Run(() =>
+            (XxmiIntegration.IsProcessRunning(XxmiLeftover.ProcessName), _services.ShortcutPanel.IsGameRunning(repository), XxmiLeftover.FindAll()));
+        if (!runs) return [];
+        // While the game runs, XXMI may be waiting for it to close.
+        if (game || leftovers.Count == 0)
+        {
+            await ShowMessageAsync(T("XxmiLaunch.AlreadyRunning"), T("EndfieldBridge.LaunchFailed"));
+            return null;
+        }
+        string since = leftovers.Min(leftover => leftover.StartedAtUtc).ToLocalTime().ToString("g");
+        return await _services.Dialogs.ConfirmAsync(T("XxmiLaunch.LeftoverTitle"), T("XxmiLaunch.Leftover", since), T("XxmiLaunch.EndAndStart")) ? leftovers : null;
+    }
+
+    // Asks, and ends what the user agreed to. True when no XXMI is in the way of a new start.
+    private async Task<bool> ClearRunningXxmiAsync(WorkspaceRepository repository)
+    {
+        if (await AskAboutRunningXxmiAsync(repository) is not { } leftovers) return false;
+        if (await Task.Run(() => leftovers.All(leftover => leftover.End()))) return true;
+        try
+        {
+            // XXMI usually runs as administrator: the manager's own executable ends it after one UAC prompt.
+            Process.Start(new ProcessStartInfo(EndfieldBridgeService.LaunchExecutablePath, LaunchCommand.EndXxmiArguments(leftovers))
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WorkingDirectory = AppContext.BaseDirectory
+            })?.Dispose();
+            for (int look = 0; look < 50; look++)
+            {
+                if (!await Task.Run(() => leftovers.Any(leftover => leftover.IsRunning()))) return true;
+                await Task.Delay(200);
+            }
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            // The UAC prompt was declined.
+        }
+        await ShowMessageAsync(T("XxmiLaunch.NotEnded"), T("EndfieldBridge.LaunchFailed"));
+        return false;
     }
 
     private async Task StartIntegratedEndfieldLaunchAsync(WorkspaceRepository repository)
@@ -211,7 +258,9 @@ internal sealed class RepositoryLauncherService(AppServices services)
             return;
         }
 
-        if (LaunchCommand.IsLaunchRunning())
+        // The launch process waits for the XXMI it started, so one left without a window holds the session as well.
+        bool gameRuns = await Task.Run(() => _services.ShortcutPanel.IsGameRunning(repository));
+        if (LaunchCommand.IsLaunchRunning() && (gameRuns || !repository.EndfieldUseMods || (await Task.Run(XxmiLeftover.FindAll)).Count == 0))
         {
             await ShowMessageAsync(T("EndfieldBridge.AnEndfieldLaunchSessionIsAlready"), T("EndfieldBridge.EndfieldLaunch"));
             return;
@@ -223,6 +272,13 @@ internal sealed class RepositoryLauncherService(AppServices services)
         {
             await ShowMessageAsync(T("EndfieldBridge.ModLoadingIsOnButXXMI"), T("EndfieldBridge.EndfieldLaunch"));
             return;
+        }
+
+        // Asked here, before the UAC prompt. The launch process ends what the user agreed to. A running game is reported by it.
+        if (profile.WithMods && !gameRuns)
+        {
+            if (await AskAboutRunningXxmiAsync(repository) is not { } leftovers) return;
+            if (leftovers.Count > 0) profile.EndFirst = [.. leftovers];
         }
 
         service.Store.SaveProfile(profile);

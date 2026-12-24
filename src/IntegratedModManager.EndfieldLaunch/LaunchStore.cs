@@ -26,6 +26,10 @@ public sealed class LaunchProfile
     /// <summary>Correlates status updates with the manager request that started the launch.</summary>
     public string SessionId { get; set; } = string.Empty;
 
+    /// <summary>For this one start: the XXMI without a window the user agreed to end first (<see cref="XxmiLeftover"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public XxmiLeftover[]? EndFirst { get; set; }
+
     [JsonIgnore]
     public bool English => Language == "en-US";
 

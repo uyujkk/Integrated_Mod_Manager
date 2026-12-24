@@ -157,6 +157,12 @@ public sealed class OverlayTests
         send.Patterns.Toggle.Pattern.Toggle();
         WaitUntil(() => send.Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.On && dot.Name.Contains(app.Text("ShortcutPanel.InputOn"), StringComparison.Ordinal),
             "sending on");
+
+        // The list is read again, as when the overlay opens: the window stays shown as the chosen one, and sending stays on.
+        AppSession.Invoke(AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayRefreshTargetsButton"), "refresh windows"));
+        Thread.Sleep(500);
+        Assert.Contains(TestTargetWindow.Title, picker.SelectedItem?.Name ?? "nothing chosen", StringComparison.Ordinal);
+        Assert.Equal(ToggleState.On, send.Patterns.Toggle.Pattern.ToggleState.Value);
         send.Patterns.Toggle.Pattern.Toggle();
         WaitUntil(() => send.Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.Off && dot.Name.Contains(app.Text("ShortcutPanel.InputOff"), StringComparison.Ordinal),
             "sending off");

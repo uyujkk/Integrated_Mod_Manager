@@ -458,9 +458,10 @@ public sealed class XxmiIntegration
 
     public void EnsureClosed()
     {
-        if (_isProcessRunning("XXMI Launcher"))
+        if (_isProcessRunning(XxmiLeftover.ProcessName))
         {
-            throw new EndfieldLaunchException("请先退出 XXMI，避免其覆盖配置。不会结束现有 XXMI 进程。", "Exit XXMI before editing its configuration. Existing processes will not be terminated.");
+            throw new EndfieldLaunchException("请先退出 XXMI，避免其覆盖配置。看不到它的窗口时，请在任务管理器里结束 XXMI Launcher.exe。",
+                "Exit XXMI before editing its configuration. If you see no window of it, end XXMI Launcher.exe in Task Manager.");
         }
 
         if (_isProcessRunning("Endfield"))
@@ -477,7 +478,7 @@ public sealed class XxmiIntegration
                 || command.Contains("--endfield-game-only", StringComparison.OrdinalIgnoreCase));
     }
 
-    internal static bool IsProcessRunning(string name)
+    public static bool IsProcessRunning(string name)
     {
         Process[] processes = Process.GetProcessesByName(name);
         try

@@ -117,6 +117,15 @@ public sealed partial class ShortcutPageViewModel : ObservableObject
         get => _selectedTarget;
         set
         {
+            // The same window from a newer list: the lists find the chosen one by its object, so the newer object is taken,
+            // but nothing was chosen anew and input stays as it is.
+            if (value is not null && _selectedTarget is { } old && old.Handle == value.Handle && old.StartTicks == value.StartTicks)
+            {
+                if (ReferenceEquals(old, value)) return;
+                _selectedTarget = value;
+                OnPropertyChanged();
+                return;
+            }
             if (SetProperty(ref _selectedTarget, value)) InputEnabled = false;
         }
     }
