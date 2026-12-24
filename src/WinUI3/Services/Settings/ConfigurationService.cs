@@ -206,7 +206,9 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.ClosedPageHints = new HashSet<string>(config?.ClosedPageHints ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.GuidedFeatures = new HashSet<string>(config?.GuidedFeatures ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.SearchUsed = config?.SearchUsed ?? false;
-            Settings.OverlayGuideSeen = config?.OverlayGuideSeen ?? false;
+            // Settings without a page are from before the overlay had pages (4.9.1 and earlier): the tour seen there showed
+            // nothing of switching Mods, so the four first steps are shown once more.
+            Settings.OverlayGuideSeen = config is { OverlayGuideSeen: true, OverlayPage: not null };
             Settings.OverlayPageHints = new HashSet<string>(config?.OverlayPageHints ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.ShortcutsVisited = config?.ShortcutsVisited ?? false;
             Settings.InterfaceDensity = string.Equals(config?.InterfaceDensity, "compact", StringComparison.OrdinalIgnoreCase)

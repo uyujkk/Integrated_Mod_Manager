@@ -95,6 +95,26 @@ public sealed class OverlayTwoKeysTests
         app.AssertNoErrors();
     }
 
+    // Settings of 4.9.1: its tour was seen, and nothing is saved about pages, which it did not have.
+    [Fact]
+    public void AfterAnUpgrade_TheFirstOpenShowsHowModsAreSwitched_Once()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            shell.AsObject().Remove("OverlayPage");
+        }).Start();
+        Window overlay = OpenOverlay(app);
+        Assert.True(Find(overlay, "OverlayModsScroll") is { IsOffscreen: false }, "opened on the Mods page");
+        TakeTour(app, overlay, "Character", "Enable", "Refresh", "Close");
+        app.WaitForSaved(saved => (string?)saved["OverlayPage"] == "mods", "The page should be saved");
+        app.Restart();
+        overlay = OpenOverlay(app);
+        Assert.True(Find(overlay, "OverlayModsScroll") is { IsOffscreen: false }, "opened on the Mods page again");
+        Assert.Null(Card(overlay));
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void TheWheelGetsAKeyNothingUses_AndKeepsItWhenTheOthersAreCleared()
     {
