@@ -44,10 +44,12 @@ internal sealed partial class ShortcutPanelService
             lines.Add(shared.Kept ? T("Outfits.WillKeepShared", OverlayModGallery.NameOf(shared.Mod), string.Join(separator, shared.Characters))
                 : T("Outfits.WillUseShared", OverlayModGallery.NameOf(shared.Mod), string.Join(separator, shared.Characters)));
         bool plain = change.Shared.Count == 0;
+        string? note = null;
         if (plan.Restore.Preview.CanRestore && _services.ShellSettings.EnableConflictDetection)
         {
             CombinationConflicts conflicts = await _services.CombinationRestore.FindConflictsAsync(plan.Restore);
-            plain &= !conflicts.Any;
+            plain &= OnlySharedKeys(conflicts.Files, conflicts.Ini.Select(item => item.Summary));
+            note = SharedKeysNote(conflicts.Ini.Select(item => item.Summary));
             foreach ((string heading, IReadOnlyList<string> found) in _services.Install.ConflictSections(conflicts.Files, conflicts.Ini))
             {
                 lines.Add(heading);
@@ -56,10 +58,10 @@ internal sealed partial class ShortcutPanelService
             }
         }
         if (outfit.IncludesPersistentState && outfit.PersistentStates.Any(state => state.Values.Count > 0)) lines.Add(T("Outfits.ValuesInMainWindow"));
-        return new(true, title, lines, plan.Restore.Preview.CanRestore, plan, OnlyReplaces: plain, Wears: true);
+        return new(true, title, lines, plan.Restore.Preview.CanRestore, plan, NothingToDecide: plain, Wears: true, Note: note);
     }
 
-    private async Task<ModToggleOutcome> RunOutfitAsync(OutfitApplyPlan plan)
+    private async Task<ModToggleOutcome> RunOutfitAsync(OutfitApplyPlan plan, string? note)
     {
         WorkspaceRepository repository = plan.Restore.Repository;
         if (_services.Combinations.IsApplying || _services.Slots.IsRestoring
@@ -73,7 +75,8 @@ internal sealed partial class ShortcutPanelService
                 CombinationRestoreOutcome outcome = await _services.CombinationRestore.RunAsync(plan.Restore);
                 string text = outcome.Errors.Count > 0 ? string.Join("\n", outcome.Errors)
                     : T("Outfits.AppliedInGame", plan.Outfit.Name, plan.Change.Enable.Count, plan.Change.Disable.Count)
-                        + (outcome.RecordsNote.Length > 0 ? "\n" + outcome.RecordsNote : string.Empty);
+                        + (outcome.RecordsNote.Length > 0 ? "\n" + outcome.RecordsNote : string.Empty)
+                        + (note is null ? string.Empty : "\n" + note);
                 if (!_services.IsClosing) _shortcuts.StatusText = text;
                 // The workspace's lists read the loader folder again.
                 _services.ModToggle.NotifyDeployedElsewhere(repository.TargetPath);

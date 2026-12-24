@@ -178,7 +178,7 @@ internal sealed partial class ShortcutPanelService
         _shortcuts.SelectedMod = next;
         if (IsShortcutModDeployed(next) || !overlay.SwitchesOnStep(next)) return;
         OverlayModToggleCheck check = await overlay.CheckModToggleAsync(next.Path);
-        await RunOrReviewAsync(action, check, check.Lines.Count == 0 || check.OnlyReplaces);
+        await RunOrReviewAsync(action, check, check.NothingToDecide);
     }
 
     // Runs a check that leaves nothing to decide. Otherwise, or when it failed, the overlay opens and says why.

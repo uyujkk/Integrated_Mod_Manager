@@ -107,7 +107,7 @@ internal sealed partial class ShortcutPanelService
         OverlayModToggleCheck check = await overlay.CheckModToggleAsync(mod.Path);
         // Enabled meanwhile: choosing it on the wheel never disables it.
         if (check.CanRun && !check.Enable) return;
-        await RunOrReviewAsync(action, check, check.Lines.Count == 0 || check.OnlyReplaces);
+        await RunOrReviewAsync(action, check, check.NothingToDecide);
     }
 
     private void ReportWheelEntryGone(OverlayWheelEntry entry) => _shortcuts.ReportError(T("Wheel.Gone", entry.Name));

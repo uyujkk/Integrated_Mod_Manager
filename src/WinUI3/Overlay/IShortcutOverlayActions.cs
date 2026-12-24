@@ -37,13 +37,14 @@ internal sealed record OverlayRecentUse(
 /// <param name="Plan">The plan to run, passed back unchanged.</param>
 /// <param name="Replaces">Enabling it disables the character's other enabled Mods in the same change (OV-16).</param>
 /// <param name="Restores">It restores a character's original look, disabling all its Mods IMM put there (OV-18).</param>
-/// <param name="OnlyReplaces">
-/// Its only line names the Mods a replace disables: nothing else to know, so stepping to the next Mod runs it at once
-/// (OV-17); the Enable button still shows it first.
+/// <param name="NothingToDecide">
+/// Its lines name at most the Mods a replace disables and shortcuts other enabled Mods use too, so the wheel, the hotkeys
+/// and stepping to the next Mod run it at once (OV-17); the Enable button still shows them first.
 /// </param>
 /// <param name="Wears">It changes the character to an outfit (OV-30).</param>
+/// <param name="Note">What is said with the result when the lines were not shown first.</param>
 internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
-    bool Restores = false, bool OnlyReplaces = false, bool Undoes = false, bool Wears = false);
+    bool Restores = false, bool NothingToDecide = false, bool Undoes = false, bool Wears = false, string? Note = null);
 
 internal interface IShortcutOverlayActions
 {

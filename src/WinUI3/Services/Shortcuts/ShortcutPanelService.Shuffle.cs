@@ -124,7 +124,7 @@ internal sealed partial class ShortcutPanelService
         _shortcuts.SelectedMod = pick;
         if (!overlay.SwitchesOnStep(pick)) return;
         OverlayModToggleCheck check = await overlay.CheckModToggleAsync(pick.Path);
-        await RunOrReviewAsync(action, check, check.Lines.Count == 0 || check.OnlyReplaces);
+        await RunOrReviewAsync(action, check, check.NothingToDecide);
     }
 
     private async Task RandomSlotByHotkeyAsync(OverlayHotkeyAction action)
@@ -163,7 +163,7 @@ internal sealed partial class ShortcutPanelService
     private async Task WearOrReviewAsync(string character, OverlayOutfit outfit)
     {
         OverlayModToggleCheck check = await ((IShortcutOverlayActions)this).CheckOutfitAsync(outfit.Id);
-        if (!check.CanRun || !check.OnlyReplaces)
+        if (!check.CanRun || !check.NothingToDecide)
         {
             await _overlay.ReviewOutfitAsync(character, outfit);
             return;
