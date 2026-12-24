@@ -591,14 +591,20 @@ public sealed partial class ShortcutsPage : UserControl
         _syncing = true;
         try { ShortcutHotkeyToggle.IsOn = ViewModel.HotkeyRegistered; }
         finally { _syncing = false; }
-        (string modifiers, string key) = ViewModel.HotkeyLabel();
         // A working hotkey is already on the expander's description; the card explains only problems.
         ShortcutsHotkeyCard.Description = ViewModel.HotkeyRejected
             ? T("ShortcutPanel.HotkeyUnavailablePreviousSettingsRetainedChoose")
             : ViewModel.HotkeyRegistered ? null! : T("ShortcutPanel.HotkeyOffTurnOn");
-        ShortcutsOverlayExpander.Description = ViewModel.HotkeyRegistered
-            ? T("ShortcutPanel.OverlayHotkeySummary", modifiers, key)
-            : T("ShortcutPanel.OverlayHotkeyOff");
+        SyncOverlaySummary();
+    }
+
+    // Both keys worth knowing, also while the card is folded.
+    private void SyncOverlaySummary()
+    {
+        (string modifiers, string key) = ViewModel.HotkeyLabel();
+        string summary = ViewModel.HotkeyRegistered ? T("ShortcutPanel.OverlayHotkeySummary", modifiers, key) : T("ShortcutPanel.OverlayHotkeyOff");
+        ShortcutsOverlayExpander.Description = OverlayHotkeyMap.Of(ViewModel.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } wheel
+            ? T("ShortcutPanel.OverlayHotkeysSummary", summary, wheel.Label) : summary;
     }
 
     private void SyncSending()

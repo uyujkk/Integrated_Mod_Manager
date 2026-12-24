@@ -24,6 +24,10 @@ public sealed class BetaShellConfig
     public bool OverlayCompactView { get; set; }
     /// <summary>The overlay is one row (OV-09).</summary>
     public bool OverlayToolbar { get; set; }
+    /// <summary>The page the overlay showed last: "mods", "presets" or "keys".</summary>
+    public string? OverlayPage { get; set; }
+    /// <summary>The overlay's pages that are still explained when they are first shown, after the short tour of the first open.</summary>
+    public List<string>? OverlayPageHints { get; set; }
     /// <summary>The text size of the overlay's keys in its compact view.</summary>
     public int? OverlayCompactFontSize { get; set; }
     /// <summary>The overlay's place and size on each display, last used first.</summary>

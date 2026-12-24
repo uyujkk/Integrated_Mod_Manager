@@ -10,16 +10,21 @@ public sealed class OverlayWheelTests
     private static readonly OverlayDisplay Right = new("right", new WindowRect(0, 40, 1920, 1000), 1);
 
     [Theory]
-    [InlineData(2, 3, 2, 3)]
-    [InlineData(8, 1, 7, 1)]
-    [InlineData(20, 20, 4, 4)]
-    [InlineData(1, 20, 1, 7)]
-    [InlineData(20, 0, 8, 0)]
-    [InlineData(0, 0, 0, 0)]
-    public void Entries_KeepARoomForBothKinds(int mods, int outfits, int shownMods, int shownOutfits)
+    [InlineData(2, 0, 3, 2, 0, 3)]
+    [InlineData(8, 5, 1, 7, 0, 1)]
+    [InlineData(20, 9, 20, 4, 0, 4)]
+    [InlineData(1, 9, 20, 1, 0, 7)]
+    [InlineData(20, 9, 0, 8, 0, 0)]
+    [InlineData(0, 0, 0, 0, 0, 0)]
+    // Nothing starred: the character's Mods fill the wheel.
+    [InlineData(0, 20, 0, 0, 8, 0)]
+    [InlineData(0, 2, 0, 0, 2, 0)]
+    [InlineData(2, 20, 3, 2, 3, 3)]
+    public void Entries_KeepARoomForBothKinds_AndFillUpWithOtherMods(int starred, int others, int outfits, int shownStarred, int shownOthers, int shownOutfits)
     {
         string[] Some(string kind, int count) => [.. Enumerable.Range(0, count).Select(index => kind + index)];
-        Assert.Equal([.. Some("mod", shownMods), .. Some("outfit", shownOutfits)], OverlayWheel.Entries(Some("mod", mods), Some("outfit", outfits)));
+        Assert.Equal([.. Some("starred", shownStarred), .. Some("other", shownOthers), .. Some("outfit", shownOutfits)],
+            OverlayWheel.Entries(Some("starred", starred), Some("other", others), Some("outfit", outfits)));
     }
 
     [Fact]

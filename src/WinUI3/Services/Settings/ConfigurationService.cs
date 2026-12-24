@@ -167,6 +167,7 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Shortcuts.OverlayCompactSlots = config?.OverlayCompactSlots ?? false;
             _services.Shortcuts.OverlayCompactView = config?.OverlayCompactView ?? false;
             _services.Shortcuts.OverlayToolbar = config?.OverlayToolbar ?? false;
+            _services.Shortcuts.OverlayPage = Enum.TryParse(config?.OverlayPage, ignoreCase: true, out OverlayPage page) ? page : OverlayPage.Keys;
             _services.Shortcuts.OverlayPlacements = config?.OverlayPlacements ?? [];
             _services.Shortcuts.OverlayBallPlacements = config?.OverlayBallPlacements ?? [];
             _services.Shortcuts.OverlayFavorites = config?.OverlayFavoriteMods?
@@ -205,6 +206,7 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.GuidedFeatures = new HashSet<string>(config?.GuidedFeatures ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.SearchUsed = config?.SearchUsed ?? false;
             Settings.OverlayGuideSeen = config?.OverlayGuideSeen ?? false;
+            Settings.OverlayPageHints = new HashSet<string>(config?.OverlayPageHints ?? [], StringComparer.OrdinalIgnoreCase);
             Settings.ShortcutsVisited = config?.ShortcutsVisited ?? false;
             Settings.InterfaceDensity = string.Equals(config?.InterfaceDensity, "compact", StringComparison.OrdinalIgnoreCase)
                 ? InterfaceDensity.Compact
@@ -500,6 +502,7 @@ internal sealed class ConfigurationService(AppServices services)
                 OverlayCompactSlots = _services.Shortcuts.OverlayCompactSlots,
                 OverlayCompactView = _services.Shortcuts.OverlayCompactView,
                 OverlayToolbar = _services.Shortcuts.OverlayToolbar,
+                OverlayPage = _services.Shortcuts.OverlayPage.ToString().ToLowerInvariant(),
                 OverlayPlacements = _services.Shortcuts.OverlayPlacements.Count == 0 ? null : _services.Shortcuts.OverlayPlacements.ToList(),
                 OverlayBallPlacements = _services.Shortcuts.OverlayBallPlacements.Count == 0 ? null : _services.Shortcuts.OverlayBallPlacements.ToList(),
                 OverlayFavoriteMods = _services.Shortcuts.OverlayFavorites.Count == 0 ? null : _services.Shortcuts.OverlayFavorites.ToList(),
@@ -535,6 +538,7 @@ internal sealed class ConfigurationService(AppServices services)
                 GuidedFeatures = [.. Settings.GuidedFeatures.Order(StringComparer.Ordinal)],
                 SearchUsed = Settings.SearchUsed,
                 OverlayGuideSeen = Settings.OverlayGuideSeen,
+                OverlayPageHints = Settings.OverlayPageHints.Count == 0 ? null : [.. Settings.OverlayPageHints.Order(StringComparer.Ordinal)],
                 ShortcutsVisited = Settings.ShortcutsVisited,
                 NavigationCollapsed = Settings.NavigationCollapsed,
                 InterfaceDensity = Settings.InterfaceDensity == InterfaceDensity.Compact ? "compact" : "comfortable",

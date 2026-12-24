@@ -79,6 +79,7 @@ internal sealed partial class ShortcutPanelService
     private void SaveActionHotkeys(IReadOnlyList<OverlayHotkeyBinding> bindings)
     {
         _shortcuts.ActionHotkeys = bindings;
+        if (OverlayHotkeyMap.Of(bindings, OverlayHotkeyAction.Wheel) is not null) _shortcuts.OffersWheel = false;
         ApplyActionHotkeys();
         _services.Configuration.SaveShell();
     }

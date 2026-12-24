@@ -60,6 +60,12 @@ internal interface IShortcutOverlayActions
     /// <summary>The overlay's tour was shown once (saved with the settings); the ⋯ menu shows it again.</summary>
     bool OverlayGuideSeen { get; set; }
 
+    /// <summary>After the short tour: the other pages are explained when they are first shown.</summary>
+    void PlanPageHints();
+
+    /// <summary>Whether the page is still to be explained; it counts as explained from then on.</summary>
+    bool TakePageHint(OverlayPage page);
+
     /// <summary>The global hotkey is registered, so click-through can be undone.</summary>
     bool HotkeyAvailable { get; }
 
@@ -94,6 +100,12 @@ internal interface IShortcutOverlayActions
 
     /// <summary>The user does not want the game refreshed after every switch (OV-21); the overlay does not ask again.</summary>
     void DeclineRefreshAfterSwitch();
+
+    /// <summary>Gives the wheel a hotkey that nothing else uses, or says that there is none.</summary>
+    Task SuggestWheelHotkeyAsync();
+
+    /// <summary>The user closed the offer of a wheel hotkey: it does not come again.</summary>
+    void DeclineWheel();
 
     /// <summary>The state slots of the overlay's Mod (none unless hot switching is on), and that Mod's folder.</summary>
     ModPersistentSlot[] OverlaySlots(out string? modPath);

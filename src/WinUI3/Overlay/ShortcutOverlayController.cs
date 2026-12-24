@@ -33,7 +33,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private readonly LanguageService _language;
     private readonly AppearanceService _appearance;
     private StackPanel? _moreMenu;
-    private InfoBar? _statusBar, _hotApplyBar, _refreshOffer;
+    private InfoBar? _statusBar, _hotApplyBar, _refreshOffer, _wheelOffer;
     private ToggleSwitch? _refreshAfterSwitch;
     private Button? _retryReloadButton;
     private Button? _statusButton;
@@ -199,6 +199,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
                 ApplyToolbar();
             }
+            // The first time it opens on the Mods, which is what it is for.
+            bool first = !_actions.OverlayGuideSeen;
+            if (first) ShowPage(OverlayPage.Mods);
             // Whoever opens the overlay wants the panel, not the ball.
             LeaveBall();
             // Opened again, the row is back although a check was left open.
@@ -208,8 +211,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Window.ShowPanel(Animate);
             _shortcuts.OverlayVisible = true;
             Refresh(bindingsChanged: true);
-            // The first time the panel opens, a short tour of its parts (once the parts are laid out).
-            if (!_actions.OverlayGuideSeen) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, StartGuide);
+            // The first time the panel opens, a short tour of what switching a Mod takes (once the parts are laid out).
+            if (first) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, StartFirstGuide);
             // Mods may have been enabled or disabled since the list was read.
             _ = _actions.RefreshDeployedModsAsync();
         }
@@ -387,6 +390,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.CanRefreshAfterSwitch):
             case nameof(ShortcutPageViewModel.OffersRefreshAfterSwitch):
                 UpdateRefreshAfterSwitch();
+                break;
+            case nameof(ShortcutPageViewModel.OffersWheel):
+                UpdateWheelOffer();
                 break;
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
             case nameof(ShortcutPageViewModel.CharacterFollowLocked):
@@ -713,6 +719,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         var footer = new StackPanel { Spacing = 8 };
         footer.Children.Add(_statusBar);
         footer.Children.Add(BuildRefreshOffer());
+        footer.Children.Add(BuildWheelOffer());
         _footer = footer;
         Grid.SetRow(footer, 2);
 
@@ -1089,6 +1096,27 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _refreshOffer.CloseButtonClick += (_, _) => _actions.DeclineRefreshAfterSwitch();
         UpdateRefreshAfterSwitch();
         return _refreshOffer;
+    }
+
+    // Offered at the moment it helps: after several switches on the panel, and only once.
+    private InfoBar BuildWheelOffer()
+    {
+        var yes = new Button { Content = T("ActionHotkeys.Suggest"), AllowFocusOnInteraction = false };
+        AutomationProperties.SetAutomationId(yes, "OverlayWheelOfferYes");
+        ToolTipService.SetToolTip(yes, T("ActionHotkeys.SuggestHint"));
+        yes.Click += (_, _) => _ = _actions.RunAsync("Suggest a wheel hotkey", _actions.SuggestWheelHotkeyAsync);
+        _wheelOffer = new InfoBar { Title = T("Wheel.OfferTitle"), Message = T("Wheel.Offer"), ActionButton = yes, IsClosable = true };
+        AutomationProperties.SetAutomationId(_wheelOffer, "OverlayWheelOffer");
+        AutomationProperties.SetName(_wheelOffer, T("Wheel.OfferTitle"));
+        _wheelOffer.CloseButtonClick += (_, _) => _actions.DeclineWheel();
+        UpdateWheelOffer();
+        return _wheelOffer;
+    }
+
+    private void UpdateWheelOffer()
+    {
+        if (_wheelOffer is not null) _wheelOffer.IsOpen = _shortcuts.OffersWheel;
+        QueueFit();
     }
 
     private void UpdateRefreshAfterSwitch()

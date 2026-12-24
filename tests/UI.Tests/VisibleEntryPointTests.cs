@@ -30,7 +30,7 @@ public sealed class VisibleEntryPointTests
         // The avatar opens the avatar actions.
         AppSession.Invoke(ShownButton(app, "CharacterAvatarButton"));
         app.FindByName(app.Text("CharacterAvatars.ChooseImage"), TimeSpan.FromSeconds(10));
-        FlaUI.Core.Input.Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
         Thread.Sleep(400);
 
         // Rename asks for the new name; cancelling changes nothing.

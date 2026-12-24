@@ -9,14 +9,6 @@ using Microsoft.UI.Xaml.Media;
 
 namespace ModFolderCopier.WinUI;
 
-/// <summary>The overlay's pages (OV-03): the Mods, the presets (state slots) and the keys, below the controls.</summary>
-internal enum OverlayPage
-{
-    Mods,
-    Presets,
-    Keys
-}
-
 // OV-03: the Mod, the window and sending stay at the top; below them one page at a time, so finding a preset in game
 // does not mean scrolling past every key. Each page scrolls on its own and keeps its place while another is shown.
 // Switching pages never touches the chosen window, sending, the compact view or click-through, and never takes the
@@ -26,13 +18,11 @@ internal sealed partial class ShortcutOverlayController
     private SelectorBar? _pageBar;
     private readonly Dictionary<OverlayPage, ScrollViewer> _pages = [];
     private readonly Dictionary<OverlayPage, double> _pageOffsets = [];
-    // Kept while the app runs, also across a language rebuild; the keys first, as before the pages.
-    private OverlayPage _page = OverlayPage.Keys;
     private StackPanel? _modsPanel;
     private string _modsSignature = string.Empty;
 
-    /// <summary>The page the overlay shows.</summary>
-    public OverlayPage Page => _page;
+    /// <summary>The page the overlay shows, saved with the settings: opened again, it is where the user left it.</summary>
+    public OverlayPage Page { get => _shortcuts.OverlayPage; private set => _shortcuts.OverlayPage = value; }
 
     private SelectorBar BuildPageBar()
     {
@@ -51,8 +41,11 @@ internal sealed partial class ShortcutOverlayController
         }
         bar.SelectionChanged += (_, _) =>
         {
-            if (_syncing || bar.SelectedItem?.Tag is not OverlayPage page || page == _page) return;
+            if (_syncing || bar.SelectedItem?.Tag is not OverlayPage page || page == Page) return;
+            // Going elsewhere ends the tour, which would point at what is gone.
+            EndGuide();
             ShowPage(page);
+            ExplainPage(page);
         };
         _pageBar = bar;
         return bar;
@@ -65,7 +58,7 @@ internal sealed partial class ShortcutOverlayController
         {
             Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Visibility = page == _page ? Visibility.Visible : Visibility.Collapsed
+            Visibility = page == Page ? Visibility.Visible : Visibility.Collapsed
         };
         AutomationProperties.SetAutomationId(scroll, automationId);
         content.SizeChanged += (_, _) => QueueFit();
@@ -77,8 +70,8 @@ internal sealed partial class ShortcutOverlayController
     /// <summary>Shows a page and puts the others away, each keeping where it was scrolled to.</summary>
     public void ShowPage(OverlayPage page)
     {
-        if (_pages.TryGetValue(_page, out ScrollViewer? leaving)) _pageOffsets[_page] = leaving.VerticalOffset;
-        _page = page;
+        if (_pages.TryGetValue(Page, out ScrollViewer? leaving)) _pageOffsets[Page] = leaving.VerticalOffset;
+        Page = page;
         foreach ((OverlayPage key, ScrollViewer scroll) in _pages)
             scroll.Visibility = key == page ? Visibility.Visible : Visibility.Collapsed;
         SelectPageItem();
@@ -93,7 +86,7 @@ internal sealed partial class ShortcutOverlayController
     private void SelectPageItem()
     {
         if (_pageBar is null) return;
-        SelectorBarItem? item = _pageBar.Items.FirstOrDefault(candidate => candidate.Tag is OverlayPage page && page == _page);
+        SelectorBarItem? item = _pageBar.Items.FirstOrDefault(candidate => candidate.Tag is OverlayPage page && page == Page);
         if (ReferenceEquals(_pageBar.SelectedItem, item)) return;
         bool syncing = _syncing;
         _syncing = true;
@@ -102,10 +95,10 @@ internal sealed partial class ShortcutOverlayController
     }
 
     // Slot pictures widen the panel, but only while the Presets page shows them.
-    private void ApplyPictureWidth() => Window?.SetPictureWidth(_slotPicturesShown && _page == OverlayPage.Presets && !ToolbarShown ? PictureModeWidth : null);
+    private void ApplyPictureWidth() => Window?.SetPictureWidth(_slotPicturesShown && Page == OverlayPage.Presets && !ToolbarShown ? PictureModeWidth : null);
 
     // What the shown page holds: the window is as tall as the controls, this and the footer (QueueFit).
-    private FrameworkElement? ShownPageContent => _pages.TryGetValue(_page, out ScrollViewer? scroll) ? scroll.Content as FrameworkElement : null;
+    private FrameworkElement? ShownPageContent => _pages.TryGetValue(Page, out ScrollViewer? scroll) ? scroll.Content as FrameworkElement : null;
 
     // ---- The Mods page (OV-04): the Mods of one character as a gallery, or every Mod whose name matches a search. A Mod
     // chosen here is only browsed: the overlay shows its keys and slots, like choosing it on the Shortcuts page, and

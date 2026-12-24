@@ -28,8 +28,11 @@ public enum ShortcutPageAction
     /// <summary>Argument: the <see cref="OverlayHotkeyAction"/> to leave without a hotkey.</summary>
     ClearActionHotkey,
 
-    /// <summary>Back to the default: no action has a hotkey.</summary>
+    /// <summary>Back to the default: no action has a hotkey, except for the wheel, which has its own row.</summary>
     ClearActionHotkeys,
+
+    /// <summary>Gives the wheel a hotkey that nothing else uses.</summary>
+    SuggestWheelHotkey,
 
     /// <summary>The repository has no Mods: go to the dashboard to set its folders.</summary>
     OpenDashboard,

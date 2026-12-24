@@ -1,3 +1,4 @@
+using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -5,52 +6,96 @@ using Microsoft.UI.Xaml.Media;
 
 namespace ModFolderCopier.WinUI;
 
-// The overlay's tour: the first time the panel opens it points at its parts one by one, each marked as a core or a
-// common part, with Next and Skip. It can be taken again from the panel's ⋯ menu. A part the panel does not show now
-// (the compact view folds most of them away) is left out.
+// The overlay's tour. The first time the panel opens it takes four steps, which are what switching a Mod needs; the other
+// two pages are explained when they are first shown. The ⋯ menu shows every part, page by page, each marked as a core or a
+// common one, with Next and Skip. A part the panel does not show (the compact view folds most of them away) is left out.
 internal sealed partial class ShortcutOverlayController
 {
     /// <summary>The automation ids of the tour card's title and its buttons, for UI tests (a border has no automation peer).</summary>
     public const string GuideCardId = "OverlayGuideCard", GuideNextId = "OverlayGuideNext", GuideSkipId = "OverlayGuideSkip";
 
-    private sealed record GuideStep(Func<FrameworkElement?> Target, FeatureRank Rank, string Title, string Text);
+    // The page a part is on, null for one that is always there.
+    private sealed record GuideStep(OverlayPage? Page, Func<FrameworkElement?> Target, FeatureRank Rank, string Title, string Text);
 
     private Canvas? _guideLayer;
     private Border? _guideRing, _guideCard;
-    private List<GuideStep> _guideSteps = [];
+    private IReadOnlyList<GuideStep> _guideSteps = [];
     private int _guideIndex = -1;
     private DropDownButton? _savePresetButton;
     private Button? _guideMenuButton;
 
     public bool IsGuiding => _guideIndex >= 0;
 
-    // The parts in the order the eye meets them; the core ones are what sending a Mod's keys needs.
-    private List<GuideStep> GuideSteps()
+    // What switching a Mod takes, in the order it is done.
+    private GuideStep[] SwitchSteps(bool complete)
     {
         (string modifiers, string key) = _shortcuts.HotkeyLabel();
         string hotkey = _shortcuts.HotkeyEnabled ? $"{modifiers}+{key}" : T("OverlayGuide.NoHotkey");
+        string wheel = OverlayHotkeyMap.Of(_shortcuts.ActionHotkeys, OverlayHotkeyAction.Wheel) is { } chord ? T("OverlayGuide.WheelText", chord.Label) : T("OverlayGuide.WheelUnset");
+        string refresh = T("OverlayGuide.RefreshText", T("Overlay.RefreshGame"));
+        if (_shortcuts.CanRefreshAfterSwitch) refresh += T("OverlayGuide.RefreshAuto", T("RefreshAfterSwitch.Title"));
         return
         [
-            new(() => _modPicker, FeatureRank.Core, T("OverlayGuide.ModTitle"), T("OverlayGuide.ModText")),
-            new(() => _targetPicker, FeatureRank.Core, T("OverlayGuide.WindowTitle"), T("OverlayGuide.WindowText")),
-            new(() => _sendSwitch, FeatureRank.Core, T("OverlayGuide.SendTitle"), T("OverlayGuide.SendText")),
-            new(() => _pageBar, FeatureRank.Core, T("OverlayGuide.PagesTitle"), T("OverlayGuide.PagesText")),
-            new(() => _scroll, FeatureRank.Core, T("OverlayGuide.KeysTitle"), T("OverlayGuide.KeysText")),
-            new(() => _followSwitch, FeatureRank.Common, T("OverlayGuide.FollowTitle"), T("OverlayGuide.FollowText")),
-            new(() => _savePresetButton, FeatureRank.Common, T("OverlayGuide.SaveTitle"), T("OverlayGuide.SaveText")),
-            new(() => _moreButton, FeatureRank.Common, T("OverlayGuide.MoreTitle"), T("OverlayGuide.MoreText")),
-            new(() => _closeButton, FeatureRank.Common, T("OverlayGuide.CloseTitle"), T("OverlayGuide.CloseText", hotkey))
+            new(OverlayPage.Mods, () => _galleryCharacterBox, FeatureRank.Core, T("OverlayGuide.CharacterTitle"), T("OverlayGuide.CharacterText")),
+            new(OverlayPage.Mods, () => _galleryToggle, FeatureRank.Core, T("OverlayGuide.EnableTitle"), T("OverlayGuide.EnableText", T("Overlay.EnableMod"), T("Overlay.PreviousMod"), T("Overlay.NextMod"))),
+            new(null, () => _moreButton, FeatureRank.Core, T("OverlayGuide.RefreshTitle"), complete ? refresh + "\n" + T("OverlayGuide.MoreText") : refresh),
+            new(null, () => _closeButton, FeatureRank.Core, T("OverlayGuide.CloseTitle"), T("OverlayGuide.CloseText", hotkey) + wheel)
         ];
     }
 
-    /// <summary>Starts the tour (again). The first open starts it once; the ⋯ menu starts it any time.</summary>
+    private GuideStep[] PageSteps(OverlayPage page) => page switch
+    {
+        OverlayPage.Presets => [new(page, () => _savePresetButton, FeatureRank.Common, T("OverlayGuide.SaveTitle"), T("OverlayGuide.SaveText"))],
+        OverlayPage.Keys =>
+        [
+            new(page, () => _targetPicker, FeatureRank.Common, T("OverlayGuide.WindowTitle"), T("OverlayGuide.WindowText")),
+            new(page, () => _sendSwitch, FeatureRank.Common, T("OverlayGuide.SendTitle"), T("OverlayGuide.SendText")),
+            new(page, () => _scroll, FeatureRank.Common, T("OverlayGuide.KeysTitle"), T("OverlayGuide.KeysText"))
+        ],
+        _ => []
+    };
+
+    // The first open: only what the first switch takes. The other pages are explained when the user gets there.
+    private void StartFirstGuide()
+    {
+        if (!CanGuide || _actions.OverlayGuideSeen) return;
+        ShowPage(OverlayPage.Mods);
+        _actions.PlanPageHints();
+        RunGuide(SwitchSteps(complete: false));
+    }
+
+    // Once, when the user first shows the page after the short tour.
+    private void ExplainPage(OverlayPage page)
+    {
+        if (!CanGuide || !_actions.TakePageHint(page)) return;
+        // Shown just now for the first time, the page has no size yet, and what has none is left out.
+        _contentRoot?.UpdateLayout();
+        RunGuide(PageSteps(page));
+    }
+
+    /// <summary>Starts the whole tour, any time: from the ⋯ menu and from the app's search.</summary>
     public void StartGuide()
     {
-        if (Window is null || !_shortcuts.OverlayVisible || _clickThrough || Window.ShowsLayer || BallShown) return;
+        if (!CanGuide) return;
+        RunGuide(
+        [
+            .. SwitchSteps(complete: true),
+            new(null, () => _pageBar, FeatureRank.Common, T("OverlayGuide.PagesTitle"), T("OverlayGuide.PagesText")),
+            .. PageSteps(OverlayPage.Presets),
+            .. PageSteps(OverlayPage.Keys),
+            new(null, () => _followSwitch, FeatureRank.Common, T("OverlayGuide.FollowTitle"), T("OverlayGuide.FollowText"))
+        ]);
+    }
+
+    private bool CanGuide => Window is { ShowsLayer: false } && _shortcuts.OverlayVisible && !_clickThrough && !BallShown;
+
+    private void RunGuide(IReadOnlyList<GuideStep> steps)
+    {
+        if (Window is null) return;
         _actions.OverlayGuideSeen = true;
         // The tour points at the panel's parts.
         SuspendToolbar();
-        _guideSteps = GuideSteps();
+        _guideSteps = steps;
         _guideIndex = -1;
         if (_guideLayer is null)
         {
@@ -89,12 +134,36 @@ internal sealed partial class ShortcutOverlayController
     {
         for (int index = _guideIndex + direction; index >= 0 && index < _guideSteps.Count; index += direction)
         {
-            if (_guideSteps[index].Target() is not { } target || !IsGuideTargetShown(target)) continue;
+            GuideStep step = _guideSteps[index];
+            if (step.Target() is not { } target || !IsGuideStepShown(step)) continue;
+            if (step.Page is { } page)
+            {
+                _ = _actions.TakePageHint(page);
+                if (page != Page)
+                {
+                    ShowPage(page);
+                    _contentRoot?.UpdateLayout();
+                }
+                if (!IsGuideTargetShown(target)) continue;
+                // It may be below a long list; the ring follows once the page has moved.
+                target.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+                _dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, PlaceGuide);
+            }
             _guideIndex = index;
-            BuildGuideStep(_guideSteps[index], target);
+            BuildGuideStep(step, target);
             return;
         }
         FinishGuide();
+    }
+
+    // Shown now, or once its page is.
+    private bool IsGuideStepShown(GuideStep step)
+    {
+        if (step.Target() is not { } target) return false;
+        if (step.Page is not { } page || page == Page) return IsGuideTargetShown(target);
+        for (DependencyObject? current = target; current is not null; current = VisualTreeHelper.GetParent(current))
+            if (current is UIElement { Visibility: Visibility.Collapsed } && !_pages.Values.Contains(current)) return false;
+        return true;
     }
 
     private static bool IsGuideTargetShown(FrameworkElement element)
@@ -116,14 +185,15 @@ internal sealed partial class ShortcutOverlayController
         };
         _guideLayer.Children.Add(_guideRing);
 
-        int shownCount = _guideSteps.Count(candidate => candidate.Target() is { } element && IsGuideTargetShown(element));
-        int shownIndex = _guideSteps.Take(_guideIndex + 1).Count(candidate => candidate.Target() is { } element && IsGuideTargetShown(element));
+        int shownCount = _guideSteps.Count(IsGuideStepShown);
+        int shownIndex = _guideSteps.Take(_guideIndex + 1).Count(IsGuideStepShown);
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         header.Children.Add(FeatureRankBadge.Create(step.Rank, T));
-        header.Children.Add(new TextBlock
-        {
-            Text = T("OverlayGuide.StepOf", shownIndex, shownCount), FontSize = 12, Opacity = .7, VerticalAlignment = VerticalAlignment.Center
-        });
+        if (shownCount > 1)
+            header.Children.Add(new TextBlock
+            {
+                Text = T("OverlayGuide.StepOf", shownIndex, shownCount), FontSize = 12, Opacity = .7, VerticalAlignment = VerticalAlignment.Center
+            });
         var title = new TextBlock { Text = step.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetAutomationId(title, GuideCardId);
         var text = new TextBlock { Text = step.Text, FontSize = 13, TextWrapping = TextWrapping.Wrap };
