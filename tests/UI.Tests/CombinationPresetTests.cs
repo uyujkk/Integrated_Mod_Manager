@@ -361,7 +361,7 @@ public sealed class CombinationPresetTests
     }
 
     [Fact]
-    public void Overlay_PresetsPageListsThisRepositorysCombinationsAndOnlyPreviewsThem()
+    public void Overlay_PresetsPageListsThisRepositorysCombinations_AndPreviewingChangesNothing()
     {
         using AppSession app = AppSession.Configured((shell, session) =>
         {
@@ -398,12 +398,15 @@ public sealed class CombinationPresetTests
         Assert.Contains(string.Format(app.Text("Overlay.CombinationCounts"), 2, 1), Card("Look").HelpText, StringComparison.Ordinal);
         Assert.Contains(string.Format(app.Text("Overlay.CombinationMissing"), 1), Card("Gone").HelpText, StringComparison.Ordinal);
 
-        // Opening a card lists its Mods and offers no way to apply yet; a second click closes it.
+        // Opening a card lists its Mods, and applying it says first what is in the way; a second click closes it.
         AppSession.Invoke(Card("Gone"));
         WaitUntil(() => ModLines().Length == 2, "Gone's Mods");
         Assert.Equal([@"TestCharacter\TestModA · " + app.Text("Overlay.ModStateEnabled"),
             @"⚠ TestCharacter\Vanished · " + app.Text("Overlay.CombinationModMissing")], ModLines());
-        Assert.False(AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayCombinationApply"), "apply").IsEnabled);
+        AppSession.Invoke(AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayCombinationApply"), "apply"));
+        WaitUntil(() => overlay!.FindAllDescendants(cf => cf.ByAutomationId("OverlayCombinationLine")).Any(line => line.Name.Contains("Vanished", StringComparison.Ordinal)), "the missing Mod named");
+        foreach (string confirm in new[] { "OverlayCombinationConfirm", "OverlayCombinationConfirmMods" })
+            Assert.Null(overlay!.FindFirstDescendant(cf => cf.ByAutomationId(confirm)));
         AppSession.Invoke(Card("Gone"));
         WaitUntil(() => ModLines().Length == 0, "Gone closed");
         foreach (string name in new[] { "Daily", "Look" })

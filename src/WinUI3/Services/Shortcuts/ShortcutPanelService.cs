@@ -24,6 +24,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     private Action _activate = () => { };
     private Action _closeWindow = () => { };
     private Action _openDashboard = () => { };
+    private Action _openCombinations = () => { };
     private Func<string?> _currentModPath = () => null;
     private Action _refreshSlotControls = () => { };
     private Func<ShortcutsPage?> _page = () => null;
@@ -44,10 +45,10 @@ internal sealed partial class ShortcutPanelService(AppServices services)
 
     /// <summary>
     /// Called once by the window: its handle (for the hotkey) and dispatcher, bringing it to the front, closing it, the
-    /// dashboard, the workspace's selected Mod, redrawing the workspace's slot card, the Shortcuts page once it exists,
+    /// dashboard, the workspace's combination presets, its selected Mod, redrawing the workspace's slot card, the Shortcuts page once it exists,
     /// the error log, reporting a failed action and running a UI action. Creates the overlay.
     /// </summary>
-    public void Attach(nint windowHandle, DispatcherQueue dispatcher, Action activate, Action closeWindow, Action openDashboard,
+    public void Attach(nint windowHandle, DispatcherQueue dispatcher, Action activate, Action closeWindow, Action openDashboard, Action openCombinations,
         Func<string?> currentModPath, Action refreshSlotControls, Func<ShortcutsPage?> page, Action<string, Exception> log,
         Action<string, Exception> reportFailure, Func<string, Func<Task>, Task> runUiAction)
     {
@@ -56,6 +57,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         _activate = activate;
         _closeWindow = closeWindow;
         _openDashboard = openDashboard;
+        _openCombinations = openCombinations;
         _currentModPath = currentModPath;
         _refreshSlotControls = refreshSlotControls;
         _page = page;

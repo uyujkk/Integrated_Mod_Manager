@@ -46,6 +46,13 @@ internal sealed record OverlayRecentUse(
 internal sealed record OverlayModToggleCheck(bool Enable, string Title, IReadOnlyList<string> Lines, bool CanRun, object? Plan, bool Replaces = false,
     bool Restores = false, bool NothingToDecide = false, bool Undoes = false, bool Wears = false, string? Note = null);
 
+/// <summary>What applying a combination preset from the overlay would do (OV-29).</summary>
+/// <param name="Lines">What to know first: the change, conflicts, and what cannot be done here.</param>
+/// <param name="Whole">Its Mods and values; null when the preset has no values or they cannot be restored here.</param>
+/// <param name="Mods">Its Mods only; null when they cannot be changed or are the enabled ones already.</param>
+/// <param name="NeedsMainWindow">Something of the preset is left for the main window.</param>
+internal sealed record OverlayCombinationCheck(IReadOnlyList<string> Lines, OverlayModToggleCheck? Whole, OverlayModToggleCheck? Mods, bool NeedsMainWindow);
+
 internal interface IShortcutOverlayActions
 {
     /// <summary>The app is closing; the overlay does nothing more.</summary>
@@ -130,6 +137,12 @@ internal interface IShortcutOverlayActions
     /// reads; applying them is not offered in the overlay yet.
     /// </summary>
     IReadOnlyList<OverlayCombinationPreset> CombinationPresets();
+
+    /// <summary>Checks what applying the preset would change, without changing anything (OV-29). RunModToggleAsync runs it.</summary>
+    Task<OverlayCombinationCheck> CheckCombinationAsync(string presetId);
+
+    /// <summary>Shows the preset in the main window's combination presets.</summary>
+    void OpenCombinationInMainWindow(string presetId);
 
     Task ShowSlotGalleryAsync();
 

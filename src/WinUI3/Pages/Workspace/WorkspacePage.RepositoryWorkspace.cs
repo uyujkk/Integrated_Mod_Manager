@@ -557,6 +557,7 @@ public sealed partial class WorkspacePage
     {
         _combinationWorkspace = new Grid { ColumnSpacing = 12, RowSpacing = 12, Visibility = Visibility.Collapsed };
         _combinationPresetList = new ListView { SelectionMode = ListViewSelectionMode.Single, SingleSelectionFollowsFocus = false, MinHeight = 0 };
+        AutomationProperties.SetAutomationId(_combinationPresetList, "CombinationPresetList");
         _combinationPresetList.SelectionChanged += (_, _) =>
         {
             if (_refreshingCombinationWorkspace || _repositoryWorkspaceBusy) return;

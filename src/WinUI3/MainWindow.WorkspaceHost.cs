@@ -75,12 +75,13 @@ public sealed partial class MainWindow : IWorkspaceHost
         Paths.ArePathsEditable = !busy;
     }
 
-    private void OnOpenCombinationPresetsClicked(object sender, RoutedEventArgs e)
+    private void OnOpenCombinationPresetsClicked(object sender, RoutedEventArgs e) => OpenCombinationPresets();
+
+    private void OpenCombinationPresets()
     {
-        if (!_services.Combinations.IsApplying && !_services.Slots.IsRestoring)
-        {
-            NavigateToPrimarySection(PrimarySection.Repository);
-            EnsureWorkspacePage().SetRepositoryWorkspaceViewV4(RepositoryWorkspaceView.Presets);
-        }
+        if (_services.Combinations.IsApplying || _services.Slots.IsRestoring) return;
+        NavigateToPrimarySection(PrimarySection.Repository);
+        EnsureWorkspacePage().SetRepositoryWorkspaceViewV4(RepositoryWorkspaceView.Presets);
+        EnsureWorkspacePage().RefreshConfigurationProfiles();
     }
 }
