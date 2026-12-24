@@ -1,5 +1,7 @@
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Presets;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace IntegratedModManager.Core.Tests;
 
@@ -119,6 +121,31 @@ public sealed class ExternalReviewPresetTests : IDisposable
         foreach (string undo in new[] { "Profiles.Remove(profile)", "SelectedId = selectedBefore;", "_services.Slots.Items.Remove(slot)", "PresetShare.ImportNotSaved" })
             Assert.Contains(undo, afterSave, StringComparison.Ordinal);
         Assert.True(afterSave.IndexOf("PresetShare.ImportNotSaved", StringComparison.Ordinal) < afterSave.IndexOf("PresetShare.Imported", StringComparison.Ordinal));
+    }
+
+    // A picture deleted before the settings that name it were saved without it was gone after a failed save, though the
+    // preset, slot or outfit came back at the next start. Every place that deletes one saves strictly first.
+    [Fact]
+    public void PresetPictures_AreDeletedOnlyAfterAStrictSave()
+    {
+        string source = Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3");
+        int checkedCalls = 0;
+        foreach (string file in Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
+        {
+            string text = File.ReadAllText(file);
+            if (!text.Contains("DeletePresetPreview(", StringComparison.Ordinal)) continue;
+            foreach (InvocationExpressionSyntax call in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(call => call.Expression.ToString().EndsWith("DeletePresetPreview", StringComparison.Ordinal)))
+            {
+                MethodDeclarationSyntax method = call.Ancestors().OfType<MethodDeclarationSyntax>().First();
+                string before = method.ToString()[..(call.SpanStart - method.SpanStart)];
+                Assert.True(before.Contains("SaveShell(throwOnError: true)", StringComparison.Ordinal) || before.Contains("SaveOrRevertAsync(", StringComparison.Ordinal),
+                    $"{Path.GetFileName(file)}: {method.Identifier} deletes a preset picture without a strict save before it.");
+                checkedCalls++;
+            }
+        }
+        Assert.True(checkedCalls >= 7, $"Only {checkedCalls} calls found.");
     }
 
     private string Mod(string name, params (string RelativePath, string Content)[] files)

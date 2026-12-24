@@ -316,7 +316,10 @@ public static partial class ModPersistentPresetEngine
 
     // The caller must close the game/loader first. A concurrently running loader can
     // overwrite disk state later; file verification cannot prove game-side restoration.
-    public static string? ApplyRuntimeRestore(ModPersistentRuntimeRestorePlan plan)
+    public static string? ApplyRuntimeRestore(ModPersistentRuntimeRestorePlan plan) => ApplyRuntimeRestore(plan, beforeSwap: null);
+
+    // beforeSwap stands for a loader writing the file right before it is replaced or put back; tests use it.
+    internal static string? ApplyRuntimeRestore(ModPersistentRuntimeRestorePlan plan, Action? beforeSwap)
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (plan.Sources.Count == 0)
@@ -336,7 +339,7 @@ public static partial class ModPersistentPresetEngine
         if (!File.ReadAllBytes(plan.Edit.Path).SequenceEqual(plan.Edit.OriginalBytes))
             throw new IOException("d3dx_user.ini changed after the preview. No values were restored; prepare a new preview.");
         string? backup = plan.ChangedCount + plan.AddedCount == 0 ? null
-            : ApplyPlannedEdits([plan.Edit]).Single();
+            : ApplyPlannedEdits([plan.Edit], beforeSwap).Single();
         try
         {
             if (!File.ReadAllBytes(plan.Edit.Path).SequenceEqual(plan.Edit.UpdatedBytes))
@@ -366,7 +369,7 @@ public static partial class ModPersistentPresetEngine
 
     // Backups intentionally remain beside the edited files so a failed game-side
     // reload never destroys the user's previous defaults.
-    private static IReadOnlyList<string> ApplyPlannedEdits(IReadOnlyList<ModPersistentFileEdit> edits)
+    private static IReadOnlyList<string> ApplyPlannedEdits(IReadOnlyList<ModPersistentFileEdit> edits, Action? beforeSwap = null)
     {
         ArgumentNullException.ThrowIfNull(edits);
         foreach (ModPersistentFileEdit edit in edits)
@@ -387,8 +390,17 @@ public static partial class ModPersistentPresetEngine
                 try
                 {
                     File.WriteAllBytes(temporary, edit.UpdatedBytes);
+                    beforeSwap?.Invoke();
                     File.Replace(temporary, edit.Path, backup);
                     backups.Add((edit.Path, backup));
+                    // Nothing holds the file between the check above and the swap, so a loader (F10 in the game, or the
+                    // game closing) may have saved it in between. What was swapped out is then newer than the plan.
+                    if (!File.ReadAllBytes(backup).SequenceEqual(edit.OriginalBytes))
+                    {
+                        backups.RemoveAt(backups.Count - 1);
+                        PutBackNewer(edit.Path, backup, edit.UpdatedBytes, beforeSwap);
+                        throw new IOException("The loader state was saved while it was being replaced. The newer file was kept and no values were restored; try again.");
+                    }
                 }
                 finally
                 {
@@ -407,6 +419,38 @@ public static partial class ModPersistentPresetEngine
 
             throw;
         }
+    }
+
+    // Puts back a file that was written just before it was swapped out. What the swap back takes out must be what this
+    // class put there; anything else was written in between and is newer still, so it goes back in turn.
+    private static void PutBackNewer(string path, string newer, byte[] expected, Action? beforeSwap)
+    {
+        const int MaxSwaps = 5;
+        Exception? failure = null;
+        try
+        {
+            for (int swap = 0; swap < MaxSwaps; swap++)
+            {
+                byte[] returning = File.ReadAllBytes(newer);
+                string taken = path + ".imm-persist-" + Guid.NewGuid().ToString("N") + ".bak";
+                beforeSwap?.Invoke();
+                File.Replace(newer, path, taken);
+                if (File.ReadAllBytes(taken).SequenceEqual(expected))
+                {
+                    File.Delete(taken);
+                    return;
+                }
+
+                newer = taken;
+                expected = returning;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            failure = ex;
+        }
+
+        throw new IOException("The loader state was saved while it was being replaced, and the newer file could not be put back. It is kept at " + newer + ".", failure);
     }
 
     public static IReadOnlyDictionary<string, string> ReadRuntimeValues(string userIniPath)

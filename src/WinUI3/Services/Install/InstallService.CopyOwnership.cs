@@ -93,9 +93,11 @@ internal sealed partial class InstallService
     {
         string[] folders = unverifiedFolders.Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var unverified = folders.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // By folder, not by path: a record made when the loader folder was reached through a link is for the same folder.
+        var identities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var unverified = folders.Select(folder => CopyDeploymentLedger.FolderIdentity(folder, identities)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         LoadCopyRecords(records.Where(record =>
-            !unverified.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(record.DeployedPath)))).ToList());
+            !unverified.Contains(CopyDeploymentLedger.FolderIdentity(record.DeployedPath, identities))).ToList());
         CopyDeploymentLedger ledger = CopyLedger(repository);
         foreach (string folder in folders) ledger.MarkForReview(folder);
         return SaveRecordsOrMarkForReview(repository, folders);

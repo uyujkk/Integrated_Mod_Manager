@@ -177,13 +177,12 @@ internal sealed partial class PresetPreviewService(AppServices services)
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException) { LogApplicationIssue("Preset preview file", ex); }
             await ReplacePresetPreviewAsync(repositoryId, presetId, frame, previewFile, assign, refresh);
         });
-        if (previewFile is not null) Add(T("PresetPreview.Clear"), "PresetPreviewClear", () =>
+        if (previewFile is not null) Add(T("PresetPreview.Clear"), "PresetPreviewClear", async () =>
         {
             assign(null);
-            SaveShellConfig();
+            if (!await SaveOrRevertAsync(() => assign(previewFile))) return;
             DeletePresetPreview(previewFile);
             refresh();
-            return Task.CompletedTask;
         });
     }
 
@@ -195,10 +194,36 @@ internal sealed partial class PresetPreviewService(AppServices services)
             await ShowMessageAsync(T("PresetPreview.CannotUse"), T("PresetPreview.SetPreview"));
             return;
         }
-        assign(stored);
-        SaveShellConfig();
-        if (previous != stored) DeletePresetPreview(previous);
+        // A replaced picture keeps its name, so the settings already point at it and nothing is deleted.
+        if (previous != stored)
+        {
+            assign(stored);
+            if (!await SaveOrRevertAsync(() => assign(previous)))
+            {
+                DeletePresetPreview(stored);
+                return;
+            }
+            DeletePresetPreview(previous);
+        }
         refresh();
+    }
+
+    // A picture is deleted only once the settings that name it are saved without it; otherwise a restart brings back
+    // the old settings with their picture gone. When they cannot be saved, the change is taken back and the user told.
+    private async Task<bool> SaveOrRevertAsync(Action revert)
+    {
+        try
+        {
+            _services.Configuration.SaveShell(throwOnError: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            revert();
+            LogApplicationIssue("Preset preview save", ex);
+            await ShowMessageAsync(T("PresetPreview.NotSaved", ex.Message), T("PresetPreview.SetPreview"));
+            return false;
+        }
     }
 
     internal static async Task<CharacterFrame> ReadPresetPreviewFileAsync(string path)

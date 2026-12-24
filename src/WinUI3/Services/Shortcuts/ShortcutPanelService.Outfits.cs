@@ -131,7 +131,15 @@ internal sealed partial class ShortcutPanelService
     {
         if (OutfitById(outfitId) is not { PreviewFile: { } file } outfit) return;
         outfit.PreviewFile = null;
-        _services.Configuration.SaveShell();
+        // The picture goes only once the settings no longer name it.
+        try { _services.Configuration.SaveShell(throwOnError: true); }
+        catch (Exception ex)
+        {
+            outfit.PreviewFile = file;
+            _log("Clear outfit picture", ex);
+            _shortcuts.ReportError(T("PresetPreview.NotSaved", ex.Message));
+            return;
+        }
         _services.PresetPreviews.DeletePresetPreview(file);
         _shortcuts.StatusText = T("Outfits.PictureCleared", outfit.Name);
         RefreshShortcutOverlay();
