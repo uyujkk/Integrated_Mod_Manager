@@ -421,6 +421,46 @@ public sealed class ShortcutActionTests
         app.AssertNoErrors();
     }
 
+    // The loader's shader cache: asked once when turned on, only that number changes, and a backup stays beside the file.
+    [Fact]
+    public void Shortcuts_TheLoadersShaderCacheIsTurnedOnAfterAsking_AndOffAgain()
+    {
+        const string Off = "[Rendering]\r\n; cache_shaders = 1\r\ncache_shaders = 0\r\n[System]\r\nsettings_auto_save_interval = 60\r\n";
+        string On = Off.Replace("\r\ncache_shaders = 0", "\r\ncache_shaders = 1");
+        using AppSession app = AppSession.Configured(OverlaySamples.Apply).Start();
+        string loader = Path.Combine(app.TestData, "Loader"), d3dx = Path.Combine(loader, "d3dx.ini");
+        File.WriteAllText(d3dx, Off);
+        app.Resize(1400, 1000);
+        AppSession.Invoke(app.Find("ShortcutsNavButton"));
+        app.FindByName(string.Format(app.Text("ShortcutPanel.ReadBindingsInGameConditionsAre"), 2), TimeSpan.FromSeconds(15));
+        app.Expand("ShortcutsSendingExpander");
+        AutomationElement toggle = app.Find("ShortcutShaderCacheToggle", TimeSpan.FromSeconds(10));
+        AppSession.ScrollIntoView(toggle);
+        ToggleState State() => app.Find("ShortcutShaderCacheToggle").Patterns.Toggle.Pattern.ToggleState.Value;
+        WaitUntil(() => toggle.IsEnabled, "the switch ready to use");
+        Assert.Equal(ToggleState.Off, State());
+
+        // Asked, and a no changes nothing.
+        toggle.Patterns.Toggle.Pattern.Toggle();
+        AppSession.Invoke(app.Find("CloseButton", TimeSpan.FromSeconds(10)));
+        WaitUntil(() => State() == ToggleState.Off, "the switch still off after a no");
+        Assert.Equal(Off, File.ReadAllText(d3dx));
+        Assert.Empty(Directory.GetFiles(loader, "d3dx.ini.imm-*"));
+
+        app.Find("ShortcutShaderCacheToggle").Patterns.Toggle.Pattern.Toggle();
+        AppSession.Invoke(app.Find("PrimaryButton", TimeSpan.FromSeconds(10)));
+        WaitUntil(() => File.ReadAllText(d3dx) == On, "only that number changed to 1");
+        WaitUntil(() => State() == ToggleState.On, "the switch on");
+        Assert.Equal(Off, File.ReadAllText(Assert.Single(Directory.GetFiles(loader, "d3dx.ini.imm-*"))));
+
+        // Off needs no question: nothing new is written beside the Mods then. The backups' names count seconds.
+        Thread.Sleep(1100);
+        app.Find("ShortcutShaderCacheToggle").Patterns.Toggle.Pattern.Toggle();
+        WaitUntil(() => File.ReadAllText(d3dx) == Off, "the number back to 0");
+        WaitUntil(() => State() == ToggleState.Off, "the switch off again");
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Shortcuts_CharacterFollowWithoutARegionTurnsItselfOff()
     {

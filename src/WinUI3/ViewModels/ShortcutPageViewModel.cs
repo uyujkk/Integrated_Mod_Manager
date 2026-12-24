@@ -48,7 +48,10 @@ public enum ShortcutPageAction
     RefreshLoaderAutoSave,
 
     /// <summary>Argument: the loader auto-save interval in seconds; the window asks before writing d3dx.ini.</summary>
-    SetLoaderAutoSave
+    SetLoaderAutoSave,
+
+    /// <summary>Argument: whether the loader keeps compiled shaders; the window asks before writing d3dx.ini.</summary>
+    SetLoaderShaderCache
 }
 
 public sealed record ShortcutPageRequest(ShortcutPageAction Action, object? Argument = null);

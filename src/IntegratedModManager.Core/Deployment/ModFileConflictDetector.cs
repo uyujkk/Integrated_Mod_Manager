@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using IntegratedModManager.Core.Infrastructure;
 
 namespace IntegratedModManager.Core.Deployment;
@@ -11,7 +12,7 @@ namespace IntegratedModManager.Core.Deployment;
 /// or <c>help.ini</c> in separate Mod folders) are not reported as conflicts. At most 100
 /// conflicts are reported.
 /// </summary>
-public static class ModFileConflictDetector
+public static partial class ModFileConflictDetector
 {
     private const int MaxConflicts = 100;
 
@@ -139,6 +140,8 @@ public static class ModFileConflictDetector
 
     public static bool IsConflictRelevantRelativePath(string relativePath)
     {
+        // What the loader compiled from a shader (cache_shaders) follows from the shader beside it, which is compared itself.
+        if (CompiledShader().IsMatch(relativePath)) return false;
         if (relativePath.Contains(Path.DirectorySeparatorChar) || relativePath.Contains(Path.AltDirectorySeparatorChar))
         {
             return true;
@@ -159,4 +162,8 @@ public static class ModFileConflictDetector
             && !fileName.StartsWith("license", StringComparison.OrdinalIgnoreCase)
             && !fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
     }
+
+    // "Skin.cs_5_0.8000.bin" beside Skin.hlsl: the shader model and the compiler flags.
+    [GeneratedRegex(@"\.[vhdgpc]s_\d_\d\.[0-9a-f]+\.bin$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CompiledShader();
 }

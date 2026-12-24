@@ -52,6 +52,8 @@ public sealed partial class ShortcutPageViewModel
     private IReadOnlyList<LoaderAutoSaveChoice> _loaderAutoSaveChoices = [];
     private int? _loaderAutoSaveSeconds;
     private string _loaderAutoSaveNote = string.Empty;
+    private bool? _loaderCachesShaders;
+    private string _loaderShaderCacheNote = string.Empty;
 
     /// <summary>Backing opacity of the overlay's buttons and labels, in percent.</summary>
     public int OverlayElementOpacity { get => _overlayElementOpacity; set => SetProperty(ref _overlayElementOpacity, OverlayAppearancePolicy.ClampElementOpacity(value)); }
@@ -160,6 +162,12 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Which d3dx.ini that is, or why the interval cannot be changed.</summary>
     public string LoaderAutoSaveNote { get => _loaderAutoSaveNote; set => SetProperty(ref _loaderAutoSaveNote, value ?? string.Empty); }
+
+    /// <summary>Whether the loader keeps the shaders it compiled for the Mods; null when its d3dx.ini does not say.</summary>
+    public bool? LoaderCachesShaders { get => _loaderCachesShaders; set => SetProperty(ref _loaderCachesShaders, value); }
+
+    /// <summary>What it does and which d3dx.ini that is, or why it cannot be changed.</summary>
+    public string LoaderShaderCacheNote { get => _loaderShaderCacheNote; set => SetProperty(ref _loaderShaderCacheNote, value ?? string.Empty); }
 
     /// <summary>A preset of background opacity, element opacity and compact view.</summary>
     public void ApplyOverlayPreset(OverlayAppearancePreset preset)

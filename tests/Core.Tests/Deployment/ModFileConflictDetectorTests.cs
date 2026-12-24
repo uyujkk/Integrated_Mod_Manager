@@ -38,6 +38,11 @@ public sealed class ModFileConflictDetectorTests : IDisposable
     [InlineData("Read Me.txt", false)]
     [InlineData("license.txt", false)]
     [InlineData("desktop.ini", false)]
+    // What the loader compiled from a shader is no conflict; the shader itself, and other .bin files, are.
+    [InlineData("Skin.ps_5_0.8000.bin", false)]
+    [InlineData(@"Shaders\Skin.cs_5_0.8000.bin", false)]
+    [InlineData(@"Shaders\Skin.hlsl", true)]
+    [InlineData(@"Shaders\Skin.bin", true)]
     public void IsConflictRelevantRelativePath_IgnoresOnlyRootLevelExtras(string relativePath, bool expected)
     {
         Assert.Equal(expected, ModFileConflictDetector.IsConflictRelevantRelativePath(relativePath));

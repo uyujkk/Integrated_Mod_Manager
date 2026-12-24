@@ -527,9 +527,13 @@ internal sealed partial class SlotService(AppServices services)
     internal void RefreshLoaderAutoSave()
     {
         string? path = LoaderSettingsPath(GetSelectedRepository());
-        int? current = null;
-        try { current = path is not null && File.Exists(path) ? LoaderAutoSaveSetting.Read(File.ReadAllText(path)) : null; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LogApplicationIssue("Read loader auto-save interval", ex); }
+        string? text = null;
+        try { text = path is not null && File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LogApplicationIssue("Read the loader's settings", ex); }
+        bool? caches = text is null ? null : LoaderShaderCacheSetting.Read(text);
+        _shortcuts.LoaderShaderCacheNote = caches is null ? T("ShaderCache.Unavailable") : T("ShaderCache.Note", path!);
+        _shortcuts.LoaderCachesShaders = caches;
+        int? current = text is null ? null : LoaderAutoSaveSetting.Read(text);
         _shortcuts.LoaderAutoSaveNote = current is null ? T("SlotCapture.AutoSaveUnavailable") : T("SlotCapture.AutoSaveNote", path!);
         if (current is null)
         {
@@ -573,5 +577,23 @@ internal sealed partial class SlotService(AppServices services)
         SaveShellConfig();
         _showStatus(T("SlotCapture.AutoSaveChanged", seconds, backup));
         RefreshLoaderAutoSave();
+    }
+
+    // Whether the loader keeps the shaders it compiled for the Mods. Without that it compiles all of them on every reload,
+    // which is most of the time a switch takes in the game. Turning it on asks first, as it puts files beside the Mods'.
+    internal async Task SetLoaderShaderCacheAsync(bool keep)
+    {
+        try
+        {
+            string? path = LoaderSettingsPath(GetSelectedRepository());
+            if (path is null || !File.Exists(path)) return;
+            string text = await File.ReadAllTextAsync(path);
+            if (LoaderShaderCacheSetting.Read(text) == keep || LoaderShaderCacheSetting.Write(text, keep) is not { } updated) return;
+            if (keep && !await ShowConfirmAsync(T("ShaderCache.Confirm", path), T("ShaderCache.Title"), T("Dialogs.TurnOn"))) return;
+            string backup = $"{path}.imm-shadercache-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+            bool written = await Task.Run(() => LoaderAutoSaveSetting.ReplaceIfUnchanged(path, text, updated, backup));
+            _showStatus(written ? T(keep ? "ShaderCache.TurnedOn" : "ShaderCache.TurnedOff", backup) : T("ShaderCache.FileChanged", path));
+        }
+        finally { RefreshLoaderAutoSave(); }
     }
 }
