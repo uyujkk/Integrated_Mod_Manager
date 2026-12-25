@@ -79,7 +79,7 @@ internal sealed class OutfitDialog
         {
             bool taken = services.Outfits.IsNameTaken(character, _name.Text, existing?.Id);
             error.Text = taken ? T("Outfits.NameTaken", character) : string.Empty;
-            Dialog.IsPrimaryButtonEnabled = _name.Text.Trim().Length > 0 && !taken && _mods.Any(item => item.Box.IsChecked == true);
+            Dialog!.IsPrimaryButtonEnabled = _name.Text.Trim().Length > 0 && !taken && _mods.Any(item => item.Box.IsChecked == true);
         }
     }
 }

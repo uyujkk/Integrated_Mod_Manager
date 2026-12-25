@@ -170,6 +170,9 @@ internal sealed class ShortcutInputService : IDisposable
     /// <summary>The chosen window is still the same process's window.</summary>
     internal static bool IsRunning(ShortcutTarget target) => Matches(target);
 
+    /// <summary>The window is one of the manager's own.</summary>
+    internal static bool IsOwnWindow(nint window) => GetWindowThreadProcessId(window, out uint pid) != 0 && pid == Environment.ProcessId;
+
     /// <summary>The window belongs to a game the manager knows by its process.</summary>
     internal static bool IsGameWindow(nint window)
     {
@@ -224,6 +227,9 @@ internal sealed class ShortcutInputService : IDisposable
         if (IsIconic(target.Handle)) ShowWindow(target.Handle, 9);
         return GetForegroundWindow() == target.Handle || SetForegroundWindow(target.Handle);
     }
+
+    /// <summary>One of the manager's own windows to the front, which Windows allows right after a click on it.</summary>
+    internal static bool BringToFront(nint window) => GetForegroundWindow() == window || SetForegroundWindow(window);
 
     private static Input KeyInput(ushort key, bool up, ShortcutInputMode mode, nint layout)
     {

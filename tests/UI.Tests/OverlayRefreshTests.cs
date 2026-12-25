@@ -99,10 +99,17 @@ public sealed class OverlayRefreshTests
         {
             foreach (string mod in new[] { "TestModB", "TestModA", "TestModB" })
             {
-                Keyboard.Press(Key);
-                Thread.Sleep(50);
-                Keyboard.Release(Key);
-                WaitUntil(() => Loaded(app).SequenceEqual([mod]), mod + " by hotkey", State);
+                // A press while the change before is still being finished is dropped, not kept for later: then it is pressed again.
+                bool Switched() => Loaded(app).SequenceEqual([mod]);
+                for (int press = 0; press < 3 && !Switched(); press++)
+                {
+                    Keyboard.Press(Key);
+                    Thread.Sleep(50);
+                    Keyboard.Release(Key);
+                    var since = Stopwatch.StartNew();
+                    while (!Switched() && since.ElapsedMilliseconds < 5000) Thread.Sleep(100);
+                }
+                Assert.True(Switched(), $"{mod} by hotkey — {State()}");
                 Thread.Sleep(700);
             }
             Assert.True(Refreshes() == 2, "refreshed between two switches — " + State());

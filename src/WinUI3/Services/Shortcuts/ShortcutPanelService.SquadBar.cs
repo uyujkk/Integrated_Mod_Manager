@@ -71,7 +71,7 @@ internal sealed partial class ShortcutPanelService
     {
         if (!CanFollowSquadBar || FollowsSquadBar == follows) return;
         _characterProfile.SquadBar = follows;
-        _shortcuts.CharacterFollowEnabled = false;
+        PauseFollow();
         _shortcuts.UnnamedCharacter = null;
         try
         {
@@ -80,6 +80,7 @@ internal sealed partial class ShortcutPanelService
         }
         catch (Exception ex) { _shortcuts.CharacterFollowStatus = ex.Message; }
         UpdateCharacterFollowSummary();
+        ResumeFollow(keepMessage: true);
     }
 
     // Who the ring is around, and what to show; nobody until the portrait is known in two looks. And who is in the field, which
