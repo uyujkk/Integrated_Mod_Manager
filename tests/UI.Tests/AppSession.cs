@@ -140,6 +140,10 @@ public sealed class AppSession : IDisposable
 
     public bool IsRunning => _application is { HasExited: false };
 
+    /// <summary>For a failure's message: whether the app still runs, else how it ended and what it wrote last.</summary>
+    public string Ending => _application is not { HasExited: true } ended ? "running"
+        : $"ended with {ended.ExitCode:X8}: {string.Join(" | ", Errors().TakeLast(12))}";
+
     // Text in the language this session's app shows: Chinese once configured, the system's choice on a first install.
     public string Text(string key) => _text.Value.TryGetValue(key, out string? text) ? text : throw new KeyNotFoundException(key);
 

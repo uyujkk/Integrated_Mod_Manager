@@ -61,7 +61,7 @@ internal static class CharacterScreenCapture
         int right = Math.Clamp((int)Math.Ceiling((region.X + region.Width) * width), left + 1, width);
         int bottom = Math.Clamp((int)Math.Ceiling((region.Y + region.Height) * height), top + 1, height);
         var area = new IntegratedModManager.Core.Presets.PixelRect(origin.X + left, origin.Y + top, right - left, bottom - top);
-        // The display duplication first (far cheaper every 0.7 seconds), the screen DC when it cannot answer.
+        // The display duplication first (far cheaper at every look), the screen DC when it cannot answer.
         if (DesktopDuplicationCapture.Shared.TryCapture(area) is { } pixels)
         {
             if (!ShortcutInputService.IsTargetForeground(target)) throw new InvalidOperationException(UiText.Get(language, "ScreenCapture.FocusChangedDuringCapture"));

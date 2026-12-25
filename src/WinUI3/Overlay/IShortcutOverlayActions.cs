@@ -178,6 +178,12 @@ internal interface IShortcutOverlayActions
     /// </summary>
     Task RememberCharacterAsync();
 
+    /// <summary>Who the portrait in <see cref="ShortcutPageViewModel.UnnamedCharacter"/> can be; those with an enabled Mod come first.</summary>
+    IReadOnlyList<(string Role, bool Enabled)> CharactersToName();
+
+    /// <summary>Gives that portrait its name; null means it is not to be asked about.</summary>
+    void NameCharacter(UnnamedCharacter unnamed, string? role);
+
     Image? CreatePresetPreviewImage(string? previewFile, double width, double height);
 
     /// <summary>The same picture alone, read in the background; null when there is none or it cannot be read.</summary>

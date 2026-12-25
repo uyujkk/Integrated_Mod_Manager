@@ -53,6 +53,8 @@ public sealed class ConfigurationRoundTripTests
             shell["WorkspaceCharacterWidth"] = 300.0;
             shell["WorkspaceDetailWidth"] = 420.0;
             shell["ShortcutOverlayStyle"] = "refined";
+            shell["OverlayWheelOpacity"] = 45;
+            shell["InputWithGame"] = false;
             shell["OverlayCompactView"] = true;
             shell["OverlayToolbar"] = true;
             shell["OverlayPage"] = "presets";

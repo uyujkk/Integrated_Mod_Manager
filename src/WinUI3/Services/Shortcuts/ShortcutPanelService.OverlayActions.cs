@@ -116,6 +116,10 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
 
     Task IShortcutOverlayActions.RememberCharacterAsync() => RememberCharacterFromOverlayAsync();
 
+    IReadOnlyList<(string Role, bool Enabled)> IShortcutOverlayActions.CharactersToName() => CharactersToName();
+
+    void IShortcutOverlayActions.NameCharacter(UnnamedCharacter unnamed, string? role) => NameCharacter(unnamed, role);
+
     ModPersistentSlot? IShortcutOverlayActions.CurrentSlot(ModPersistentSlot[] slots) => SlotService.CurrentPersistentSlot(slots);
 
     string? IShortcutOverlayActions.ModRelativePath(string? modPath) => SlotService.TryGetCurrentModRelativePath(_services.Repositories.Selected, modPath);

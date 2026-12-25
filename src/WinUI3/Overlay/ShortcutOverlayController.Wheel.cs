@@ -25,7 +25,7 @@ internal sealed partial class ShortcutOverlayController
             mod is null ? string.Empty : T("Wheel.StayToGoBack"));
 
     private OverlayWheelDrawing WheelDrawing()
-        => new(Look, _appearance.IsDark, TokenColor("AppElevatedBackgroundBrush"), TokenColor("AppSecondaryDefaultBrush"), UserTextColor());
+        => new(Look, _appearance.IsDark, TokenColor("AppElevatedBackgroundBrush"), TokenColor("AppSecondaryDefaultBrush"), UserTextColor(), _shortcuts.WheelOpacity);
 
     // A small wheel for the tour, which cannot point at the real one: the light goes from Mod to Mod, or it stays on one with
     // presets, whose time is running.

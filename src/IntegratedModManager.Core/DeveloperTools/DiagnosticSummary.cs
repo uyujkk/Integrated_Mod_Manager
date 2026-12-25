@@ -30,7 +30,7 @@ public static class DiagnosticSummary
         text.AppendLine($"ShortcutOverlayStyle: {(shell?["ShortcutOverlayStyle"] is JsonValue style && style.TryGetValue(out string? saved) ? OverlayStyles.Name(OverlayStyles.Parse(saved)) : "default")}");
         foreach (string key in new[]
                  {
-                     "ShortcutOverlayOpacity", "ShortcutOverlayElementOpacity", "OverlayCompactView", "OverlayToolbar", "OverlayCompactFontSize", "OverlayAutoContrast",
+                     "ShortcutOverlayOpacity", "ShortcutOverlayElementOpacity", "OverlayWheelOpacity", "InputWithGame", "OverlayCompactView", "OverlayToolbar", "OverlayCompactFontSize", "OverlayAutoContrast",
                      "OverlaySlotSwitchEnabled", "OverlayCompactSlots", "ShortcutPanelHotkeyEnabled"
                  })
             text.AppendLine($"{key}: {Scalar(shell?[key])}");

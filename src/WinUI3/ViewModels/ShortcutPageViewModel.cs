@@ -44,6 +44,7 @@ public enum ShortcutPageAction
     EnablePresetPreviews,
     ClearPresetPreviewRegion,
     SelectCharacterRegion,
+    FollowSquadBar,
     SaveCharacterReference,
     RefreshLoaderAutoSave,
 
@@ -81,6 +82,7 @@ public sealed partial class ShortcutPageViewModel : ObservableObject
     private IReadOnlyList<OverlayHotkeyAction> _actionHotkeysRefused = [];
     private ActionHotkeyProblem? _actionHotkeyProblem;
     private bool _inputEnabled;
+    private bool _inputWithGame = true;
     private bool _sendInProgress;
     private bool _overlayVisible;
     private IReadOnlyList<DetectedModShortcut> _detected = [];
@@ -204,8 +206,11 @@ public sealed partial class ShortcutPageViewModel : ObservableObject
     // Runtime state.
     public bool HotkeyRegistered { get => _hotkeyRegistered; set => SetProperty(ref _hotkeyRegistered, value); }
 
-    /// <summary>The user armed sending; nothing reaches a game without it, and it needs a target window.</summary>
+    /// <summary>Sending is on; nothing reaches a game without it, and it needs a target window.</summary>
     public bool InputEnabled { get => _inputEnabled; set => SetProperty(ref _inputEnabled, value && _selectedTarget is not null); }
+
+    /// <summary>Sending is switched on whenever the window of a known game comes to the front.</summary>
+    public bool InputWithGame { get => _inputWithGame; set => SetProperty(ref _inputWithGame, value); }
 
     /// <summary>A key, a slot switch or a capture owns the input or d3dx_user.ini right now.</summary>
     public bool SendInProgress { get => _sendInProgress; set => SetProperty(ref _sendInProgress, value); }

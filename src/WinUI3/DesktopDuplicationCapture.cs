@@ -25,7 +25,7 @@ internal sealed unsafe class DesktopDuplicationCapture
     private PixelRect _desktop;
     private bool _hasFrame;
     // After a failure, setting up again waits a little: a mode change settles, and a display that cannot be duplicated
-    // (exclusive full screen, the secure desktop) is not asked again every 0.7 seconds.
+    // (exclusive full screen, the secure desktop) is not asked again at every look.
     private long _retryAfter;
 
     /// <summary>Why the last setup or capture failed, for the log; null while it works.</summary>

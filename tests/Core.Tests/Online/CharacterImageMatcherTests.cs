@@ -202,4 +202,15 @@ public sealed class CharacterImageMatcherTests
         Assert.Equal("B", seen);
         Assert.Null(matcher.Undecided);
     }
+
+    [Fact]
+    public void AStillPicture_IsNotReadAgain_AndAChangedCellIs()
+    {
+        byte[] before = [.. Enumerable.Range(0, CharacterImageMatcher.FeatureBytes).Select(at => (byte)(at % 200))], now = [.. before];
+        now[5] += 3;
+        Assert.True(CharacterImageMatcher.IsStill(before, now));
+        now[5]++;
+        Assert.False(CharacterImageMatcher.IsStill(before, now));
+        Assert.False(CharacterImageMatcher.IsStill(before, now[1..]));
+    }
 }

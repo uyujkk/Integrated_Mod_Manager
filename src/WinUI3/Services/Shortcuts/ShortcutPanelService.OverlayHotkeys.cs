@@ -14,6 +14,8 @@ internal sealed partial class ShortcutPanelService
     private readonly HotkeyRepeatGuard _actionHotkeyGuard = new();
     private nint _frontWindow;
     private bool _actionHotkeysHeld;
+    // The user switched sending off on the overlay: it stays off until the game comes to the front the next time.
+    private bool _inputPaused;
     // The page is recording a chord: the overlay's own hotkey must reach the page as well.
     private bool _recordingHotkey;
 
@@ -35,13 +37,14 @@ internal sealed partial class ShortcutPanelService
         _actionHotkeysHeld = false;
         _shortcuts.ActionHotkeysRefused = [];
         if (_actionHotkeyWatch is null) return;
-        if (_shortcuts.ActionHotkeys.Count == 0) { _actionHotkeyWatch.Stop(); return; }
+        if (_shortcuts.ActionHotkeys.Count == 0 && !_shortcuts.InputWithGame) { _actionHotkeyWatch.Stop(); return; }
         _frontWindow = 0;
         _actionHotkeyWatch.Start();
         FollowGameWindow();
     }
 
-    // Looks which window is in front, five times a second while a hotkey is assigned; no hook is installed.
+    // Looks which window is in front, five times a second while a hotkey is assigned or sending goes with the game; no hook is
+    // installed.
     private void FollowGameWindow()
     {
         if (_services.IsClosing || _actionHotkeys is null) return;
@@ -52,12 +55,25 @@ internal sealed partial class ShortcutPanelService
             // A known game came forward and no window is chosen: choose it, as opening the overlay does.
             if ((_shortcuts.SelectedTarget is not { } chosen || !ShortcutInputService.IsRunning(chosen)) && ShortcutInputService.IsGameWindow(front))
                 RefreshShortcutTargets();
+            _inputPaused = false;
         }
+        SwitchInputOnWithGame(front);
         bool wanted = !_recordingHotkey && _shortcuts.SelectedTarget is { } target && front == target.Handle;
         if (wanted == _actionHotkeysHeld) return;
         _actionHotkeysHeld = wanted;
         if (wanted) _shortcuts.ActionHotkeysRefused = _actionHotkeys.Register(_shortcuts.ActionHotkeys);
         else _actionHotkeys.Release();
+    }
+
+    // Sending goes on as the chosen game comes to the front, and again after something other than the user switched it off there,
+    // such as reading the Mods anew. Only for a game the manager knows, and not where Windows would drop the keys.
+    private void SwitchInputOnWithGame(nint front)
+    {
+        if (!_shortcuts.InputWithGame || _shortcuts.InputEnabled || _inputPaused || _shortcuts.PrivilegeWarning
+            || _shortcuts.SelectedTarget is not { } target || target.Handle != front) return;
+        if (ShortcutInputService.IsGameWindow(front)) _shortcuts.InputEnabled = true;
+        // Another program: not asked again while it stays in front.
+        else _inputPaused = true;
     }
 
     private void SetActionHotkey(OverlayHotkeyAction action, HotkeyChord chord)
