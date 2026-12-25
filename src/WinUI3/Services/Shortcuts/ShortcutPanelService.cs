@@ -92,7 +92,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         ++_shortcuts.ScanRevision;
         _overlay.RebuildForLanguage();
         _page()?.RebuildForLanguage();
-        // Input stays disarmed after the rebuild; the user re-enables it deliberately.
+        // Input stays disarmed after the rebuild, until the user or the game's return switches it on again.
         _shortcuts.InputEnabled = false;
         UpdateShortcutPrivilegeNotice();
         _services.Slots.RefreshLoaderAutoSave();
@@ -126,7 +126,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
                 _ = _runUiAction("Select shortcut Mod", () => LoadShortcutSelectionAsync());
                 break;
             case nameof(ShortcutPageViewModel.SelectedTarget):
-                // A newly selected target always requires deliberate re-arming (the view model disarms input).
+                // A newly selected target is armed by the user, or by the game coming to the front (the view model disarms input).
                 UpdateShortcutPrivilegeNotice();
                 RefreshShortcutOverlay();
                 break;
@@ -140,9 +140,14 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case nameof(ShortcutPageViewModel.InputMode):
                 _services.Configuration.SaveShell();
                 break;
+            case nameof(ShortcutPageViewModel.InputWithGame):
+                ApplyActionHotkeys();
+                _services.Configuration.SaveShell();
+                break;
             // The overlay applies its own look (ShortcutOverlayController); the settings are saved here.
             case nameof(ShortcutPageViewModel.OverlayOpacity):
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
+            case nameof(ShortcutPageViewModel.WheelOpacity):
             case nameof(ShortcutPageViewModel.OverlayStyle):
             case nameof(ShortcutPageViewModel.OverlayCompactView):
             case nameof(ShortcutPageViewModel.OverlayToolbar):
@@ -188,6 +193,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             case ShortcutPageAction.EnablePresetPreviews: _ = _runUiAction("Enable preset pictures", _services.PresetPreviews.EnablePresetPreviewsAsync); break;
             case ShortcutPageAction.ClearPresetPreviewRegion: _services.PresetPreviews.ClearPresetPreviewRegion(); break;
             case ShortcutPageAction.SelectCharacterRegion: _ = SelectCharacterRegionAsync(); break;
+            case ShortcutPageAction.FollowSquadBar when request.Argument is bool follows: SetFollowsSquadBar(follows); break;
             case ShortcutPageAction.SaveCharacterReference: _ = SaveCharacterReferenceAsync(); break;
             case ShortcutPageAction.RefreshLoaderAutoSave:
                 _services.Slots.RefreshLoaderAutoSave();
@@ -239,6 +245,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         }
     }
 
+    // The repository the Mods were read from last.
+    private string? _modsReadFrom;
+
     private async Task RefreshShortcutModsAsync()
     {
         if (!_shortcutsPrepared) return;
@@ -246,7 +255,10 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         ReadRefreshAfterSwitch();
         string? previous = _shortcuts.SelectedMod?.Path ?? _currentModPath();
         int revision = ++_shortcuts.ScanRevision;
-        _shortcuts.InputEnabled = false;
+        // Another repository may be for another game. The same one is read again whenever the Shortcuts page opens, and that used to
+        // switch sending off as well.
+        if (!string.Equals(_modsReadFrom, repository, StringComparison.OrdinalIgnoreCase)) _shortcuts.InputEnabled = false;
+        _modsReadFrom = repository;
         _shortcuts.ModsRead = false;
         _shortcuts.LoadedPath = string.Empty;
         _shortcuts.Detected = [];
@@ -304,8 +316,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         var targets = ShortcutInputService.ListTargets();
         _shortcuts.Targets = targets;
         ShortcutTarget? kept = targets.FirstOrDefault(t => t.Handle == previous?.Handle && t.StartTicks == previous.StartTicks);
-        // Without a (still running) chosen window, pick the game window. Input stays off until the
-        // user turns it on: selecting a target never arms it.
+        // Without a (still running) chosen window, pick the game window. Selecting a target never arms input by itself.
         int detected = kept is null
             ? GameWindowDetection.Find(targets.Select(t => new GameWindowCandidate(t.ProcessName, t.Label)).ToArray(),
                 PreferredGameProcesses(_services.Repositories.Selected))
@@ -481,7 +492,10 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         if (enable && _shortcuts.SelectedTarget is not ShortcutTarget)
             _shortcuts.StatusText = T("ShortcutPanel.SelectTheTargetGameWindowIn");
         else
+        {
+            _inputPaused = !enable;
             _shortcuts.InputEnabled = enable;
+        }
         RefreshShortcutOverlay();
     }
 

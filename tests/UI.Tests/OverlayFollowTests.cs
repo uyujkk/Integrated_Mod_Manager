@@ -118,11 +118,11 @@ public sealed class OverlayFollowTests
         WaitUntil(() => Shows("SecondA", second), "the second character", State);
         WaitUntil(() => Status() == app.Text("CharacterFollow.ShowingOneOfSeveral").Replace("{0}", "SecondCharacter").Replace("{1}", "SecondA"), "the note on several Mods", State);
 
-        // Pictures that never stay and one that is nobody's: the view does not move.
-        for (int turn = 0; turn < 6; turn++)
+        // Pictures that never stay and one that is nobody's: the view does not move. Three looks must agree, half a second at least.
+        for (int turn = 0; turn < 8; turn++)
         {
             File.WriteAllText(picture, turn % 2 == 0 ? "A" : "X");
-            Thread.Sleep(900);
+            Thread.Sleep(turn % 2 == 0 ? 220 : 900);
             Assert.True(Shows("SecondA", second), "jitter moved the view — " + State());
         }
 

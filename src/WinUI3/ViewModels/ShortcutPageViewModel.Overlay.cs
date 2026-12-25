@@ -17,6 +17,12 @@ internal enum OverlayPage
     Keys
 }
 
+/// <summary>A portrait in the game's squad bar that has no name yet, and its picture to ask with.</summary>
+/// <param name="Portrait">What it is recognised by (SquadBar).</param>
+/// <param name="Bgra">The picture's pixels.</param>
+/// <param name="Place">Where it stood, 1 for the leftmost.</param>
+public sealed record UnnamedCharacter(byte[] Portrait, byte[] Bgra, int Width, int Height, int Place);
+
 /// <summary>
 /// Stage J5b: the overlay's look and behaviour, character follow and slot capture as page settings. The page shows
 /// and edits them; the window applies them (to the overlay, the loader files, the capture) and saves them.
@@ -50,6 +56,9 @@ public sealed partial class ShortcutPageViewModel
     private bool _characterFollowLocked;
     private string _characterFollowStatus = string.Empty;
     private string _characterFollowSummary = string.Empty;
+    private bool _canFollowSquadBar, _followsSquadBar;
+    private UnnamedCharacter? _unnamedCharacter;
+    private int _wheelOpacity = 100;
     private IReadOnlyList<LoaderAutoSaveChoice> _loaderAutoSaveChoices = [];
     private int? _loaderAutoSaveSeconds;
     private string _loaderAutoSaveNote = string.Empty;
@@ -58,6 +67,9 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>Backing opacity of the overlay's buttons and labels, in percent.</summary>
     public int OverlayElementOpacity { get => _overlayElementOpacity; set => SetProperty(ref _overlayElementOpacity, OverlayAppearancePolicy.ClampElementOpacity(value)); }
+
+    /// <summary>How much of the wheel's ground covers the game, in percent; its pictures and texts stay as they are.</summary>
+    public int WheelOpacity { get => _wheelOpacity; set => SetProperty(ref _wheelOpacity, Math.Clamp(value, MinimumOverlayOpacity, 100)); }
 
     /// <summary>How the overlay, its ball and the wheel are drawn (OV-38).</summary>
     public OverlayStyle OverlayStyle { get => _overlayStyle; set => SetProperty(ref _overlayStyle, value); }
@@ -157,6 +169,15 @@ public sealed partial class ShortcutPageViewModel
 
     /// <summary>What character follow is doing or why it cannot.</summary>
     public string CharacterFollowStatus { get => _characterFollowStatus; set => SetProperty(ref _characterFollowStatus, value ?? string.Empty); }
+
+    /// <summary>The repository's game shows a squad bar that says who is controlled (Arknights: Endfield).</summary>
+    public bool CanFollowSquadBar { get => _canFollowSquadBar; set => SetProperty(ref _canFollowSquadBar, value); }
+
+    /// <summary>That bar is followed instead of a region the user drew.</summary>
+    public bool FollowsSquadBar { get => _followsSquadBar; set => SetProperty(ref _followsSquadBar, value); }
+
+    /// <summary>The controlled character's portrait when nobody knows it yet; the overlay asks who it is.</summary>
+    public UnnamedCharacter? UnnamedCharacter { get => _unnamedCharacter; set => SetProperty(ref _unnamedCharacter, value); }
 
     /// <summary>One line for the folded character follow row.</summary>
     public string CharacterFollowSummary { get => _characterFollowSummary; set => SetProperty(ref _characterFollowSummary, value ?? string.Empty); }

@@ -14,8 +14,11 @@ public sealed class BetaShellConfig
     public uint ShortcutPanelHotkeyKey { get; set; } = 0x4B;
     public bool ShortcutPanelHotkeyEnabled { get; set; } = true;
     public string? ShortcutInputMode { get; set; }
+    /// <summary>Whether sending is switched on as the game comes to the front; not chosen yet means yes.</summary>
+    public bool? InputWithGame { get; set; }
     public int? ShortcutOverlayOpacity { get; set; }
     public int? ShortcutOverlayElementOpacity { get; set; }
+    public int? OverlayWheelOpacity { get; set; }
     /// <summary>How the overlay, its ball and the wheel are drawn, by name (OverlayStyles, OV-38).</summary>
     public string? ShortcutOverlayStyle { get; set; }
     public bool? ShortcutHideUnsupported { get; set; }

@@ -21,7 +21,7 @@ public sealed class CharacterImageMatcher
     /// <summary>The score a frame needs, and how far ahead of the next character it must be.</summary>
     public const double DefaultThreshold = .85, DefaultMargin = .03;
 
-    /// <summary>Blank frames in a row before <see cref="SeesOnlyBlankFrames"/> (about 3.5 seconds at one frame per 0.7).</summary>
+    /// <summary>Blank frames in a row before <see cref="SeesOnlyBlankFrames"/>.</summary>
     public const int BlankFramesBeforeHint = 5;
 
     private string? candidate;
@@ -94,6 +94,14 @@ public sealed class CharacterImageMatcher
             if (kept.Count > 0) references[other] = kept; else references.Remove(other);
         }
         return [.. changed];
+    }
+
+    /// <summary>The region looks as it did: no cell changed by more than a trace. A name in it is still the same one.</summary>
+    public static bool IsStill(byte[] before, byte[] now)
+    {
+        if (before.Length != now.Length) return false;
+        for (int at = 0; at < now.Length; at++) if (Math.Abs(before[at] - now[at]) > 3) return false;
+        return true;
     }
 
     public static bool HasDetail(byte[] pixels)

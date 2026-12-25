@@ -22,14 +22,19 @@ internal sealed class OverlayWheelDrawing
     private readonly OverlayLook look;
     private readonly bool dark;
     private readonly Color background, element, ink, accent;
+    // How much of the disc is there, and of what lies under a card's picture and text, which stays easy to read.
+    private readonly double ground, backing;
     // The heavy style's: how far its field reaches, with a scale outside it, the circle between the middle and the cards, and
     // the entries' numbers inside that.
     private const double Field = Edge - 14, Orbit = 106, NumbersAt = 92;
 
     /// <param name="background">The plain disc, used in high contrast.</param>
     /// <param name="element">The plain cards, used in high contrast.</param>
-    public OverlayWheelDrawing(OverlayLook look, bool dark, Color background, Color element, Color text)
+    /// <param name="opacity">How much of the ground covers the game, in percent; high contrast covers it all.</param>
+    public OverlayWheelDrawing(OverlayLook look, bool dark, Color background, Color element, Color text, int opacity)
     {
+        ground = look.Style is null ? 1 : opacity / 100.0;
+        backing = .5 + .5 * ground;
         this.look = look;
         this.dark = dark;
         this.background = background;
@@ -57,7 +62,7 @@ internal sealed class OverlayWheelDrawing
     /// <summary>What lies under everything and stays as other entries come.</summary>
     public IEnumerable<UIElement> Disc(bool empty)
     {
-        var disc = new Ellipse { Width = OverlayWheel.Size, Height = OverlayWheel.Size, Fill = new SolidColorBrush(OverlayLook.Alpha(background, 225)) };
+        var disc = new Ellipse { Width = OverlayWheel.Size, Height = OverlayWheel.Size, Fill = new SolidColorBrush(OverlayLook.Alpha(background, 225)), Opacity = ground };
         yield return disc;
         if (look.Style is not { } style) yield break;
         (Color top, Color bottom) = look.Panel(dark);
@@ -226,6 +231,17 @@ internal sealed class OverlayWheelDrawing
     /// <summary>A card's background and what is drawn over it once it is chosen (hidden until then), without its content.</summary>
     public (UIElement[] Back, UIElement[] Chosen) Card()
     {
+        (UIElement[] Back, UIElement[] Chosen) card = CardParts();
+        // The first part is the card itself. A chosen one is covered by its own, which hides the game.
+        card.Back[0].Opacity = backing;
+        // A card of glass is hardly more than an edge: the less there is of the disc, the more it needs a ground of its own.
+        if (look.Style is not OverlayStyle.Glass || ground == 1) return card;
+        var under = new Border { Background = new SolidColorBrush(OverlayLook.Alpha(look.Panel(dark).Bottom, 255)), CornerRadius = new CornerRadius(12), Opacity = .65 * (1 - ground) };
+        return ([under, .. card.Back], card.Chosen);
+    }
+
+    private (UIElement[] Back, UIElement[] Chosen) CardParts()
+    {
         const double Width = OverlayWheel.EntryWidth, Height = OverlayWheel.EntryHeight;
         if (look.Style is OverlayStyle.Industrial)
         {
@@ -291,6 +307,7 @@ internal sealed class OverlayWheelDrawing
             OverlayStyle.Refined => (dark ? OverlayLook.Gradient(OverlayLook.Rgb(62, 70, 88), OverlayLook.Rgb(33, 37, 46)) : OverlayLook.Gradient(OverlayLook.Rgb(255, 255, 255), OverlayLook.Rgb(234, 239, 247)), Ink(40)),
             _ => (new SolidColorBrush(element), null)
         };
+        parts.Fill.Opacity = backing;
         hub.Background = parts.Fill;
         if (parts.Rim is not { } rim) return hub;
         hub.BorderBrush = rim;

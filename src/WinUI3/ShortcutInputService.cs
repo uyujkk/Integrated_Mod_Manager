@@ -185,6 +185,12 @@ internal sealed class ShortcutInputService : IDisposable
 
     /// <summary>The key is down now, whichever window gets it.</summary>
     internal static bool IsKeyDown(uint key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
+    /// <summary>Whether the key is down, and whether it was pressed since this was asked last (another program may have taken that).</summary>
+    internal static (bool Down, bool Since) KeyPressed(uint key)
+    {
+        short state = GetAsyncKeyState((int)key);
+        return (state < 0, (state & 1) != 0);
+    }
 
     /// <summary>Ctrl, Alt and Shift as they are held now, as a <see cref="HotkeyChord"/> has them.</summary>
     internal static uint HeldModifiers()

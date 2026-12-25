@@ -162,6 +162,8 @@ internal sealed class ConfigurationService(AppServices services)
                 config?.ShortcutPanelHotkeyEnabled ?? true, config?.ShortcutPanelHotkeyModifiers ?? ShortcutPageViewModel.DefaultHotkeyModifiers,
                 config?.ShortcutPanelHotkeyKey ?? ShortcutPageViewModel.DefaultHotkeyKey);
             _services.Shortcuts.OverlayElementOpacity = OverlayAppearancePolicy.ClampElementOpacity(config?.ShortcutOverlayElementOpacity);
+            _services.Shortcuts.WheelOpacity = config?.OverlayWheelOpacity ?? 100;
+            _services.Shortcuts.InputWithGame = config?.InputWithGame ?? true;
             _services.Shortcuts.OverlayStyle = OverlayStyles.Parse(config?.ShortcutOverlayStyle);
             _services.Shortcuts.OverlaySlotSwitchEnabled = config?.OverlaySlotSwitchEnabled ?? false;
             _services.Shortcuts.CapturePresetPreviews = config?.CapturePresetPreviews ?? false;
@@ -497,8 +499,10 @@ internal sealed class ConfigurationService(AppServices services)
                 ShortcutPanelHotkeyKey = _services.Shortcuts.HotkeyKey,
                 ShortcutPanelHotkeyEnabled = _services.Shortcuts.HotkeyEnabled,
                 ShortcutInputMode = _services.Shortcuts.InputMode.ToString(),
+                InputWithGame = _services.Shortcuts.InputWithGame ? null : false,
                 ShortcutOverlayOpacity = _services.Shortcuts.OverlayOpacity,
                 ShortcutOverlayElementOpacity = _services.Shortcuts.OverlayElementOpacity,
+                OverlayWheelOpacity = _services.Shortcuts.WheelOpacity == 100 ? null : _services.Shortcuts.WheelOpacity,
                 ShortcutOverlayStyle = OverlayStyles.Name(_services.Shortcuts.OverlayStyle),
                 ShortcutHideUnsupported = _services.Shortcuts.HideUnsupported,
                 OverlaySlotSwitchEnabled = _services.Shortcuts.OverlaySlotSwitchEnabled,

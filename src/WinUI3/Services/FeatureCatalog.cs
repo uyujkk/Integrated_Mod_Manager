@@ -221,6 +221,8 @@ internal static class FeatureCatalog
             null, null, "", "overlay:wheelpresets"),
         new("MouseButtons", 6, PrimarySection.Shortcuts, "\uE962", T("Features.MouseButtons"), T("Features.MouseButtons.Where"), T("Features.MouseButtons.Words"),
             "ShortcutActionHotkeyToggleOverlay", "ShortcutsOverlayExpander", "", null),
+        new("InputWithGame", 6, PrimarySection.Shortcuts, "\uE765", T("Features.InputWithGame"), T("Features.InputWithGame.Where"), T("Features.InputWithGame.Words"),
+            "ShortcutsInputWithGameCard", "ShortcutsSendingExpander", "", null),
         new("RefreshAfterSwitch", 6, PrimarySection.Shortcuts, "\uE72C", T("Features.RefreshAfterSwitch"), T("Features.RefreshAfterSwitch.Where"), T("Features.RefreshAfterSwitch.Words"),
             "ShortcutsRefreshAfterSwitchCard", "ShortcutsSendingExpander", "", null),
         new("OverlayOutfits", 6, PrimarySection.Shortcuts, "\uE77B", T("Features.OverlayOutfits"), T("Features.OverlayOutfits.Where"), T("Features.OverlayOutfits.Words"),

@@ -20,6 +20,11 @@ internal sealed partial class ShortcutPanelService
     private bool _characterCaptureBusy;
     // Following looks at the game right now. That changes nothing, so it keeps neither a hotkey nor a random Mod waiting.
     private bool _lookingAtCharacter;
+    // When the next look is due (Environment.TickCount64), and since when only blank pictures came.
+    private long _nextCharacterLook;
+    private long? _blankSince;
+    // The picture last read as text and what it said: one that did not change is not read again.
+    private (byte[] Feature, int Catalogs, CharacterNameMatch? Match, string Text)? _lastRead;
     private bool _characterAutoSelecting;
     private readonly Dictionary<string, string> _characterPreferredMods = new(StringComparer.OrdinalIgnoreCase);
     // Recognition by name: the text in the region, read by Windows, against each character's folder and catalog names.
@@ -44,15 +49,36 @@ internal sealed partial class ShortcutPanelService
         _services.CharacterCatalog.Loaded += (_, _) => Interlocked.Increment(ref _characterCatalogLoads);
         _shortcuts.CharacterFollowStatus = T("CharacterFollow.NotConfiguredReferencesRemainLocal");
         UpdateCharacterFollowSummary();
+        // Off, or before the next look is due, nothing reaches the window's thread.
         _characterFollowTimer = new System.Threading.Timer(_ =>
-            _dispatcher.TryEnqueue(() => _ = ObserveCharacterAsync()), null, 700, 700);
+        {
+            if (!_shortcuts.CharacterFollowEnabled) return;
+            WatchSquadKeys();
+            if (Environment.TickCount64 >= Volatile.Read(ref _nextCharacterLook)) _dispatcher.TryEnqueue(() => _ = ObserveCharacterAsync());
+        }, null, 100, 30);
     }
+
+    // The pause after a look, in milliseconds: several times what the look itself took, so that a slow screen copy or text
+    // recognition does not take the game's time, and shorter while it is not settled who is in the field. Three looks at a
+    // region that agree are never less than half a second.
+    private static long PauseAfterLook(long took, bool settled, bool squadBar)
+        => (settled, squadBar) switch
+        {
+            (true, true) => Math.Clamp(20 * took, 100, 400),
+            (false, true) => Math.Clamp(8 * took, 100, 250),
+            (true, false) => Math.Clamp(12 * took, 250, 600),
+            _ => Math.Clamp(4 * took, 250, 400)
+        };
 
     // The switch: turning it on needs a region and references, else it turns itself back off.
     private void OnCharacterFollowToggled()
     {
         _characterMatcher.Reset();
         _nameConfirmation.Reset();
+        _squadBar.Forget();
+        (_blankSince, _lastRead, _nextPageRead) = (null, null, 0);
+        Volatile.Write(ref _nextCharacterLook, 0);
+        if (!_shortcuts.CharacterFollowEnabled) _shortcuts.UnnamedCharacter = null;
         if (_shortcuts.CharacterFollowEnabled && !CharacterFollowReady)
         {
             _shortcuts.CharacterFollowEnabled = false;
@@ -127,18 +153,21 @@ internal sealed partial class ShortcutPanelService
     // The one line shown on the folded row.
     private void UpdateCharacterFollowSummary()
     {
+        _shortcuts.CanFollowSquadBar = CanFollowSquadBar;
+        _shortcuts.FollowsSquadBar = FollowsSquadBar;
         _shortcuts.CharacterFollowSummary = _shortcuts.CharacterFollowEnabled
             ? T("CharacterFollow.SummaryFollowing")
+            : FollowsSquadBar ? T("SquadBar.Summary", _characterProfile.Portraits.Count)
             : !CharacterFollowReady ? T("CharacterFollow.SummaryNotSetUp")
             : _characterProfile.References.Count > 0 ? T("CharacterFollow.SummaryReady", _characterProfile.References.Count)
             : T("CharacterFollow.SummaryReadyByName");
     }
 
     /// <summary>
-    /// A region, and a way to tell characters apart in it: saved references, or names Windows can read.
+    /// The squad bar, or a region and a way to tell characters apart in it: saved references, or names Windows can read.
     /// </summary>
-    internal bool CharacterFollowReady => _characterProfile.Region?.IsValid == true
-        && (_characterProfile.References.Count > 0 || CharacterTextReader.IsAvailable);
+    internal bool CharacterFollowReady => FollowsSquadBar || (_characterProfile.Region?.IsValid == true
+        && (_characterProfile.References.Count > 0 || CharacterTextReader.IsAvailable));
 
     private string? SelectedShortcutRole() => _shortcuts.SelectedMod is ShortcutModOption mod ? RoleOf(mod) : null;
 
@@ -152,8 +181,10 @@ internal sealed partial class ShortcutPanelService
         ResetFollowView();
         _characterMatcher.Reset();
         _nameConfirmation.Reset();
+        _squadBar.Forget();
         _regionShowsNames = false;
         _characterNames = null;
+        _shortcuts.UnnamedCharacter = null;
         _characterProfile = new();
         _characterPreferredMods.Clear();
         _characterProfilePath = CharacterFollowProfilePath(repository);
@@ -166,7 +197,8 @@ internal sealed partial class ShortcutPanelService
                 _characterProfile = JsonSerializer.Deserialize<CharacterFollowProfile>(text) ?? new();
             _characterProfile.Normalize();
             foreach (var pair in _characterProfile.PreferredMods) _characterPreferredMods[pair.Key] = pair.Value;
-            _shortcuts.CharacterFollowStatus = T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.References.Count);
+            _shortcuts.CharacterFollowStatus = FollowsSquadBar ? T("SquadBar.Hint")
+                : T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.References.Count);
         }
         catch (Exception ex)
         {
@@ -253,10 +285,22 @@ internal sealed partial class ShortcutPanelService
         try
         {
             string role = SelectedShortcutRole() ?? throw new InvalidOperationException(T("CharacterFollow.SelectAModForThisCharacter"));
-            CharacterScreenRegion region = _characterProfile.Region ?? throw new InvalidOperationException(T("CharacterFollow.SelectAHUDRegionFirst"));
+            bool squadBar = FollowsSquadBar;
+            CharacterScreenRegion region = (squadBar && _shortcuts.SelectedTarget is ShortcutTarget game ? FollowedRegion(game) : _characterProfile.Region)
+                ?? throw new InvalidOperationException(squadBar ? T("CharacterFollow.SelectAGameWindow") : T("CharacterFollow.SelectAHUDRegionFirst"));
             while (_lookingAtCharacter) await Task.Delay(20);
             CharacterFrame frame = await CaptureCharacterReferenceAsync(region);
             if (_services.IsClosing) return;
+            if (squadBar)
+            {
+                // Recognition goes on in any case: what was in the way may be gone at the next look.
+                saved = true;
+                string remembered = RememberPortrait(frame, role);
+                if (_shortcuts.SelectedMod is ShortcutModOption portrayed) _characterPreferredMods[role] = portrayed.Path;
+                if (!fromOverlay) _activate();
+                _shortcuts.CharacterFollowStatus = remembered;
+                return;
+            }
             byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
             if (!CharacterImageMatcher.HasDetail(feature)) throw new InvalidOperationException(T("CharacterFollow.TheRegionIsTooUniformOr"));
             // The picture is kept for the chosen Mod's character. When the game shows another one's name, it would be kept for
@@ -326,9 +370,16 @@ internal sealed partial class ShortcutPanelService
 
     // The character whose name the region shows, once read the same three times; and what to show meanwhile
     // (null keeps the picture matcher's status).
-    private async Task<(string? Role, string? Status)> ReadCharacterNameAsync(CharacterFrame frame)
+    private async Task<(string? Role, string? Status)> ReadCharacterNameAsync(CharacterFrame frame, byte[] feature)
     {
-        (CharacterNameMatch? match, string text) = await FindCharacterNameAsync(frame);
+        // The same picture says the same: reading it is by far the slowest part of a look.
+        int catalogs = Volatile.Read(ref _characterCatalogLoads);
+        if (_lastRead is not { } last || last.Catalogs != catalogs || !CharacterImageMatcher.IsStill(last.Feature, feature))
+        {
+            (CharacterNameMatch? found, string read) = await FindCharacterNameAsync(frame);
+            _lastRead = last = (feature, catalogs, found, read);
+        }
+        (_, _, CharacterNameMatch? match, string text) = last;
         if (match is not null) _regionShowsNames = true;
         // Chinese names, but Windows cannot read Chinese here: say what to install rather than what was misread.
         bool chineseMissing = !_characterText.CanReadChinese && (await CharacterNamesAsync()).Values.Any(list => list.Any(IsChineseName));
@@ -380,61 +431,83 @@ internal sealed partial class ShortcutPanelService
     // The whole of a frame that is already just the region.
     private static readonly CharacterScreenRegion WholeArea = new(0, 0, 1, 1);
 
-    // The overlay's "remember this character": without a region yet, choosing one comes first (in the main window).
+    // The overlay's "remember this character": where a region is needed and there is none yet, choosing one comes first (in the main window).
     private Task RememberCharacterFromOverlayAsync()
-        => _characterProfile.Region?.IsValid == true ? SaveCharacterReferenceAsync(fromOverlay: true) : SelectCharacterRegionAsync();
+        => FollowsSquadBar || _characterProfile.Region?.IsValid == true ? SaveCharacterReferenceAsync(fromOverlay: true) : SelectCharacterRegionAsync();
 
     private async Task ObserveCharacterAsync()
     {
         if (_characterCaptureBusy || _lookingAtCharacter || _wheels > 0 || _services.IsClosing || !_shortcuts.CharacterFollowEnabled
             || _shortcuts.SendInProgress || _shortcuts.SelectedTarget is not ShortcutTarget target
-            || _characterProfile.Region is not CharacterScreenRegion region) return;
+            || FollowedRegion(target) is not CharacterScreenRegion region) return;
         if (!ShortcutInputService.IsTargetForeground(target))
         {
             _characterMatcher.Reset();
+            _squadBar.Reset();
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.WaitingForTheSelectedGameTo");
+            Volatile.Write(ref _nextCharacterLook, Environment.TickCount64 + 300);
             return;
         }
         _lookingAtCharacter = true;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        (bool settled, bool squadBar) = (false, FollowsSquadBar);
         try
         {
             // If our panel covers the chosen HUD region, never match the panel itself.
-            if (_shortcuts.OverlayVisible && _overlay.Window is not null
-                && CharacterScreenCapture.OverlapsRegion(WinRT.Interop.WindowNative.GetWindowHandle(_overlay.Window), target, region))
+            if (CoveredByOverlay(target, region))
             { _characterMatcher.Reset(); _shortcuts.CharacterFollowStatus = T("CharacterFollow.MoveTheOverlayAwayFromThe"); return; }
-            // Only the region is read, not the whole game: far less to copy every 0.7 seconds.
+            // Only the region is read, not the whole game: far less to copy at every look.
             CharacterFrame frame = await Task.Run(() => CharacterScreenCapture.CaptureRegion(target, region, _services.Language.Current));
             if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled) return;
             if (_shortcuts.SelectedTarget is not ShortcutTarget current
                 || current.Handle != target.Handle || current.StartTicks != target.StartTicks)
             { _characterMatcher.Reset(); return; }
-            byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
-            string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
-            string status = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
-                : _characterMatcher.SeesOnlyBlankFrames ? T("CharacterFollow.RegionIsBlank")
-                : _characterMatcher.Undecided is { } two ? T("CharacterFollow.TwoLookAlike", two.First, two.Second)
-                : T("CharacterFollow.WaitingForStableRecognition", confidence);
-            // The name in the region, read as text: it says who it is, while a picture is mostly the scene behind the HUD and
-            // may look alike for two characters. So it is read unless pictures alone have told the shown character here.
-            if (!_characterMatcher.SeesOnlyBlankFrames && CharacterTextReader.IsAvailable
-                && (role is null || _regionShowsNames || !role.Equals(_followView.Recognized, StringComparison.OrdinalIgnoreCase)))
-            {
-                (string? named, string? byName) = await ReadCharacterNameAsync(frame);
-                if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled || !ReferenceEquals(_shortcuts.SelectedTarget, current)) return;
-                if (named is not null || _nameConfirmation.Waiting) (role, status) = (named, byName ?? status);
-                else if (role is null && _characterMatcher.Undecided is null && byName is not null) status = byName;
-            }
-            else _nameConfirmation.Reset();
+            (string? role, string status, string? inField) = squadBar ? await ReadSquadBarAsync(frame, current) : await ReadRegionAsync(frame);
+            // Turned off, or another repository or window chosen meanwhile.
+            if (_services.IsClosing || !_shortcuts.CharacterFollowEnabled || !ReferenceEquals(_shortcuts.SelectedTarget, current) || squadBar != FollowsSquadBar) return;
+            settled = role is not null && role.Equals(_followView.Recognized, StringComparison.OrdinalIgnoreCase);
             string? shown = SelectedShortcutRole();
             string? follow = _followView.Observe(role, shown);
             _shortcuts.CharacterFollowStatus = _followView.Locked && shown is not null ? LockedStatus(shown)
                 : role is not null && _followGuessed is { } guessed && guessed.Equals(shown, StringComparison.OrdinalIgnoreCase) ? GuessedStatus(guessed)
                 : status;
             if (follow is not null) ShowFollowedCharacter(follow);
-            LookForEntrance(role);
+            // Looking at a character's page brings nobody into the field.
+            LookForEntrance(inField);
         }
         catch (Exception ex) { _characterMatcher.Reset(); if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
-        finally { _lookingAtCharacter = false; }
+        finally
+        {
+            _lookingAtCharacter = false;
+            // A hidden bar shows again with the next fight or switch, and a switch has its key.
+            long now = Environment.TickCount64;
+            Volatile.Write(ref _nextCharacterLook, now + (squadBar && _squadBarHidden && !_nameConfirmation.Waiting && now > Volatile.Read(ref _squadKeyRecent)
+                ? 400 : PauseAfterLook(watch.ElapsedMilliseconds, settled, squadBar)));
+        }
+    }
+
+    // Who the region the user drew shows, by the pictures saved for it and the name in it.
+    private async Task<(string? Role, string Status, string? InField)> ReadRegionAsync(CharacterFrame frame)
+    {
+        byte[] feature = CharacterImageMatcher.Extract(frame.Bgra, frame.Width, frame.Height, WholeArea);
+        string? role = _characterMatcher.Observe(feature, CharacterReferences(), out double confidence);
+        _blankSince = _characterMatcher.SeesOnlyBlankFrames ? _blankSince ?? Environment.TickCount64 : null;
+        string status = role is not null ? T("CharacterFollow.CurrentCharacter", role, confidence)
+            // A loading screen is blank for a moment as well.
+            : _blankSince is { } blank && Environment.TickCount64 - blank > 2500 ? T("CharacterFollow.RegionIsBlank")
+            : _characterMatcher.Undecided is { } two ? T("CharacterFollow.TwoLookAlike", two.First, two.Second)
+            : T("CharacterFollow.WaitingForStableRecognition", confidence);
+        // The name in the region, read as text: it says who it is, while a picture is mostly the scene behind the HUD and
+        // may look alike for two characters. So it is read unless pictures alone have told the shown character here.
+        if (!_characterMatcher.SeesOnlyBlankFrames && CharacterTextReader.IsAvailable
+            && (role is null || _regionShowsNames || !role.Equals(_followView.Recognized, StringComparison.OrdinalIgnoreCase)))
+        {
+            (string? named, string? byName) = await ReadCharacterNameAsync(frame, feature);
+            if (named is not null || _nameConfirmation.Waiting) (role, status) = (named, byName ?? status);
+            else if (role is null && _characterMatcher.Undecided is null && byName is not null) status = byName;
+        }
+        else _nameConfirmation.Reset();
+        return (role, status, role);
     }
 
     // The character-follow references of the repository: keyed by character name, with each character's preferred Mod.
@@ -446,6 +519,7 @@ internal sealed partial class ShortcutPanelService
         {
             log.Rekey(_characterProfile.Templates, plan.MapName);
             log.Rekey(_characterProfile.References, plan.MapName);
+            log.Rekey(_characterProfile.Portraits, plan.MapName);
             log.Rekey(_characterPreferredMods, plan.MapName);
             foreach (string role in _characterPreferredMods.Keys.ToArray())
                 log.Rewrite(() => _characterPreferredMods[role], value => _characterPreferredMods[role] = value, plan.MapFullPath);
@@ -458,6 +532,7 @@ internal sealed partial class ShortcutPanelService
         profile.Normalize();
         scratch.Rekey(profile.Templates, plan.MapName);
         scratch.Rekey(profile.References, plan.MapName);
+        scratch.Rekey(profile.Portraits, plan.MapName);
         scratch.Rekey(profile.PreferredMods, plan.MapName);
         foreach (string role in profile.PreferredMods.Keys.ToArray())
             scratch.Rewrite(() => profile.PreferredMods[role], value => profile.PreferredMods[role] = value, plan.MapFullPath);
@@ -480,6 +555,11 @@ internal sealed class CharacterFollowProfile
     // Every character's references, newest last (CharacterImageMatcher.MaxReferencesPerCharacter at most).
     public Dictionary<string, List<byte[]>> References { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> PreferredMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    // Whether the squad bar is followed instead of the region where the game has one; not chosen yet means yes.
+    public bool? SquadBar { get; set; }
+    // The portraits of the squad bar the user named, newest last, and those not to be asked about.
+    public Dictionary<string, List<byte[]>> Portraits { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<byte[]> IgnoredPortraits { get; set; } = [];
 
     /// <summary>
     /// After reading a file: names compared without case, and a character an older version saved only in
@@ -492,8 +572,13 @@ internal sealed class CharacterFollowProfile
         References = new((References ?? []).Where(pair => pair.Value is { Count: > 0 })
             .ToDictionary(pair => pair.Key, pair => pair.Value.Where(reference => reference?.Length == CharacterImageMatcher.FeatureBytes).ToList()),
             StringComparer.OrdinalIgnoreCase);
+        Portraits = new((Portraits ?? []).Select(pair => new KeyValuePair<string, List<byte[]>>(pair.Key, [.. (pair.Value ?? []).Where(IsPortrait)]))
+            .Where(pair => pair.Value.Count > 0), StringComparer.OrdinalIgnoreCase);
+        IgnoredPortraits = [.. (IgnoredPortraits ?? []).Where(IsPortrait)];
         foreach (var (role, reference) in Templates)
             if (!References.ContainsKey(role) && reference?.Length == CharacterImageMatcher.FeatureBytes) References[role] = [reference];
         foreach (string role in References.Where(pair => pair.Value.Count == 0).Select(pair => pair.Key).ToArray()) References.Remove(role);
     }
+
+    private static bool IsPortrait(byte[]? portrait) => portrait?.Length == IntegratedModManager.Core.Online.SquadBar.PortraitBytes;
 }

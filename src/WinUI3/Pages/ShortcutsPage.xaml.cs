@@ -54,8 +54,8 @@ public sealed partial class ShortcutsPage : UserControl
             RenderBindings();
             if (_built) ViewModel.Request(ShortcutPageAction.RefreshLoaderAutoSave);
         });
-        ShortcutOverlayOpacitySlider.Minimum = ShortcutOverlayWindow.MinimumOpacity;
-        foreach (Slider slider in new[] { ShortcutOverlayOpacitySlider, ShortcutOverlayElementOpacitySlider })
+        ShortcutOverlayOpacitySlider.Minimum = ShortcutWheelOpacitySlider.Minimum = ShortcutOverlayWindow.MinimumOpacity;
+        foreach (Slider slider in new[] { ShortcutOverlayOpacitySlider, ShortcutOverlayElementOpacitySlider, ShortcutWheelOpacitySlider })
         {
             slider.Loaded += (_, _) =>
             {
@@ -173,6 +173,9 @@ public sealed partial class ShortcutsPage : UserControl
         AutomationProperties.SetName(ShortcutOverlayOpacitySlider, T("ShortcutPanel.OverlayOpacity"));
         ShortcutsOverlayElementOpacityCard.Header = T("ShortcutPanel.OverlayElementOpacity");
         AutomationProperties.SetName(ShortcutOverlayElementOpacitySlider, T("ShortcutPanel.OverlayElementOpacity"));
+        ShortcutsWheelOpacityCard.Header = T("ShortcutPanel.WheelOpacity");
+        ShortcutsWheelOpacityCard.Description = T("ShortcutPanel.WheelOpacityHint");
+        AutomationProperties.SetName(ShortcutWheelOpacitySlider, T("ShortcutPanel.WheelOpacity"));
         ShortcutsOverlayTextColorCard.Header = T("ShortcutPanel.OverlayTextColor");
         AutomationProperties.SetName(ShortcutOverlayTextColorButton, T("ShortcutPanel.OverlayTextColor"));
         ShortcutOverlayTextColorPresetsTextBlock.Text = T("ShortcutPanel.Presets");
@@ -197,15 +200,19 @@ public sealed partial class ShortcutsPage : UserControl
         ShortcutsFollowExpander.Header = T("CharacterFollow.Title");
         SetToggleText(ShortcutCharacterFollowToggle, T("CharacterFollow.AutomaticallyFollowCharacterShortcuts"));
         ToolTipService.SetToolTip(ShortcutCharacterFollowToggle, T("CharacterFollow.AutomaticallyFollowCharacterShortcuts"));
-        ShortcutsFollowSetupCard.Description = T("CharacterFollow.SelectAHUDRegionThatChanges");
+        ShortcutsFollowSquadBarCard.Header = T("SquadBar.Title");
+        ShortcutsFollowSquadBarCard.Description = T("SquadBar.Hint");
+        SetToggleText(ShortcutFollowSquadBarToggle, T("SquadBar.Title"));
         ShortcutCharacterFollowLockButton.Content = T("CharacterFollow.Lock");
         ToolTipService.SetToolTip(ShortcutCharacterFollowLockButton, T("CharacterFollow.LockHint"));
         ShortcutSelectRegionButton.Content = T("CharacterFollow.SelectHUDRegion");
-        ShortcutSaveReferenceButton.Content = T("CharacterFollow.SaveCharacterReference");
 
         ShortcutsSendingExpander.Header = T("ShortcutPanel.SendingSettings");
         ShortcutsShaderCacheCard.Header = T("ShaderCache.Title");
         SetToggleText(ShortcutShaderCacheToggle, T("ShaderCache.Title"));
+        ShortcutsInputWithGameCard.Header = T("InputWithGame.Title");
+        ShortcutsInputWithGameCard.Description = T("InputWithGame.Hint");
+        SetToggleText(ShortcutInputWithGameToggle, T("InputWithGame.Title"));
         ShortcutsRefreshAfterSwitchCard.Header = T("RefreshAfterSwitch.Title");
         SetToggleText(ShortcutRefreshAfterSwitchToggle, T("RefreshAfterSwitch.Title"));
         ShortcutsInputModeCard.Header = T("ShortcutPanel.InputMethod");
@@ -259,6 +266,12 @@ public sealed partial class ShortcutsPage : UserControl
         ViewModel.OverlayOpacity = (int)Math.Round(e.NewValue);
     }
 
+    private void OnWheelOpacityChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_syncing || !_liveSliders.Contains(ShortcutWheelOpacitySlider) || (int)Math.Round(e.NewValue) == ViewModel.WheelOpacity) return;
+        ViewModel.WheelOpacity = (int)Math.Round(e.NewValue);
+    }
+
     private void OnOverlayElementOpacityChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (_syncing || !_liveSliders.Contains(ShortcutOverlayElementOpacitySlider) || (int)Math.Round(e.NewValue) == ViewModel.OverlayElementOpacity) return;
@@ -290,6 +303,7 @@ public sealed partial class ShortcutsPage : UserControl
     {
         if (_syncing || sender is not ToggleSwitch toggle) return;
         if (toggle == ShortcutOverlayAutoContrastToggle) ViewModel.OverlayAutoContrast = toggle.IsOn;
+        else if (toggle == ShortcutInputWithGameToggle) ViewModel.InputWithGame = toggle.IsOn;
         else if (toggle == ShortcutRefreshAfterSwitchToggle) ViewModel.RefreshAfterSwitch = toggle.IsOn;
         else if (toggle == ShortcutSlotSwitchToggle) ViewModel.OverlaySlotSwitchEnabled = toggle.IsOn;
         else if (toggle == ShortcutCompactSlotsToggle) ViewModel.OverlayCompactSlots = toggle.IsOn;
@@ -322,6 +336,13 @@ public sealed partial class ShortcutsPage : UserControl
     private void OnCharacterFollowLockClicked(object sender, RoutedEventArgs e)
     {
         ViewModel.CharacterFollowLocked = ShortcutCharacterFollowLockButton.IsChecked == true;
+        SyncOverlaySettings();
+    }
+
+    private void OnFollowSquadBarToggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        ViewModel.Request(ShortcutPageAction.FollowSquadBar, ShortcutFollowSquadBarToggle.IsOn);
         SyncOverlaySettings();
     }
 
@@ -444,8 +465,12 @@ public sealed partial class ShortcutsPage : UserControl
                 break;
             case nameof(ShortcutPageViewModel.OverlayOpacity):
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
+            case nameof(ShortcutPageViewModel.WheelOpacity):
+            case nameof(ShortcutPageViewModel.CanFollowSquadBar):
+            case nameof(ShortcutPageViewModel.FollowsSquadBar):
             case nameof(ShortcutPageViewModel.OverlayStyle):
             case nameof(ShortcutPageViewModel.OverlayTextColor):
+            case nameof(ShortcutPageViewModel.InputWithGame):
             case nameof(ShortcutPageViewModel.RefreshAfterSwitch):
             case nameof(ShortcutPageViewModel.CanRefreshAfterSwitch):
             case nameof(ShortcutPageViewModel.OverlayAutoContrast):
@@ -494,12 +519,14 @@ public sealed partial class ShortcutsPage : UserControl
         {
             ShortcutOverlayOpacitySlider.Value = ViewModel.OverlayOpacity;
             ShortcutOverlayElementOpacitySlider.Value = ViewModel.OverlayElementOpacity;
+            ShortcutWheelOpacitySlider.Value = ViewModel.WheelOpacity;
             ShortcutOverlayStylePicker.SelectedIndex = (int)ViewModel.OverlayStyle;
             Windows.UI.Color color = ShortcutOverlayController.ParseTextColor(ViewModel.OverlayTextColor);
             ShortcutOverlayTextColorSwatch.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
             ShortcutOverlayTextColorTextBlock.Text = ViewModel.OverlayTextColor;
             if (ShortcutOverlayTextColorPicker.Color != color) ShortcutOverlayTextColorPicker.Color = color;
             ShortcutOverlayAutoContrastToggle.IsOn = ViewModel.OverlayAutoContrast;
+            ShortcutInputWithGameToggle.IsOn = ViewModel.InputWithGame;
             ShortcutRefreshAfterSwitchToggle.IsOn = ViewModel.RefreshAfterSwitch;
             ShortcutsRefreshAfterSwitchCard.IsEnabled = ViewModel.CanRefreshAfterSwitch;
             ShortcutsRefreshAfterSwitchCard.Description = T(ViewModel.CanRefreshAfterSwitch ? "RefreshAfterSwitch.Hint" : "RefreshAfterSwitch.NotChecked");
@@ -511,6 +538,11 @@ public sealed partial class ShortcutsPage : UserControl
             ShortcutCharacterFollowLockButton.IsEnabled = ViewModel.CharacterFollowEnabled;
             ShortcutCharacterFollowLockButton.IsChecked = ViewModel.CharacterFollowLocked;
             ShortcutsFollowExpander.Description = ViewModel.CharacterFollowSummary;
+            ShortcutsFollowSquadBarCard.Visibility = ViewModel.CanFollowSquadBar ? Visibility.Visible : Visibility.Collapsed;
+            ShortcutFollowSquadBarToggle.IsOn = ViewModel.FollowsSquadBar;
+            // With the squad bar a region is only where a character's page shows the name, and seldom has to be drawn.
+            ShortcutSaveReferenceButton.Content = ViewModel.FollowsSquadBar ? T("Overlay.RememberCharacter") : T("CharacterFollow.SaveCharacterReference");
+            ShortcutsFollowSetupCard.Description = ViewModel.FollowsSquadBar ? T("SquadBar.NameHint") : T("CharacterFollow.SelectAHUDRegionThatChanges");
             ShortcutsFollowStatusCard.Header = ViewModel.CharacterFollowStatus;
             if (!ReferenceEquals(ShortcutAutoSavePicker.ItemsSource, ViewModel.LoaderAutoSaveChoices)) ShortcutAutoSavePicker.ItemsSource = ViewModel.LoaderAutoSaveChoices;
             ShortcutAutoSavePicker.SelectedItem = ViewModel.LoaderAutoSaveChoices.FirstOrDefault(choice => choice.Seconds == ViewModel.LoaderAutoSaveSeconds);

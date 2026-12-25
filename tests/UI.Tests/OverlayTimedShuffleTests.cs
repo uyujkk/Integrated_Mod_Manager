@@ -26,6 +26,10 @@ public sealed class OverlayTimedShuffleTests
     }).Start();
 
     private static string Loaded(AppSession app) => string.Join(",", Directory.GetDirectories(Path.Combine(app.TestData, "Loader", "Mods")).Select(path => Path.GetFileName(path)!).Order());
+    // Another Mod is there now. For a moment the one before still is, under the name it gets before it is deleted.
+    private static bool IsAnother(AppSession app, string before)
+        => Loaded(app) is { Length: > 0 } now && now != before && !now.Contains("DISABLED ", StringComparison.Ordinal);
+
     private static AutomationElement? Find(Window overlay, string id) => overlay.FindFirstDescendant(cf => cf.ByAutomationId(id));
     private static string Text(Window overlay) => Find(overlay, "OverlayTimedShuffleText") is { IsOffscreen: false } text ? text.Properties.Name.ValueOrDefault ?? string.Empty : string.Empty;
 
@@ -84,9 +88,9 @@ public sealed class OverlayTimedShuffleTests
         }
 
         string first = Loaded(app);
-        WaitUntil(() => Loaded(app) is { Length: > 0 } now && now != first, "a first Mod", State);
+        WaitUntil(() => IsAnother(app, first), "a first Mod", State);
         string second = Loaded(app);
-        WaitUntil(() => Loaded(app) is { Length: > 0 } now && now != second, "another Mod", State);
+        WaitUntil(() => IsAnother(app, second), "another Mod", State);
         WaitUntil(() => Refreshes() >= 2, "a refresh for each", State);
 
         Find(overlay, "OverlayTimedShufflePause")!.Click();
@@ -106,7 +110,7 @@ public sealed class OverlayTimedShuffleTests
         string away = Loaded(app);
         ToTheGame();
         var back = Stopwatch.StartNew();
-        WaitUntil(() => Loaded(app) is { Length: > 0 } now && now != away, "on again in the game", State);
+        WaitUntil(() => IsAnother(app, away), "on again in the game", State);
         Assert.True(back.ElapsedMilliseconds > (Seconds - 2) * 1000, $"made up for what was missed after {back.ElapsedMilliseconds} ms");
 
         Find(overlay, "OverlayTimedShuffleStop")!.Click();

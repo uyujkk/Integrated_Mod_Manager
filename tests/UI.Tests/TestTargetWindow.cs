@@ -14,11 +14,12 @@ internal sealed class TestTargetWindow : IDisposable
     /// <summary>
     /// Opens the window; with <paramref name="keyLog"/>, each key it gets is written there, one per line. With
     /// <paramref name="picture"/>, it paints what that file names and repaints when the file changes: A is white on the
-    /// left, B white at the top, anything else a chequerboard. With <paramref name="hidePointer"/> the pointer is not
+    /// left, B white at the top, the path of a picture that one, anything else a chequerboard. With <paramref name="client"/> its
+    /// inside has that size. With <paramref name="hidePointer"/> the pointer is not
     /// shown over it, as in a game that turns the view with the mouse. <paramref name="program"/> is a copy of PowerShell with a
     /// game's name, for what looks at the game's process.
     /// </summary>
-    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null)
+    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null, System.Drawing.Size? client = null)
     {
         string logKeys = keyLog is null ? string.Empty
             : $"$k = New-Object IO.StreamWriter (New-Object IO.FileStream ('{keyLog}', [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite, Delete')); "
@@ -31,10 +32,12 @@ internal sealed class TestTargetWindow : IDisposable
             + "$f.Add_Paint({ $g = $_.Graphics; $w = $f.ClientSize.Width; $h = $f.ClientSize.Height; $k = [System.Drawing.Brushes]::Black; $l = [System.Drawing.Brushes]::White; "
             + "$x = [int]($w / 2); $y = [int]($h / 2); $g.FillRectangle($k, 0, 0, $w, $h); "
             + "if ($script:p -eq 'A') { $g.FillRectangle($l, 0, 0, $x, $h) } elseif ($script:p -eq 'B') { $g.FillRectangle($l, 0, 0, $w, $y) } "
+            + "elseif ($script:p.EndsWith('.png')) { $i = [System.Drawing.Image]::FromFile($script:p); $g.DrawImage($i, 0, 0, $w, $h); $i.Dispose() } "
             + "else { $g.FillRectangle($l, 0, 0, $x, $y); $g.FillRectangle($l, $x, $y, $w, $h) } }); ";
+        string inside = client is { } size ? $"$f.ClientSize = New-Object System.Drawing.Size({size.Width}, {size.Height}); " : string.Empty;
         string pointer = hidePointer ? "[System.Windows.Forms.Cursor]::Hide(); " : string.Empty;
         string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
-            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {logKeys}{paint}{pointer}[System.Windows.Forms.Application]::Run($f)";
+            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {inside}{logKeys}{paint}{pointer}[System.Windows.Forms.Application]::Run($f)";
         var process = Process.Start(new ProcessStartInfo(program ?? "powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
         { UseShellExecute = false, CreateNoWindow = true })!;
         var window = new TestTargetWindow(process);

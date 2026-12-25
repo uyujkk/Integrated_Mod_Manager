@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Numerics;
 using IntegratedModManager.Core.Layout;
 using IntegratedModManager.Core.Presets;
@@ -11,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 
@@ -44,7 +46,13 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     private readonly Dictionary<DetectedModShortcut, Button> _bindingControls = new();
     private readonly List<(SpriteVisual Visual, DropShadow Shadow)> _textShadows = [];
     private OverlayLook? _look;
-    private Slider? _opacitySlider;
+    private Slider? _opacitySlider, _wheelOpacitySlider;
+    // The question who a portrait is: built once and only filled anew, and the portrait its list was opened for.
+    private StackPanel? _unnamedPanel, _unnamedLikely;
+    private Border? _unnamedPicture;
+    private ScrollViewer? _unnamedLikelyRow;
+    private ComboBox? _unnamedOthers;
+    private UnnamedCharacter? _unnamedChoosing;
     private bool _opacitySyncing;
     private ComboBox? _modPicker, _targetPicker;
     private ToggleSwitch? _sendSwitch, _followSwitch;
@@ -205,7 +213,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                     Window = null; _shortcuts.OverlayVisible = false; _clickThrough = false;
                     _guideMotion?.Stop(); _guideMotion = null;
                     _guideLayer = null; _guideIndex = -1; _firstGuide = false;
-                    _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
+                    _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = _wheelOpacitySlider = null;
                     _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
                 };
                 Window.SetBackgroundOpacity(_shortcuts.OverlayOpacity);
@@ -320,7 +328,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _look = null;
         _clickThrough = false;
         Window = null; _shortcuts.OverlayVisible = false;
-        _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = null;
+        _buttonList = null; _scroll = null; _bindings = []; _opacitySlider = _wheelOpacitySlider = null;
         _pages.Clear(); _pageOffsets.Clear(); _modsPanel = null; _pageBar = null; _modPictures.Clear();
         old?.Close();
         _bindingControls.Clear();
@@ -367,6 +375,14 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
                 break;
             case nameof(ShortcutPageViewModel.OverlayElementOpacity):
                 ApplyAppearance();
+                break;
+            case nameof(ShortcutPageViewModel.WheelOpacity):
+                _opacitySyncing = true;
+                try { if (_wheelOpacitySlider is not null) _wheelOpacitySlider.Value = _shortcuts.WheelOpacity; }
+                finally { _opacitySyncing = false; }
+                break;
+            case nameof(ShortcutPageViewModel.UnnamedCharacter):
+                UpdateUnnamed();
                 break;
             case nameof(ShortcutPageViewModel.OverlayStyle):
                 Rebuild();
@@ -428,6 +444,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             case nameof(ShortcutPageViewModel.CharacterFollowEnabled):
             case nameof(ShortcutPageViewModel.CharacterFollowLocked):
             case nameof(ShortcutPageViewModel.CharacterFollowStatus):
+            case nameof(ShortcutPageViewModel.FollowsSquadBar):
                 UpdateFollow();
                 break;
             case nameof(ShortcutPageViewModel.HotkeyEnabled):
@@ -573,11 +590,16 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             SetClickThrough(true);
         };
         menu.Children.Add(_clickThroughButton);
-        _opacitySlider = CreateOpacitySlider();
+        _opacitySlider = CreateOpacitySlider(() => _shortcuts.OverlayOpacity, value => _shortcuts.OverlayOpacity = value);
         _opacitySlider.Header = T("ShortcutPanel.Opacity");
         AutomationProperties.SetAutomationId(_opacitySlider, "OverlayOpacitySlider");
         ToolTipService.SetToolTip(_opacitySlider, T("ShortcutPanel.OverlayBackgroundOpacity"));
         menu.Children.Add(_opacitySlider);
+        _wheelOpacitySlider = CreateOpacitySlider(() => _shortcuts.WheelOpacity, value => _shortcuts.WheelOpacity = value);
+        _wheelOpacitySlider.Header = T("ShortcutPanel.WheelOpacity");
+        AutomationProperties.SetAutomationId(_wheelOpacitySlider, "OverlayWheelOpacitySlider");
+        ToolTipService.SetToolTip(_wheelOpacitySlider, T("ShortcutPanel.WheelOpacityHint"));
+        menu.Children.Add(_wheelOpacitySlider);
         var refresh = new Button { Content = T("ShortcutPanel.ReloadINI"), HorizontalAlignment = HorizontalAlignment.Stretch, AllowFocusOnInteraction = false, Style = MenuButton };
         AutomationProperties.SetAutomationId(refresh, "OverlayRefreshButton");
         refresh.Click += (_, _) =>
@@ -815,12 +837,12 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         return button;
     }
 
-    private Slider CreateOpacitySlider()
+    private Slider CreateOpacitySlider(Func<int> read, Action<int> write)
     {
         var slider = new Slider
         {
             Minimum = ShortcutOverlayWindow.MinimumOpacity, Maximum = 100, StepFrequency = 5,
-            SmallChange = 5, Value = _shortcuts.OverlayOpacity
+            SmallChange = 5, Value = read()
         };
         // WinUI raises ValueChanged while the template loads (observed resetting to the minimum);
         // only react to changes after the slider is live, and restore the saved value first.
@@ -828,13 +850,13 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         slider.Loaded += (_, _) =>
         {
             if (live) return;
-            slider.Value = _shortcuts.OverlayOpacity;
+            slider.Value = read();
             live = true;
         };
         slider.ValueChanged += (_, e) =>
         {
-            if (!live || _opacitySyncing || (int)Math.Round(e.NewValue) == _shortcuts.OverlayOpacity) return;
-            _shortcuts.OverlayOpacity = (int)Math.Round(e.NewValue);
+            if (!live || _opacitySyncing || (int)Math.Round(e.NewValue) == read()) return;
+            write((int)Math.Round(e.NewValue));
         };
         return slider;
     }
@@ -1270,6 +1292,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
 
     // On: the Mod follows the character the game shows (ShortcutPanelService.CharacterFollow). "Remember" saves what the
     // game shows now as one more reference of the chosen Mod's character, then turns recognition on.
+    private Button? _rememberButton;
+
     private Grid BuildFollowRow()
     {
         _followSwitch = new ToggleSwitch
@@ -1279,7 +1303,6 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         };
         AutomationProperties.SetAutomationId(_followSwitch, "OverlayFollowSwitch");
         AutomationProperties.SetName(_followSwitch, T("CharacterFollow.AutomaticallyFollowCharacterShortcuts"));
-        ToolTipService.SetToolTip(_followSwitch, T("Overlay.RecognizeCharacterHint"));
         _followSwitch.Toggled += (_, _) =>
         {
             if (_syncing || _followSwitch.IsOn == _shortcuts.CharacterFollowEnabled) return;
@@ -1290,7 +1313,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         remember.Foreground = TextBrush;
         remember.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(remember, "OverlayRememberCharacterButton");
-        ToolTipService.SetToolTip(remember, T("Overlay.RememberCharacterHint"));
+        _rememberButton = remember;
         // The view stays on its character while recognition goes on (OV-07); the icon takes the toggle's own colour.
         var followLock = _followLock = new ToggleButton
         {
@@ -1321,7 +1344,13 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         Grid.SetRow(state, 1);
         Grid.SetColumnSpan(state, 2);
         row.Children.Add(_followSwitch); row.Children.Add(remember); row.Children.Add(state);
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _unnamedPanel = CreateUnnamedPanel();
+        Grid.SetRow(_unnamedPanel, 2);
+        Grid.SetColumnSpan(_unnamedPanel, 2);
+        row.Children.Add(_unnamedPanel);
         UpdateFollow();
+        UpdateUnnamed();
         return row;
     }
 
@@ -1348,6 +1377,94 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         }
         finally { _syncing = syncing; }
         _followStatus.Text = _shortcuts.CharacterFollowStatus;
+        ToolTipService.SetToolTip(_followSwitch, _shortcuts.FollowsSquadBar ? T("SquadBar.Hint") : T("Overlay.RecognizeCharacterHint"));
+        if (_rememberButton is not null) ToolTipService.SetToolTip(_rememberButton, _shortcuts.FollowsSquadBar ? T("SquadBar.RememberHint") : T("Overlay.RememberCharacterHint"));
+    }
+
+    // A portrait of the squad bar nobody knows yet: its picture and the characters, one click to name it. Those with an enabled
+    // Mod are buttons, being the likely ones; the others are in a list. Nothing has to be answered: the view just stays.
+    // The parts stay for as long as the panel does: taking a list away that has just been used ended the app.
+    private StackPanel CreateUnnamedPanel()
+    {
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+        AutomationProperties.SetAutomationId(panel, "OverlayUnnamed");
+        var ignore = ActionButton(T("SquadBar.Ignore"), () => Name(_shortcuts.UnnamedCharacter, null));
+        ignore.Foreground = TextBrush;
+        AutomationProperties.SetAutomationId(ignore, "OverlayUnnamedIgnore");
+        ToolTipService.SetToolTip(ignore, T("SquadBar.IgnoreHint"));
+        var question = new TextBlock { Text = T("SquadBar.Who"), FontSize = 12, Foreground = TextBrush, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(question, "OverlayUnnamedText");
+        var head = new Grid { ColumnSpacing = 8 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _unnamedPicture = new Border { Width = 52, Height = 48, CornerRadius = Look.PictureCorner, VerticalAlignment = VerticalAlignment.Center };
+        Border words = Label(question);
+        words.VerticalAlignment = ignore.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(words, 1);
+        Grid.SetColumn(ignore, 2);
+        head.Children.Add(_unnamedPicture);
+        head.Children.Add(words);
+        head.Children.Add(ignore);
+        panel.Children.Add(head);
+
+        _unnamedLikely = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        _unnamedLikelyRow = new ScrollViewer
+        {
+            Content = _unnamedLikely, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        panel.Children.Add(_unnamedLikelyRow);
+
+        ComboBox others = _unnamedOthers = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(others, "OverlayUnnamedOthers");
+        AutomationProperties.SetName(others, T("SquadBar.Others"));
+        // The portrait it was opened for: another one may be controlled by the time a name is chosen.
+        others.DropDownOpened += (_, _) => _unnamedChoosing = _shortcuts.UnnamedCharacter;
+        others.DropDownClosed += (_, _) =>
+        {
+            (UnnamedCharacter? asked, _unnamedChoosing) = (_unnamedChoosing, null);
+            string? role = others.SelectedItem as string;
+            others.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (role is not null) Name(asked, role);
+                UpdateUnnamed();
+            });
+        };
+        panel.Children.Add(others);
+        return panel;
+
+        void Name(UnnamedCharacter? unnamed, string? role) { if (unnamed is not null) _actions.NameCharacter(unnamed, role); }
+    }
+
+    private void UpdateUnnamed()
+    {
+        // Not while a name is being chosen.
+        if (_unnamedPanel is not { } panel || _unnamedPicture is null || _unnamedLikely is null || _unnamedLikelyRow is null || _unnamedOthers is not { IsDropDownOpen: false }) return;
+        panel.Visibility = _shortcuts.UnnamedCharacter is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_shortcuts.UnnamedCharacter is { } unnamed)
+        {
+            var bitmap = new WriteableBitmap(unnamed.Width, unnamed.Height);
+            using (Stream pixels = bitmap.PixelBuffer.AsStream()) pixels.Write(unnamed.Bgra, 0, unnamed.Bgra.Length);
+            _unnamedPicture.Background = new ImageBrush { ImageSource = bitmap, Stretch = Stretch.UniformToFill };
+
+            IReadOnlyList<(string Role, bool Enabled)> roles = _actions.CharactersToName();
+            _unnamedLikely.Children.Clear();
+            foreach ((string role, _) in roles.Where(item => item.Enabled))
+            {
+                var button = ActionButton(role, () => _actions.NameCharacter(unnamed, role));
+                button.Foreground = TextBrush;
+                AutomationProperties.SetAutomationId(button, "OverlayUnnamedRole");
+                _unnamedLikely.Children.Add(button);
+            }
+            _unnamedLikelyRow.Visibility = _unnamedLikely.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            string[] others = [.. roles.Where(item => !item.Enabled).Select(item => item.Role)];
+            _unnamedOthers.SelectedIndex = -1;
+            _unnamedOthers.ItemsSource = others;
+            _unnamedOthers.PlaceholderText = _unnamedLikely.Children.Count > 0 ? T("SquadBar.Others") : T("SquadBar.All");
+            _unnamedOthers.Visibility = others.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        QueueFit();
     }
 
     // ---- State slots (hot switching) ----

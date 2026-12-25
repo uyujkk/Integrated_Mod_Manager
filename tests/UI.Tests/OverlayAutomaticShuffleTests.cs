@@ -23,6 +23,10 @@ public sealed class OverlayAutomaticShuffleTests
     }).Start();
 
     private static string Loaded(AppSession app) => string.Join(",", Directory.GetDirectories(Path.Combine(app.TestData, "Loader", "Mods")).Select(path => Path.GetFileName(path)!).Order());
+    // Another Mod is there now. For a moment the one before still is, under the name it gets before it is deleted.
+    private static bool IsAnother(AppSession app, string before)
+        => Loaded(app) is { Length: > 0 } now && now != before && !now.Contains("DISABLED ", StringComparison.Ordinal);
+
     private static AutomationElement? Find(Window overlay, string id) => overlay.FindFirstDescendant(cf => cf.ByAutomationId(id));
 
     private static void WaitUntil(Func<bool> condition, string what, Func<string>? state = null, int seconds = 25)
@@ -90,7 +94,7 @@ public sealed class OverlayAutomaticShuffleTests
         for (int start = 0; start < 2; start++)
         {
             app.Restart();
-            WaitUntil(() => Loaded(app) is { Length: > 0 } now && now != before, $"another Mod at start {start + 1}", () => $"loaded {Loaded(app)}; errors {string.Join(" / ", app.Errors())}");
+            WaitUntil(() => IsAnother(app, before), $"another Mod at start {start + 1}", () => $"loaded {Loaded(app)}; errors {string.Join(" / ", app.Errors())}");
             before = Loaded(app);
             Thread.Sleep(6000);
             Assert.Equal(before, Loaded(app));
@@ -135,11 +139,11 @@ public sealed class OverlayAutomaticShuffleTests
             using (TestTargetWindow.Start(keyLog, program: game))
             {
                 TestTargetWindow.BringToFront(500, 400);
-                WaitUntil(() => Loaded(app) is { Length: > 0 } now && now != before, $"another Mod at start {start}", State, seconds: 45);
+                WaitUntil(() => IsAnother(app, before), $"another Mod at start {start}", State, seconds: 45);
                 before = Loaded(app);
                 WaitUntil(() => Refreshes() == start, "its refresh", State);
                 Thread.Sleep(8000);
-                Assert.True(Loaded(app) == before && Refreshes() == start, "changed again for the same start — " + State());
+                Assert.True(Loaded(app) == before && Refreshes() == start, $"changed again for the same start, from {before} — " + State());
             }
             // The same start would be a restart of the game itself within a minute.
             if (start == 1) Thread.Sleep(45_000);
@@ -174,6 +178,8 @@ public sealed class OverlayAutomaticShuffleTests
             string name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.ToUpperInvariant())))[..24];
             File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(session.AppFolder, "character-references")).FullName, name + ".json"), new JsonObject
             {
+                // By the pictures of a region, not by the squad bar (OverlaySquadBarTests).
+                ["SquadBar"] = false,
                 ["Region"] = new JsonObject { ["X"] = .25, ["Y"] = .25, ["Width"] = .5, ["Height"] = .5 },
                 ["References"] = new JsonObject
                 {
@@ -225,7 +231,7 @@ public sealed class OverlayAutomaticShuffleTests
         File.WriteAllText(picture, "A");
         Thread.Sleep(Math.Max(6000, cooldown * 1000 + 1000 - (int)since.ElapsedMilliseconds));
         File.WriteAllText(picture, "B");
-        WaitUntil(() => Loaded(app) is { Length: > 0 } now && now != first, "another Mod after the cooldown", State);
+        WaitUntil(() => IsAnother(app, first), "another Mod after the cooldown", State);
         string second = Loaded(app);
         WaitUntil(() => Refreshes() == 2, "its refresh", State);
 
