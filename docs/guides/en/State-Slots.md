@@ -1,10 +1,10 @@
 # Single-Mod State Slots
 
-> For 4.8.6 (state slots exist since 4.7). [中文](../zh-CN/状态槽位.md) · [User guide](./User-Guide.md)
+> For 4.8.6 and later, pictures from 5.0.0 (state slots exist since 4.7). [中文](../zh-CN/状态槽位.md) · [User guide](./User-Guide.md)
 
 Many Mods keep their look (outfit, hair, accessories) in `global persist` variables, and the loader stores the current values in `d3dx_user.ini`. State slots save those values for **one Mod** as named sets you can switch back to.
 
-<img src="../../assets/screenshots/state-slots-v4.8.6.png" width="300" alt="State Slots tab: the loader parameter file, the Everyday slot marked current with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
+<img src="../../assets/screenshots/state-slots-v5.0.0.png" width="300" alt="State Slots tab: the loader parameter file, the Everyday slot marked current with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
 
 ## Saving a slot
 

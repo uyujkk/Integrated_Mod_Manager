@@ -103,7 +103,13 @@ public sealed class ExternalReviewSlotTests : IDisposable
     {
         string follow = File.ReadAllText(Path.Combine(ExternalReviewBackupTests.RepositoryRoot(), "src", "WinUI3", "Services", "Shortcuts", "ShortcutPanelService.CharacterFollow.cs"));
         Assert.DoesNotContain("2 * 1024 * 1024", follow, StringComparison.Ordinal);
-        Assert.Contains("CharacterFollowProfileFile.Read(_characterProfilePath)", follow, StringComparison.Ordinal);
+        Assert.Contains("CharacterFollowProfileFile.Read(path)", follow, StringComparison.Ordinal);
+        // Why it could not be read is kept together with the empty settings that stand in for it.
+        Assert.Contains("(_characterProfile, _characterProfilePath, _characterProfileUnread) = (profile, path, unread);", follow, StringComparison.Ordinal);
+        // Remembering the switch saves through the same guard, and does not try to in that case.
+        string remember = follow[follow.IndexOf("private void RememberFollowing(", StringComparison.Ordinal)..follow.IndexOf("private void SaveCharacterFollowProfile()", StringComparison.Ordinal)];
+        Assert.Contains("_characterProfileUnread is not null) return;", remember, StringComparison.Ordinal);
+        Assert.DoesNotContain("CharacterFollowProfileFile.Write(", remember, StringComparison.Ordinal);
         Assert.Contains("CharacterFollowProfileFile.Write(_characterProfilePath", follow, StringComparison.Ordinal);
         string save = follow[follow.IndexOf("private void SaveCharacterFollowProfile()", StringComparison.Ordinal)..];
         Assert.True(save.IndexOf("if (_characterProfileUnread is not null) throw", StringComparison.Ordinal) is > 0 and var guard

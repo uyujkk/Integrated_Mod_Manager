@@ -66,6 +66,17 @@ public sealed class OverlayInputWithGameTests
         Thread.Sleep(1500);
         Assert.True(TestTargetWindow.IsInFront, State());
         Assert.False(Sends(), "on again while the game stayed in front");
+        // Neither does searching for a Mod, for which the overlay takes the keyboard, bring it back.
+        AppSession.ShowOverlayPage(overlay!, "OverlayModsTab");
+        AppSession.ClickWhenReachable(() => overlay!.FindFirstDescendant(cf => cf.ByAutomationId("OverlayModSearch")), "The search box");
+        WaitUntil(() => !TestTargetWindow.IsInFront, "the overlay in front", State);
+        Thread.Sleep(600);
+        Keyboard.Type("modb");
+        WaitUntil(() => AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayModSearch"), "the search box").Patterns.Value.Pattern.Value.Value == "modb",
+            "typed into the search box", State);
+        ToTheGame();
+        Thread.Sleep(1500);
+        Assert.False(Sends(), "on again after searching on the overlay");
         ToTheManager();
         Assert.False(Sends(), "on without the game");
         ToTheGame();

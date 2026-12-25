@@ -1,12 +1,12 @@
 # Combination Presets and Bundles
 
-> For 4.8.6. [中文](../zh-CN/组合预设.md) · [User guide](./User-Guide.md)
+> For 4.8.6 and later; pictures from 5.0.0. [中文](../zh-CN/组合预设.md) · [User guide](./User-Guide.md)
 
 A combination preset records **which Mods are enabled** in the current repository, optionally with those Mods' values from `d3dx_user.ini`. Restoring brings back the Mod set first, then writes the values. A bundle exports a preset together with its Mod files so it can be installed in another repository.
 
 To keep several sets of values for **one Mod**, use [state slots](./State-Slots.md) instead.
 
-![Combination presets: two sample presets under My Presets, the selected preset's Mods and saved-value counts in the middle, Save & Restore on the right; Export Bundle, Install Bundle, Share preset and Import shared preset above](../../assets/screenshots/combination-presets-v4.8.6.png)
+![Combination presets: two sample presets under My Presets, the selected preset's Mods and saved-value counts in the middle, Save & Restore on the right; Export Bundle, Install Bundle, Share preset and Import shared preset above](../../assets/screenshots/combination-presets-v5.0.0.png)
 
 ## Saving a combination
 

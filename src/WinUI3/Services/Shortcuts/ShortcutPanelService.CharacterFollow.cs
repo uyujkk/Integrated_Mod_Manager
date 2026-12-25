@@ -81,10 +81,11 @@ internal sealed partial class ShortcutPanelService
         if (!_shortcuts.CharacterFollowEnabled) _shortcuts.UnnamedCharacter = null;
         if (_shortcuts.CharacterFollowEnabled && !CharacterFollowReady)
         {
-            _shortcuts.CharacterFollowEnabled = false;
+            PauseFollow();
             _shortcuts.CharacterFollowStatus = T("CharacterFollow.SelectARegionAndSaveReferences");
             return;
         }
+        RememberFollowing(_shortcuts.CharacterFollowEnabled);
         ResetFollowView();
         // Off, the display duplication is given back (the system allows only four at a time).
         if (!_shortcuts.CharacterFollowEnabled) DesktopDuplicationCapture.Shared.Release();
@@ -177,39 +178,79 @@ internal sealed partial class ShortcutPanelService
     private void LoadCharacterFollowProfile(string repository)
     {
         if (_characterFollowTimer is null) return;
-        _shortcuts.CharacterFollowEnabled = false;
-        ResetFollowView();
-        _characterMatcher.Reset();
-        _nameConfirmation.Reset();
-        _squadBar.Forget();
-        _regionShowsNames = false;
-        _characterNames = null;
-        _shortcuts.UnnamedCharacter = null;
-        _characterProfile = new();
-        _characterPreferredMods.Clear();
-        _characterProfilePath = CharacterFollowProfilePath(repository);
-        _characterProfileUnread = null;
+        string path = CharacterFollowProfilePath(repository);
+        CharacterFollowProfile profile = new();
+        string? unread = null;
         try
         {
             // Read and written with one limit; a file that cannot be read is kept, not replaced by the next save
             // (external review P2-20).
-            if (CharacterFollowProfileFile.Read(_characterProfilePath) is { } text)
-                _characterProfile = JsonSerializer.Deserialize<CharacterFollowProfile>(text) ?? new();
-            _characterProfile.Normalize();
-            foreach (var pair in _characterProfile.PreferredMods) _characterPreferredMods[pair.Key] = pair.Value;
-            _shortcuts.CharacterFollowStatus = FollowsSquadBar ? T("SquadBar.Hint")
-                : T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", _characterProfile.References.Count);
+            if (CharacterFollowProfileFile.Read(path) is { } text)
+                profile = JsonSerializer.Deserialize<CharacterFollowProfile>(text) ?? new();
+            profile.Normalize();
         }
         catch (Exception ex)
         {
-            _characterProfileUnread = ex is CharacterFollowProfileTooLargeException tooLarge
+            unread = ex is CharacterFollowProfileTooLargeException tooLarge
                 ? T("CharacterFollow.ProfileTooLarge", tooLarge.Path, tooLarge.Limit / 1024 / 1024)
-                : T("CharacterFollow.ProfileNotRead", _characterProfilePath, ex.Message);
-            _shortcuts.CharacterFollowStatus = _characterProfileUnread;
-            _characterProfile = new();
-            _characterPreferredMods.Clear();
+                : T("CharacterFollow.ProfileNotRead", path, ex.Message);
+            profile = new();
         }
+        // The same repository is read again whenever the Shortcuts page opens. That is no reason to stop following, unless its
+        // characters are others now, as after renaming one.
+        bool again = path == _characterProfilePath && unread is null && _characterProfileUnread is null && profile.HasCharactersOf(_characterProfile);
+        if (!again)
+        {
+            PauseFollow();
+            ResetFollowView();
+            _characterMatcher.Reset();
+            _nameConfirmation.Reset();
+            _squadBar.Forget();
+            _regionShowsNames = false;
+            _shortcuts.UnnamedCharacter = null;
+        }
+        _characterNames = null;
+        (_characterProfile, _characterProfilePath, _characterProfileUnread) = (profile, path, unread);
+        _characterPreferredMods.Clear();
+        foreach (var pair in profile.PreferredMods) _characterPreferredMods[pair.Key] = pair.Value;
+        if (!again)
+            _shortcuts.CharacterFollowStatus = unread ?? (FollowsSquadBar ? T("SquadBar.Hint")
+                : T("CharacterFollow.LoadedCharacterReferencesAutoFollowStarts", profile.References.Count));
         UpdateCharacterFollowSummary();
+        if (!again) ResumeFollow();
+    }
+
+    // The manager stops following for a moment itself, to take a picture or to read another repository's settings. That is not the
+    // user's choice, which is kept with the repository and goes on afterwards and the next time the manager runs.
+    private bool _followPaused;
+
+    private void PauseFollow() => SwitchFollow(false);
+
+    private void SwitchFollow(bool on)
+    {
+        bool before = _followPaused;
+        _followPaused = true;
+        try { _shortcuts.CharacterFollowEnabled = on; }
+        finally { _followPaused = before; }
+    }
+
+    // Goes on when the user had it on. A message said meanwhile stays for a few seconds instead of giving way to the next look.
+    private void ResumeFollow(bool keepMessage = false)
+    {
+        if (_services.IsClosing || !_characterProfile.Following || _shortcuts.CharacterFollowEnabled || !CharacterFollowReady) return;
+        string message = _shortcuts.CharacterFollowStatus;
+        SwitchFollow(true);
+        if (!keepMessage) return;
+        _shortcuts.CharacterFollowStatus = message;
+        Volatile.Write(ref _nextCharacterLook, Environment.TickCount64 + 5000);
+    }
+
+    private void RememberFollowing(bool on)
+    {
+        if (_followPaused || _characterProfile.Following == on || _characterProfilePath is null || _characterProfileUnread is not null) return;
+        _characterProfile.Following = on;
+        try { SaveCharacterFollowProfile(); }
+        catch (Exception ex) { _log("Remember whether characters are recognised", ex); }
     }
 
     private void SaveCharacterFollowProfile()
@@ -248,7 +289,7 @@ internal sealed partial class ShortcutPanelService
     {
         if (_characterCaptureBusy) return;
         _characterCaptureBusy = true;
-        _shortcuts.CharacterFollowEnabled = false;
+        PauseFollow();
         try
         {
             while (_lookingAtCharacter) await Task.Delay(20);
@@ -271,7 +312,12 @@ internal sealed partial class ShortcutPanelService
             }
         }
         catch (Exception ex) { if (!_services.IsClosing) _shortcuts.CharacterFollowStatus = ex.Message; }
-        finally { _characterCaptureBusy = false; if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel(); }
+        finally
+        {
+            _characterCaptureBusy = false;
+            if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel();
+            ResumeFollow(keepMessage: true);
+        }
     }
 
     // Adds what the game shows now as one more reference of the selected Mod's character (the newest six are kept).
@@ -280,7 +326,7 @@ internal sealed partial class ShortcutPanelService
     {
         if (_characterCaptureBusy) return;
         _characterCaptureBusy = true;
-        _shortcuts.CharacterFollowEnabled = false;
+        PauseFollow();
         bool saved = false;
         try
         {
@@ -336,6 +382,7 @@ internal sealed partial class ShortcutPanelService
             if (!_services.IsClosing && _shortcuts.OverlayVisible) _overlay.Window?.ShowPanel();
             _characterMatcher.Reset();
             if (saved && fromOverlay && !_services.IsClosing) _shortcuts.CharacterFollowEnabled = true;
+            else ResumeFollow(keepMessage: true);
         }
     }
 
@@ -549,6 +596,8 @@ internal sealed partial class ShortcutPanelService
 // The character follow profile (stage J7: a top-level type so the workspace page can use it through IWorkspaceHost).
 internal sealed class CharacterFollowProfile
 {
+    // The user switched following on: it goes on the next time too.
+    public bool Following { get; set; }
     public CharacterScreenRegion? Region { get; set; }
     // One reference per character: what versions before several references read and still write.
     public Dictionary<string, byte[]> Templates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -579,6 +628,11 @@ internal sealed class CharacterFollowProfile
             if (!References.ContainsKey(role) && reference?.Length == CharacterImageMatcher.FeatureBytes) References[role] = [reference];
         foreach (string role in References.Where(pair => pair.Value.Count == 0).Select(pair => pair.Key).ToArray()) References.Remove(role);
     }
+
+    /// <summary>The same characters have a reference or a portrait in both.</summary>
+    public bool HasCharactersOf(CharacterFollowProfile other)
+        => References.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(other.References.Keys)
+            && Portraits.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(other.Portraits.Keys);
 
     private static bool IsPortrait(byte[]? portrait) => portrait?.Length == IntegratedModManager.Core.Online.SquadBar.PortraitBytes;
 }

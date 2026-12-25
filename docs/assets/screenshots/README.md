@@ -1,14 +1,37 @@
 # Homepage screenshots / 主页截图
 
+## 5.0.0 pages, overlay and wheel / 5.0.0 各页面、浮窗和轮盘
+
+The homepage, both READMEs and the guides use this set. 主页、两份 README 和手册都使用这一组。
+
+| File | Surface |
+| --- | --- |
+| `dashboard-v5.0.0.png` | Dashboard with the First steps card (three of five done), the active repository, quick actions and the paths section |
+| `repository-v5.0.0.png` | Mod workspace: the sample character, its two test Mods and the details of `TestModA` |
+| `state-slots-v5.0.0.png` | State Slots tab cropped from the Mod workspace (559 × 953): the Everyday slot marked current and its two values |
+| `combination-presets-v5.0.0.png` | Combination presets: two sample presets, the selected preset's Mods and value counts, Save & Restore with What to restore |
+| `feature-search-v5.0.0.png` | The search (Ctrl+K) in its detailed style: the start screen of tiles with the Core and Common marks |
+| `feature-search-results-v5.0.0.png` | The search after typing "slot", cropped to the search panel (1227 × 843) |
+| `online-v5.0.0.png`, `online-details-v5.0.0.png` | Online page in sample mode, and with the details drawer of "Sample Mod 01" |
+| `shortcut-panel-v5.0.0.png` | Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings. The overlay's hotkey was set to Ctrl+Alt+F9 for the picture; the default is Ctrl+Alt+K |
+| `updates-v5.0.0.png`, `updates-downloads-v5.0.0.png`, `updates-recovery-v5.0.0.png` | Updates page: tracked Mods, download history, install and recovery |
+| `settings-v5.0.0.png` | Settings page, cropped above the diagnostics group (2374 × 1251) |
+| `overlay-mods-v5.0.0.png` | The overlay's Mods page in the Industrial style (678 × 1349) |
+| `overlay-wheel-v5.0.0.png` | The selection wheel in the Industrial style (970 × 970): a Mod marked, with the ring that opens its presets |
+
+Taken from the screen on 2026-12-24 with the 5.0.0 build of the release branch (`ff084e0`; the Settings page with `6477ff0`, where the text under Display language was mended) in a private copy at `G:\IMM-Demo-5.0` with the repository's synthetic test data, so the only paths shown belong to that folder. Window 1600 × 920 DIP at 150% scaling, trimmed by 4 physical pixels on every side (2374 × 1363), dark theme, English UI. A temporary UI test opened each page with the mouse; it is not part of the repository. The Mods, outfits, presets and pictures are made up, and the scene behind the overlay and the wheel is drawn by the test. The windows take their tint from the desktop's wallpaper, which changed between two pictures. No game, loader, real Mod or online content was used.
+
+2026-12-24 用 5.0.0 准备分支的构建（`ff084e0`；设置页用 `6477ff0`，那里改好了“界面语言”下面的说明）在独立副本 `G:\IMM-Demo-5.0` 中从屏幕截取，使用仓库自带的模拟测试数据，画面里的路径只属于这个文件夹。窗口 1600 × 920 DIP、150% 缩放，四边各裁掉 4 个物理像素（2374 × 1363），深色主题、英文界面。每个页面由临时界面测试用鼠标打开，这个测试不在仓库里。Mod、搭配、预设和图片都是编的，浮窗和轮盘背后的场景由测试绘制，窗口的底色来自桌面壁纸，拍摄途中壁纸换过一次；没有用到游戏、加载器、真实 Mod 或在线内容。快捷键页里的浮窗快捷键为截图改成了 Ctrl+Alt+F9，默认是 Ctrl+Alt+K。
+
 ## 4.8.7 search / 4.8.7 搜索
 
-`feature-search-v4.8.7.png` replaces `feature-search-v4.8.6.png` on the homepage and in the user guides. It shows the 4.8.7 start screen: Windows 11 tiles over the thin acrylic backdrop, with the General, Dashboard and Repositories groups. Captured on 2026-11-27 from the Release build of the 4.8.7 preparation branch (`release/v4.8.7`, based on `60c0900`) in the same private copy (`G:\IMM-Demo-4.8.6`), English UI, dark theme, 1600 × 920 DIP at 150%, after Ctrl+K and the opening animation; 2374 × 1363 after the 4-pixel trim. `feature-search-v4.8.6.png` stays for history.
+`feature-search-v4.8.7.png` replaced `feature-search-v4.8.6.png` on the homepage and in the user guides until 5.0.0. It shows the 4.8.7 start screen: Windows 11 tiles over the thin acrylic backdrop, with the General, Dashboard and Repositories groups. Captured on 2026-11-27 from the Release build of the 4.8.7 preparation branch (`release/v4.8.7`, based on `60c0900`) in the same private copy (`G:\IMM-Demo-4.8.6`), English UI, dark theme, 1600 × 920 DIP at 150%, after Ctrl+K and the opening animation; 2374 × 1363 after the 4-pixel trim. `feature-search-v4.8.6.png` stays for history.
 
-`feature-search-v4.8.7.png` 取代主页和用户手册里的 `feature-search-v4.8.6.png`，显示 4.8.7 的开始屏幕：较薄亚克力背景上的 Windows 11 磁贴，以及“常用”“仪表板”“仓库”三组。2026-11-27 用 4.8.7 准备分支（`release/v4.8.7`，基于 `60c0900`）的 Release 构建，在同一个独立副本里按 Ctrl+K、等打开动画结束后截取：英文界面、深色主题、1600 × 920 DIP、150% 缩放，四边各裁掉 4 个像素后为 2374 × 1363。`feature-search-v4.8.6.png` 保留作为历史。
+`feature-search-v4.8.7.png` 在 5.0.0 之前取代主页和用户手册里的 `feature-search-v4.8.6.png`，显示 4.8.7 的开始屏幕：较薄亚克力背景上的 Windows 11 磁贴，以及“常用”“仪表板”“仓库”三组。2026-11-27 用 4.8.7 准备分支（`release/v4.8.7`，基于 `60c0900`）的 Release 构建，在同一个独立副本里按 Ctrl+K、等打开动画结束后截取：英文界面、深色主题、1600 × 920 DIP、150% 缩放，四边各裁掉 4 个像素后为 2374 × 1363。`feature-search-v4.8.6.png` 保留作为历史。
 
 ## 4.8.6 pages / 4.8.6 各页面
 
-The homepage, both READMEs and the user guides use this set. 主页、两份 README 和用户手册都使用这一组。
+The homepage and the guides used this set until 5.0.0; the files stay for history. 5.0.0 之前主页和手册使用这一组，文件保留作为历史。
 
 Captured on 2026-11-26 from the Release build of v4.8.6 (`fb3ec72`; `artifacts\verification\ReleaseSource`) in a private copy at `G:\IMM-Demo-4.8.6` with the synthetic test data, so the only paths shown belong to that folder. Window 1600 × 920 DIP at 150% scaling (2382 × 1371 physical pixels), dark theme, English UI. Each page was opened through UI Automation (navigation items, view buttons and tabs), the window was copied from the screen, and every picture was trimmed by 4 physical pixels on every side (2374 × 1363). Page tips were closed in the configuration so they do not cover the pages.
 
@@ -23,7 +46,7 @@ Captured on 2026-11-26 from the Release build of v4.8.6 (`fb3ec72`; `artifacts\v
 | `online-v4.8.6.png` | Online page in sample mode: categories, sample characters and Mod cards with Save for later, open page and download |
 | `online-details-v4.8.6.png` | The same with the details drawer of "Sample Mod 01": Save author, All works by …, Download Latest Archive and Save for later |
 | `shortcut-panel-v4.8.6.png` | Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings |
-| `shortcut-overlay-v4.8.6.png` | The overlay alone (604 × 686), opened with its Open button: the sample state slots and two key caps |
+| `shortcut-overlay-v4.8.6.png` | (Replaced by the 5.0.0 pictures above.) The overlay alone (604 × 686), opened with its Open button: the sample state slots and two key caps |
 | `updates-v4.8.6.png` | Updates page, Mod updates view: two sample tracked Mods (never checked) with open folder, open page and More |
 | `updates-downloads-v4.8.6.png` | Updates page, Download history view: one completed, one failed and one canceled sample |
 | `updates-recovery-v4.8.6.png` | Updates page, Install and recovery view |

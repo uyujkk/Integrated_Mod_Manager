@@ -811,7 +811,10 @@ internal sealed class ShortcutOverlayWindow : Window
         keyboardInputEnabled = enabled;
         nint style = GetWindowLongPtr(handle, -20);
         SetWindowLongPtr(handle, -20, enabled ? style & ~(nint)0x08000000 : style | (nint)0x08000000);
-        if (enabled) Activate();
+        if (!enabled) return;
+        Activate();
+        // That alone leaves a window that did not take the click behind the game, which then got what was typed.
+        ShortcutInputService.BringToFront(handle);
     }
 
     public void SetBackgroundOpacity(int percent)

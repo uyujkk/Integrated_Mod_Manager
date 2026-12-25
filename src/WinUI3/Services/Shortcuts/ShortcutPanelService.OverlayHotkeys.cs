@@ -15,7 +15,7 @@ internal sealed partial class ShortcutPanelService
     private nint _frontWindow;
     private bool _actionHotkeysHeld;
     // The user switched sending off on the overlay: it stays off until the game comes to the front the next time.
-    private bool _inputPaused;
+    private readonly SendingPause _sendingPause = new();
     // The page is recording a chord: the overlay's own hotkey must reach the page as well.
     private bool _recordingHotkey;
 
@@ -55,8 +55,8 @@ internal sealed partial class ShortcutPanelService
             // A known game came forward and no window is chosen: choose it, as opening the overlay does.
             if ((_shortcuts.SelectedTarget is not { } chosen || !ShortcutInputService.IsRunning(chosen)) && ShortcutInputService.IsGameWindow(front))
                 RefreshShortcutTargets();
-            _inputPaused = false;
         }
+        _sendingPause.Look(front, IsOverlayWindow(front));
         SwitchInputOnWithGame(front);
         bool wanted = !_recordingHotkey && _shortcuts.SelectedTarget is { } target && front == target.Handle;
         if (wanted == _actionHotkeysHeld) return;
@@ -69,12 +69,15 @@ internal sealed partial class ShortcutPanelService
     // such as reading the Mods anew. Only for a game the manager knows, and not where Windows would drop the keys.
     private void SwitchInputOnWithGame(nint front)
     {
-        if (!_shortcuts.InputWithGame || _shortcuts.InputEnabled || _inputPaused || _shortcuts.PrivilegeWarning
+        if (!_shortcuts.InputWithGame || _shortcuts.InputEnabled || _sendingPause.Paused || _shortcuts.PrivilegeWarning
             || _shortcuts.SelectedTarget is not { } target || target.Handle != front) return;
         if (ShortcutInputService.IsGameWindow(front)) _shortcuts.InputEnabled = true;
         // Another program: not asked again while it stays in front.
-        else _inputPaused = true;
+        else _sendingPause.Set(true, front, overlay: false);
     }
+
+    // Any window of the manager's but its main one.
+    private bool IsOverlayWindow(nint window) => window != _windowHandle && ShortcutInputService.IsOwnWindow(window);
 
     private void SetActionHotkey(OverlayHotkeyAction action, HotkeyChord chord)
     {

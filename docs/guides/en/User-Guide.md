@@ -1,6 +1,6 @@
 # Integrated Mod Manager User Guide
 
-> For 4.9.1 on Windows 10/11 x64. Tool author: uyujkk.
+> For 5.0.0 on Windows 10/11 x64. Tool author: uyujkk.
 >
 > This is an unofficial fan-made tool. It is not affiliated with, authorized, endorsed, or sponsored by XXMI, any game publisher, or related developers.
 
@@ -25,7 +25,7 @@ The left navigation contains, from top to bottom:
 | Downloads | At the foot of the navigation: the running count and progress; click to open the task list |
 | Settings | Language, theme, density, motion, repository online categories, app updates and diagnostics |
 
-![Dashboard: the First steps card at the top (three of five done), the active repository and quick actions](../../assets/screenshots/dashboard-v4.8.6.png)
+![Dashboard: the First steps card at the top (three of five done), the active repository and quick actions](../../assets/screenshots/dashboard-v5.0.0.png)
 
 On wide windows, **Collapse** at the foot of the navigation turns it into an icon rail, and the choice is saved; narrow windows use the rail automatically.
 
@@ -108,7 +108,7 @@ While a repository isn't set up, the Repositories page shows a **Get started** c
 
 ### 4.3 Deploying and removing
 
-![Repositories page: the character list; the selected character's Mod card with rename, open folder, delete and Several at once in its heading; the selected Mod's details and deploy button on the right](../../assets/screenshots/repository-v4.8.6.png)
+![Repositories page: the character list; the selected character's Mod card with rename, open folder, delete and Several at once in its heading; the selected Mod's details and deploy button on the right](../../assets/screenshots/repository-v5.0.0.png)
 
 - Switch between Files, Covers and Presets at the top; switching views never deploys Mods.
 - Each Mod row shows a thumbnail, the name, tags, the number of key bindings, size and deploy state. **All Mods / Deployed only / Not deployed** above the list filter by deploy state; the search box filters by name.
@@ -170,7 +170,7 @@ Choose a launcher executable and use **Run Launcher**; its folder is used as the
 
 Select a Mod and open the **State Slots** tab to save the Mod's current `global persist` values as named slots, several per Mod. You can also write a slot as the Mod's defaults, import a variant file, snapshot the whole `d3dx_user.ini`, and hot-apply while the game runs. See [State slots](./State-Slots.md).
 
-<img src="../../assets/screenshots/state-slots-v4.8.6.png" width="300" alt="State Slots tab: the loader parameter file, the selected Everyday slot with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
+<img src="../../assets/screenshots/state-slots-v5.0.0.png" width="300" alt="State Slots tab: the loader parameter file, the selected Everyday slot with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
 
 The two buttons beside the slot list update the selected slot with the current values and rename it. Every Mod gets a **Default** slot with its original defaults; restoring it reads what the Mod declares now, so it follows Mod updates. When you save a slot, the Mod menu's open state, page and position are left out by default, and the main window lists them so you can keep any. A selected slot can have a picture (captured from the game, an image file, or cleared) that shows in the overlay and in restore dialogs.
 
@@ -192,7 +192,7 @@ The Online page browses GameBanana by character, with favorite characters and au
 
 Every card has three buttons on the right: **Save for later** (a clock), open page and download; the bottom of the details drawer has **Save for later** too. Under the author in the details, **Save author** and **All works by …**.
 
-![Online page: category tabs and subcategory chips, browsing by character, the toolbar, and the open details drawer (Save author under the author, download and Save for later at the bottom)](../../assets/screenshots/online-details-v4.8.6.png)
+![Online page: category tabs and subcategory chips, browsing by character, the toolbar, and the open details drawer (Save author under the author, download and Save for later at the bottom)](../../assets/screenshots/online-details-v5.0.0.png)
 
 The app never bypasses logins, captchas, payments, subscriptions, permission checks or author restrictions; requirement hints are best-effort and the author's page is authoritative.
 
@@ -200,7 +200,7 @@ The app never bypasses logins, captchas, payments, subscriptions, permission che
 
 The top of the Updates page shows the check status of the tracked Mods and **Check Now**; below it are three views: **Mod updates**, **Download history** and **Install and recovery**. The view you pick is remembered. Lists only build the rows on screen, so they stay smooth with many entries.
 
-![The Mod updates view: status filters, two sample tracked Mods with open-folder, open-page and More buttons on each row, and the check interval below](../../assets/screenshots/updates-v4.8.6.png)
+![The Mod updates view: status filters, two sample tracked Mods with open-folder, open-page and More buttons on each row, and the check interval below](../../assets/screenshots/updates-v5.0.0.png)
 
 ### 9.1 Tracked Mod updates
 
@@ -218,7 +218,7 @@ Before installing or applying a profile, target paths and INI conflicts are chec
 
 The **Install and recovery** view has the **Detect conflicts before install** switch, **Undo Last Mod Change**, a way into the combination presets, and **Install Backups**.
 
-![The Install and recovery view: Detect conflicts before install, Undo Last Mod Change, the way into combination presets, and Install Backups](../../assets/screenshots/updates-recovery-v4.8.6.png)
+![The Install and recovery view: Detect conflicts before install, Undo Last Mod Change, the way into combination presets, and Install Backups](../../assets/screenshots/updates-recovery-v5.0.0.png)
 
 - Deploy, remove and profile changes create transactional backups and roll back on failure; the latest change can be undone by hand.
 - The backup list shows time, affected Mods and size, with a Restore action. Set a 0.5–100 GB cap in the **Install Backups** card on the Updates page; older backups are pruned beyond it.
@@ -228,7 +228,7 @@ The **Install and recovery** view has the **Detect conflicts before install** sw
 
 **Download history** rows show an outcome icon, the title and the last status, with **All / Completed / Failed / Canceled** filters; every row has **Open Folder**, and **Clear Finished** clears the list. Running tasks appear under **Downloads** at the foot of the navigation, where you can cancel them; failed ones can be retried, see [Browse and download](./Browse-and-Download.md#download-task-center). An empty history has a button that takes you to the Online page.
 
-![The Download history view: one completed, one failed and one canceled sample, each with Open Folder](../../assets/screenshots/updates-downloads-v4.8.6.png)
+![The Download history view: one completed, one failed and one canceled sample, each with Open Folder](../../assets/screenshots/updates-downloads-v5.0.0.png)
 
 ## 10. App updates
 
@@ -273,7 +273,7 @@ Configuration writes are atomic with rotated backups; a damaged main configurati
 
 ## 12. Keyboard
 
-<img src="../../assets/screenshots/feature-search-results-v4.8.6.png" width="620" alt="Searching for slot: features grouped by page, each saying where it is">
+<img src="../../assets/screenshots/feature-search-results-v5.0.0.png" width="620" alt="Searching for slot: features grouped by page, each saying where it is">
 
 | Key | Action |
 | --- | --- |
@@ -289,7 +289,7 @@ Configuration writes are atomic with rotated backups; a damaged main configurati
 
 **Finding features:** the search has two styles, set in Settings › Appearance and Language › Search style. **Detailed** (the default) opens like the Windows 8 start screen: it fills the window with a tile for every feature (the main ones wide, with their place on them; settings have no tiles and are found by typing), grouped by page and scrolling sideways; pointing at a tile or moving to it with the arrow keys shows where it is underneath, and typing turns it into search results; **Brief** lists pages and commands, and shows matching features as you type. Picking a feature opens its page, unfolds the group it is in and outlines it in the accent colour for a few seconds, with the keyboard focus on it; a feature that needs a selected character or Mod first says where it is at the bottom of the window. Only the first pick shows the place; after that, picking a feature uses it directly: it presses the button, opens the group or the list, or switches the view. Features that change data or flip a switch (turning a Mod on, deleting, saving a slot, restoring, undoing and the like) only get the keyboard focus, so you press them yourself. On the tiles, Tab moves to the next group and Shift+Tab to the previous one. The **?** button in the title bar opens the guide for the page on screen.
 
-![The detailed search style: a start screen of tiles grouped by page; wide tiles say where they are](../../assets/screenshots/feature-search-v4.8.7.png)
+![The detailed search style: a start screen of tiles grouped by page; wide tiles say where they are](../../assets/screenshots/feature-search-v5.0.0.png)
 
 ## 13. Troubleshooting
 

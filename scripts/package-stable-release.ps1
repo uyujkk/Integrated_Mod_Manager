@@ -1,8 +1,8 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$Version = '4.9.1',
-    [string]$BaseTag = 'v4.9.0',
-    [string]$VerificationDirectory = 'artifacts\verification\v4.9.1',
+    [string]$Version = '5.0.0',
+    [string]$BaseTag = 'v4.9.1',
+    [string]$VerificationDirectory = 'artifacts\verification\v5.0.0',
     [switch]$ForGitHubRelease,
     [string]$CiUrl = '',
     # Only for machines without git: JSON exported by git elsewhere from this same

@@ -82,10 +82,10 @@ public sealed partial class ShortcutsPage
             row.Record.Content = keys;
             AutomationProperties.SetName(row.Record, row.Card.Header + " · " + keys);
             row.Clear.IsEnabled = chord is not null;
-            row.Card.Description = ViewModel.ActionHotkeyProblem is { } problem && problem.Action == action ? problem.Text
+            row.Card.Description = (ViewModel.ActionHotkeyProblem is { } problem && problem.Action == action ? problem.Text
                 : chord is { } held && ViewModel.ActionHotkeysRefused.Contains(action) ? T("ActionHotkeys.UsedBySystem", _services.ShortcutPanel.ChordText(held))
                 : chord is { IsMouse: true } ? SideButtonNeeds(action)
-                : ActionHotkeyNeeds(action);
+                : ActionHotkeyNeeds(action))!;
         }
         bool wheel = OverlayHotkeyMap.Of(ViewModel.ActionHotkeys, OverlayHotkeyAction.Wheel) is not null;
         _wheelSuggest.Visibility = wheel ? Visibility.Collapsed : Visibility.Visible;

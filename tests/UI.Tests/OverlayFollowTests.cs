@@ -36,6 +36,40 @@ public sealed class OverlayFollowTests
     }
 
     [Fact]
+    public void Overlay_RecognitionLeftOn_IsOnAtTheNextStart_UntilSwitchedOff()
+    {
+        string file = string.Empty;
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            OverlaySamples.Apply(shell, session);
+            string source = (string)shell["Repositories"]![0]!["SourcePath"]!;
+            string name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.ToUpperInvariant())))[..24];
+            file = Path.Combine(Directory.CreateDirectory(Path.Combine(session.AppFolder, "character-references")).FullName, name + ".json");
+            File.WriteAllText(file, new JsonObject
+            {
+                ["Following"] = true,
+                ["Region"] = new JsonObject { ["X"] = .25, ["Y"] = .25, ["Width"] = .5, ["Height"] = .5 },
+                ["References"] = new JsonObject { ["TestCharacter"] = new JsonArray(Reference((x, _) => x < 12)) }
+            }.ToJsonString());
+        }).Start();
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.ALT, VirtualKeyShort.F9);
+        Window? overlay = null;
+        WaitUntil(() => (overlay = app.FindWindow(window => window.Title.StartsWith("IMM ", StringComparison.Ordinal))) is not null, "the overlay", () => app.Ending);
+        ToggleState Switch() => AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayFollowSwitch"), "the recognition switch").Patterns.Toggle.Pattern.ToggleState.Value;
+        bool Kept() => JsonNode.Parse(File.ReadAllText(file))!["Following"]!.GetValue<bool>();
+        WaitUntil(() => Switch() == ToggleState.On, "on by itself", () => app.Ending);
+        Assert.True(Kept());
+
+        AppSession.Invoke(AppSession.FindIn(overlay!, cf => cf.ByAutomationId("OverlayFollowSwitch"), "the recognition switch"));
+        WaitUntil(() => Switch() == ToggleState.Off && !Kept(), "off, and kept", () => app.Ending);
+        // Reading the repository again does not bring it back.
+        AppSession.Invoke(app.Find("ShortcutsNavButton"));
+        Thread.Sleep(2500);
+        Assert.Equal(ToggleState.Off, Switch());
+        app.AssertNoErrors();
+    }
+
+    [Fact]
     public void Overlay_FollowsAStableRecognition_StaysWhileLocked_AndGoesBackWhenUnlocked()
     {
         using AppSession app = AppSession.Configured((shell, session) =>

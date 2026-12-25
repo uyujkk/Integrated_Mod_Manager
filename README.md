@@ -22,85 +22,89 @@
   [Discord](https://discord.gg/G9nszEQgrV)
 </div>
 
-> [!WARNING]
-> **v4.9.1 is an important security update. We recommend that everyone upgrades.** It fixes problems that could delete folders outside the repository or the loader folder, lose files, links or records when a delete, undo, combination restore or update failed, or empty the settings at startup. [Release notes](docs/releases/v4.9.1.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+> [!NOTE]
+> **v5.0.0 is out: switch Mods inside the game.** The overlay enables, replaces and undoes Mods and puts on outfits, a wheel chooses while you hold a key, and in Endfield the game can refresh itself afterwards. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.0.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
 
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-**Current stable version: [v4.9.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.9.1)** (important security update). What each release added is in [What's New in 4.9](#whats-new-in-49) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay (redesigned in 4.8.2, with its own title bar, a target window picker and a send switch) can save presets (sending F10 first), switch slots in game and refresh after Mod changes. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
+**Current stable version: [v5.0.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.0.0)**. What each release added is in [What's New in 5.0](#whats-new-in-50) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay switches Mods in the game: it enables, replaces and undoes them, puts on outfits, presets and state slots, and saves presets (sending F10 first); a wheel chooses while you hold a hotkey. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
 
 Integrated Mod Manager organizes different games or mod environments into independent repositories. It copies or removes complete mod folders between a local library and the target directory read by the game, while keeping preview images, source links, shortcut notes, online downloads, update records, profiles, and installation backups in one application.
 
-The application, launcher, updater and Developer Tools use version **4.9.1** (`4.9.1.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
+The application, launcher, updater and Developer Tools use version **5.0.0** (`5.0.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
 
 ## Interface Preview
 
-Screenshots come from an isolated copy of the 4.8.6 build (the search: 4.8.7) with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md).
+Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md).
 
 **Dashboard** — after a first install, the First steps card at the top ticks off the first tasks and takes you to each one; below are the current repository (click its name to switch), quick actions as cards, the paths in one section, the characters and all repositories.
 
-![Dashboard: the First steps card with three of five tasks done, the active repository and the quick-action cards](./docs/assets/screenshots/dashboard-v4.8.6.png)
+![Dashboard: the First steps card with three of five tasks done, the active repository and the quick-action cards](./docs/assets/screenshots/dashboard-v5.0.0.png)
 
 **Mod workspace** — characters on the left; the selected character's heading has its avatar, rename, open folder and Several at once; the Mods show size and deploy state, filtered by All Mods / Deployed only / Not deployed, under a command bar; the details show the preview, source link, folder, tags and size, with the red Remove from target button.
 
-![Mod workspace: the sample character, its two test Mods with size and deploy state, and the details of TestModA](./docs/assets/screenshots/repository-v4.8.6.png)
+![Mod workspace: the sample character, its two test Mods with size and deploy state, and the details of TestModA](./docs/assets/screenshots/repository-v5.0.0.png)
 
 **Search (Ctrl+K)** — by default the search opens like a start screen: a tile for every feature, grouped by page, the main ones wide with their place on them. It opens from the bottom-left, the tiles coming in column by column over a blurred backdrop. Pointing at a tile shows where it is; the first time you pick one it takes you there and outlines it, and after that a pick uses the feature directly. Tab moves between groups. Typing searches features (also by another word for them), pages, characters and Mods.
 
-![The search as a start screen: tiles for every feature grouped by page, the main ones wide with their place, and a line that says where the pointed-at feature is](./docs/assets/screenshots/feature-search-v4.8.7.png)
+![The search as a start screen: tiles for every feature grouped by page, the main ones wide with their place, and a line that says where the pointed-at feature is](./docs/assets/screenshots/feature-search-v5.0.0.png)
 
 **Online** — browse by category and character, search, sort and filter; each card shows the picture, character, author and counts, with Save for later, source page and download. The details drawer has Save author and All works by ….
 
-![Online page in sample mode with the details drawer open: category tabs and subcategory chips, sample characters, sample Mod cards and the drawer with Save author, Download Latest Archive and Save for later](./docs/assets/screenshots/online-details-v4.8.6.png)
+![Online page in sample mode with the details drawer open: category tabs and subcategory chips, sample characters, sample Mod cards and the drawer with Save author, Download Latest Archive and Save for later](./docs/assets/screenshots/online-details-v5.0.0.png)
 
 <p align="center">
-  <img src="./docs/assets/screenshots/state-slots-v4.8.6.png" width="260" alt="State Slots tab: the Everyday slot marked current with its update and rename buttons and its two saved values">
+  <img src="./docs/assets/screenshots/state-slots-v5.0.0.png" width="260" alt="State Slots tab: the Everyday slot marked current with its update and rename buttons and its two saved values">
   &nbsp;
-  <img src="./docs/assets/screenshots/shortcut-overlay-v4.8.6.png" width="290" alt="Overlay: the title bar with the status dot, the Mod name, the status icon, the ⋯ menu and close; the Mod, window and send switch; the state slots; Pick by picture and Frame character; two key caps; the Save preset button">
+  <img src="./docs/assets/screenshots/overlay-mods-v5.0.0.png" width="230" alt="Overlay, Mods page: the Mod, the game window, sending and character recognition; the tabs Mods, Presets and Keys; outfits, undo, previous and next; the character's Mods with their pictures, one of them enabled">
+  &nbsp;
+  <img src="./docs/assets/screenshots/overlay-wheel-v5.0.0.png" width="330" alt="Selection wheel over a game: Mods and outfits of the character around the middle, one of them marked, small pictures at the rim for the presets of a Mod">
 </p>
 
-**State slots** — save a Mod's persistent values as named slots; the buttons beside the list update or rename a slot, and More… writes it as the Mod's defaults (with backups), imports a variant file and snapshots the whole `d3dx_user.ini`. **Overlay (4.8.2)** — over the game: drag it by its title bar (the dot shows whether keys are being sent), choose the Mod and the target window and turn sending on, click key caps to send them, hot-switch slots, and save a combination or a named single-Mod preset (F10 is sent first). It sizes itself to its content, remembers its place on each display, snaps to edges, follows the app's theme, and keeps compact view, click-through and opacity in its ⋯ menu.
+**State slots** — save a Mod's persistent values as named slots; the buttons beside the list update or rename a slot, and More… writes it as the Mod's defaults (with backups), imports a variant file and snapshots the whole `d3dx_user.ini`. **Overlay and wheel (5.0)** — over the game: enable, replace and undo Mods with pictures on **Mods**, switch slots and save presets on **Presets**, send keys on **Keys**; or hold a key and choose on the wheel. The overlay remembers its place on each display, snaps to edges and shrinks to one row or a ball.
 
 **Mod shortcut panel** — one column of cards: the Mod, the target window and input, a status bar, the Mod's key bindings as key caps with Send, then the overlay and its settings.
 
-![Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings](./docs/assets/screenshots/shortcut-panel-v4.8.6.png)
+![Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings](./docs/assets/screenshots/shortcut-panel-v5.0.0.png)
 
 <details>
 <summary>Combination presets, Updates and Settings</summary>
 
 Combination presets: save a Mod set with persistent values, review its members, restore it with a preview, share it without Mod files, or export and install a combination bundle.
 
-![Combination presets: two sample presets, the selected preset's Mods and saved-value counts, and Save & Restore](./docs/assets/screenshots/combination-presets-v4.8.6.png)
+![Combination presets: two sample presets, the selected preset's Mods and saved-value counts, and Save & Restore](./docs/assets/screenshots/combination-presets-v5.0.0.png)
 
 The Updates page has a status area with Check Now and three views: Mod updates (each row with open folder, open page and More), Download history, and Install and recovery.
 
-![Updates page: the status area, the three views and two sample tracked Mods](./docs/assets/screenshots/updates-v4.8.6.png)
+![Updates page: the status area, the three views and two sample tracked Mods](./docs/assets/screenshots/updates-v5.0.0.png)
 
 Settings uses cards, in two columns on wide windows: appearance and language (including the search style) on the left; app updates, project links and diagnostics on the right. The picture is cropped above the feedback card.
 
-![Settings page: appearance and language with the search style, app updates, the project link and diagnostics](./docs/assets/screenshots/settings-v4.8.6.png)
+![Settings page: appearance and language with the search style, app updates, the project link and the repository's online category](./docs/assets/screenshots/settings-v5.0.0.png)
 
 </details>
 
 Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and overlay](./docs/guides/en/Shortcut-Panel.md) · [state slots](./docs/guides/en/State-Slots.md) · [combination presets](./docs/guides/en/Combination-Presets.md)
 
-## What's New in 4.9
+## What's New in 5.0
 
-- **Character recognition (new, not yet checked in a real game):** turn on **Recognise character** in the overlay and choose a region where the game shows the character. Use **Remember character** to save a reference picture, or let Windows' own text recognition read the name; the overlay then switches to that character's Mod.
-- **Overlay:** with pictures on, it widens and shows 150×200 slot cards, and new preset pictures are saved at 1280 pixels. The first open shows a tour that marks core and common parts.
-- **Feature search:** tiles and results mark core and common features, and a **Close** button sits beside the search box.
-- **Mod previews:** texture maps are no longer taken for previews; a Mod installed from the Online page keeps up to 8 GameBanana screenshots, a local Mod without a preview can fetch them, and several previews can be browsed with **Set as cover**.
-- **Updates and folders:** tracked Mods are checked for updates 25 at a time; category folders no longer stop character folders from being created automatically, and up to 4 levels of single-folder wrapping are removed from new archives.
+- **Switching Mods in the game:** the overlay has the pages **Mods**, **Presets** and **Keys**. It enables, disables, replaces and steps through Mods, brings back the original look and undoes, with the main window's checks and backups.
+- **Selection wheel:** hold a key, choose a Mod, an outfit or one of a Mod's presets around the mouse, and release. Side buttons of the mouse work too.
+- **Seeing the change:** in Endfield the game can refresh itself, and with the loader keeping its compiled shaders a switch went from several seconds to about one (on one computer).
+- **Outfits and random Mods:** save a character's clothes, weapons and effects as one set; switch to a random Mod, or let one come on a timer, at the start or when a character comes into the field.
+- **Looks:** the styles Industrial, Frosted glass, Refined and Heavy sci-fi, a wheel you can see through, and an overlay that shrinks to one row or to a ball.
+- **Character recognition:** in Endfield the squad bar says who is controlled, with no region to select; elsewhere the name is read first and pictures are compared after that. It is faster, works on HDR displays and can be locked.
 
-[4.9.0 release notes](./docs/releases/v4.9.0.md) · [Verification scope](./docs/verification/v4.9.0.md)
+[5.0.0 release notes](./docs/releases/v5.0.0.md) · [Verification scope](./docs/verification/v5.0.0.md)
 
 ## Version History
 
 | Version | Highlights | Notes |
 | --- | --- | --- |
+| **5.0.0** | Switching Mods in the game: an overlay with three pages, a selection wheel, automatic refresh, outfits, random Mods, four overlay styles and a ball | [5.0.0](./docs/releases/v5.0.0.md) |
 | **4.9.1** | Important security update: deletes, undo and combination restores act only on confirmed folders, failures keep files and records whole, settings are no longer emptied, interrupted app updates are put back | [4.9.1](./docs/releases/v4.9.1.md) |
 | **4.9.0** | Character recognition in the overlay (new), larger overlay pictures and a tour, better Mod previews, batched update checks | [4.9.0](./docs/releases/v4.9.0.md) |
 | **4.8.11** | Smoother Online page, Mod details without waiting for translation, Repositories usable during downloads, no false 3DMigoto conflicts, Endfield Mod compatibility check | [4.8.11](./docs/releases/v4.8.11.md) |
@@ -127,7 +131,17 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 Full history: [Changelog](./docs/releases/CHANGELOG.md).
 
 <details>
-<summary>Details for 4.5–4.8</summary>
+<summary>Details for 4.5–4.9</summary>
+
+### What's New in 4.9
+
+- **Character recognition (new, not yet checked in a real game):** turn on **Recognise character** in the overlay and choose a region where the game shows the character. Use **Remember character** to save a reference picture, or let Windows' own text recognition read the name; the overlay then switches to that character's Mod.
+- **Overlay:** with pictures on, it widens and shows 150×200 slot cards, and new preset pictures are saved at 1280 pixels. The first open shows a tour that marks core and common parts.
+- **Feature search:** tiles and results mark core and common features, and a **Close** button sits beside the search box.
+- **Mod previews:** texture maps are no longer taken for previews; a Mod installed from the Online page keeps up to 8 GameBanana screenshots, a local Mod without a preview can fetch them, and several previews can be browsed with **Set as cover**.
+- **Updates and folders:** tracked Mods are checked for updates 25 at a time; category folders no longer stop character folders from being created automatically, and up to 4 levels of single-folder wrapping are removed from new archives.
+
+[4.9.0 release notes](./docs/releases/v4.9.0.md) · [Verification scope](./docs/verification/v4.9.0.md)
 
 ### What's New in 4.8
 
@@ -198,6 +212,8 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 | Several Mods per character | Keep one Mod enabled per character by default, or allow several for chosen characters |
 | Single-Mod state slots | Save named sets of a Mod's persistent values; restore them, write them as Mod defaults, or snapshot `d3dx_user.ini` |
 | Mod shortcut panel | Click a Mod's INI key bindings to send them to the game, from the main window or an always-on-top overlay that can follow the active character, save presets and hot-switch slots |
+| Switching in the game | Enable, replace, shuffle and undo Mods in the overlay, or choose on a wheel while holding a key; in Endfield the game can refresh itself afterwards |
+| Outfits | Save a character's clothes, weapons and effects as one set and put it on in one step; add pictures and stars, or export it for others |
 | Directory junctions | Let the loader and library share one mod directory; with single selection, enabling a Mod replaces the previous link for that character |
 | Archive import | Import ZIP, 7Z, RAR, ZIPX, CAB, TAR, and common compressed stream formats |
 | Previews and notes | Store an image, source link, shortcut keys, and action descriptions for each mod |

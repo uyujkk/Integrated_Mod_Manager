@@ -210,6 +210,10 @@ public sealed class OverlaySquadBarTests
 
         // The page has the choice between the bar and a region of one's own.
         AppSession.Invoke(app.Find("ShortcutsNavButton"));
+        // Opening it reads the repository again, which leaves recognition on; the choice is kept for the next start.
+        Thread.Sleep(2500);
+        Assert.Equal(ToggleState.On, Find("OverlayFollowSwitch").Patterns.Toggle.Pattern.ToggleState.Value);
+        Assert.True(kept["Following"]!.GetValue<bool>());
         app.Expand("ShortcutsFollowExpander");
         AutomationElement toggle = app.Find("ShortcutFollowSquadBarToggle", TimeSpan.FromSeconds(10));
         AppSession.ScrollIntoView(toggle);

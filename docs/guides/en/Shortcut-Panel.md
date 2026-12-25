@@ -1,10 +1,10 @@
 # Shortcut Panel and Overlay
 
-> For 4.8.6 (overlay layout since 4.8.2). [中文](../zh-CN/快捷键与浮窗.md) · [User guide](./User-Guide.md)
+> For 5.0.0. [中文](../zh-CN/快捷键与浮窗.md) · [User guide](./User-Guide.md)
 
 The Shortcuts page reads the `[Key…]` bindings in a Mod's INI files and sends the matching key to the game when you click a button, so you don't have to remember shortcuts or own a numeric keypad. The always-on-top overlay works over the game: switch Mods, save presets, hot-switch state slots, and follow the character currently on the field.
 
-![Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings](../../assets/screenshots/shortcut-panel-v4.8.6.png)
+![Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings](../../assets/screenshots/shortcut-panel-v5.0.0.png)
 
 ## Getting started
 
@@ -19,7 +19,7 @@ The page is one column of cards. At the top are the Mod, the target game window 
 
 ## Overlay
 
-<img src="../../assets/screenshots/shortcut-overlay-v4.8.6.png" width="320" alt="Overlay: the title bar with the status dot, the Mod name, the status icon, the ⋯ menu and close; the Mod, window and send switch; the state slots; two key caps; the Save preset button">
+<img src="../../assets/screenshots/overlay-mods-v5.0.0.png" width="300" alt="Overlay, Mods page: the Mod, the game window, sending and character recognition; the tabs Mods, Presets and Keys; outfits, undo, previous and next; the character's Mods with their pictures">
 
 - Click **Open** in the header of **In-game overlay**, or use the global hotkey **Ctrl + Alt + K** (default). The hotkey can be changed or disabled on the same card. **✕** hides the overlay; its tooltip names the hotkey.
 - The overlay never takes focus, so the game stays in the foreground after you click.
@@ -82,6 +82,8 @@ The overlay supports windowed and borderless full-screen modes; whether it shows
 
 One key shows and hides the overlay; the other, held down, brings up the **selection wheel**, which switches Mods without the overlay. Both are set under **In-game overlay** on the Shortcuts page.
 
+<img src="../../assets/screenshots/overlay-wheel-v5.0.0.png" width="420" alt="Selection wheel over a game: Mods and outfits of the character around the middle, one of them marked, small pictures at the rim for the presets of a Mod">
+
 - **Use a suggested key** gives the wheel Alt with a letter the left hand reaches. It avoids letters that enabled Mods use, the keys of the overlay and of other actions, and keys another program holds; when nothing suitable is free, you are asked to record one. You can change or clear it any time.
 - **Side buttons of the mouse** can be set for the wheel, for **Show/hide the overlay in the game** and for the actions below, alone or with Ctrl, Alt or Shift: one held for the wheel and the other for the overlay, for example. They work only while the chosen game window is in front. The game gets the button too; if it does something there, clear it in the game's settings. When the game runs as administrator, the manager must as well.
 - After a few switches on the overlay while the wheel has no key, the overlay asks once whether to set one; **×** means it does not ask again.
@@ -131,6 +133,7 @@ Every 0.25 to 0.6 seconds only the chosen region is captured (through DXGI Deskt
 
 **Locking:** the lock button on the overlay, or **Lock this character** under **Character follow** on the Shortcuts page, keeps the view on its character while recognition goes on; the status line says who is in the field, and unlocking goes straight there. Choosing another Mod of the same character keeps following and is remembered; choosing a Mod of another character locks the view there.
 
+- **The switch is remembered** for each repository. Turned on once, recognition goes on by itself the next time the manager runs, as soon as the overlay or the Shortcuts page is opened; turned off, it stays off.
 - The status line shows the character recognised and why (the similarity or the name read).
 - When character names are Chinese but Windows has no Chinese text recognition, the status line says how to add Chinese under Settings → Time & language → Language & region.
 - After about 3.5 seconds of black or flat frames, the status line explains that an exclusive full-screen game cannot be captured (use borderless or windowed mode) or that the region should be chosen again.

@@ -1,6 +1,6 @@
 # Browse and Download
 
-> For 4.8.6. [中文](../zh-CN/浏览与下载.md) · [User guide](./User-Guide.md)
+> For 4.8.6 and later; pictures from 5.0.0. [中文](../zh-CN/浏览与下载.md) · [User guide](./User-Guide.md)
 
 The Online page browses GameBanana Mods by character; downloads are extracted and installed into the repository with their source recorded, so updates can be tracked. This page also covers the download task center, importing an old library, and local tags.
 
@@ -12,7 +12,7 @@ Online data comes from external sites; a proxy may be needed if loading is slow 
 
 ## Browsing
 
-![Online page: category tabs and subcategory chips, browsing by character, the search and sort toolbar, and sample Mod cards; each card has Save for later (a clock), open page and download on the right](../../assets/screenshots/online-v4.8.6.png)
+![Online page: category tabs and subcategory chips, browsing by character, the search and sort toolbar, and sample Mod cards; each card has Save for later (a clock), open page and download on the right](../../assets/screenshots/online-v5.0.0.png)
 
 - **Characters:** browse by character with avatars and names in the app language, newest characters first; **A–Z** beside the title sorts them by name instead and is remembered. The star button pins a favorite character to the top (stored per repository). **All** in the avatar list shows every character's Mods; **All** among the subcategory chips shows the whole top-level category, including Mods that belong to no character.
 - **Search and sort:** search matches character and Mod names; sort by heat, downloads, likes, views or update time. Heat is capped at 10 and uses log-weighted downloads, likes and views.
@@ -27,7 +27,7 @@ Online data comes from external sites; a proxy may be needed if loading is slow 
 
 Click a card (or press `Enter` on it) to open a drawer on the right with author, character, category, update date, images, description and actions. The cards re-flow beside the drawer and the one you're viewing stays in view; the drawer's previous and next buttons move between the Mods on the page, and `Esc` closes it. Click the main image for the full-size viewer; use Left/Right and `Esc` to close. Descriptions can be translated automatically (experimental) and may be inaccurate.
 
-![The details drawer: All works by … and Save author under the author, the picture, and Download Latest Archive, Select File, Open Original Page and Save for later at the bottom](../../assets/screenshots/online-details-v4.8.6.png)
+![The details drawer: All works by … and Save author under the author, the picture, and Download Latest Archive, Select File, Open Original Page and Save for later at the bottom](../../assets/screenshots/online-details-v5.0.0.png)
 
 **Like on GameBanana (4.8.2):** the heart button in the drawer opens the Mod's own GameBanana page inside the manager, below the Online navigation, where you can sign in and like or unlike it. The sign-in is GameBanana's own page (user name, password, an optional two-factor code and its security check); the manager never sees or fills it in. Only that Mod's page and GameBanana's own pages open there; **Back to Mod** returns to the Mod, and if the page cannot load you can open the original page in your browser. The sign-in is saved only on this computer, in the manager's own browser data (`cache\gamebanana-webview2`), and is separate from your browser. To remove it, use Settings → **Clear GameBanana sign-in**.
 

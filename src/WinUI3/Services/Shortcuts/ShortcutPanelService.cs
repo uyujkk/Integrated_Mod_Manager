@@ -493,7 +493,8 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             _shortcuts.StatusText = T("ShortcutPanel.SelectTheTargetGameWindowIn");
         else
         {
-            _inputPaused = !enable;
+            nint front = ShortcutInputService.ForegroundWindow;
+            _sendingPause.Set(!enable, front, IsOverlayWindow(front));
             _shortcuts.InputEnabled = enable;
         }
         RefreshShortcutOverlay();
