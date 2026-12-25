@@ -16,12 +16,16 @@ The homepage, both READMEs and the guides use this set. 主页、两份 README �
 | `shortcut-panel-v5.0.0.png` | Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings. The overlay's hotkey was set to Ctrl+Alt+F9 for the picture; the default is Ctrl+Alt+K |
 | `updates-v5.0.0.png`, `updates-downloads-v5.0.0.png`, `updates-recovery-v5.0.0.png` | Updates page: tracked Mods, download history, install and recovery |
 | `settings-v5.0.0.png` | Settings page, cropped above the diagnostics group (2374 × 1251) |
-| `overlay-mods-v5.0.0.png` | The overlay's Mods page in the Industrial style (678 × 1349) |
+| `overlay-mods-v5.0.0.png` | The overlay's Mods page in the Industrial style (662 × 1255), taken again on 2026-12-25, see below |
 | `overlay-wheel-v5.0.0.png` | The selection wheel in the Industrial style (970 × 970): a Mod marked, with the ring that opens its presets |
 
 Taken from the screen on 2026-12-24 with the 5.0.0 build of the release branch (`ff084e0`; the Settings page with `6477ff0`, where the text under Display language was mended) in a private copy at `G:\IMM-Demo-5.0` with the repository's synthetic test data, so the only paths shown belong to that folder. Window 1600 × 920 DIP at 150% scaling, trimmed by 4 physical pixels on every side (2374 × 1363), dark theme, English UI. A temporary UI test opened each page with the mouse; it is not part of the repository. The Mods, outfits, presets and pictures are made up, and the scene behind the overlay and the wheel is drawn by the test. The windows take their tint from the desktop's wallpaper, which changed between two pictures. No game, loader, real Mod or online content was used.
 
+`overlay-mods-v5.0.0.png` was taken again on 2026-12-25 with the published v5.0.0 package (`6946676`), because the first picture still said "Auto-follow starts disabled". The Mods' pictures are the ones of `tests/TestData/OnlineFixtures`, the window behind the overlay shows the desktop's wallpaper, and the rest is as above.
+
 2026-12-24 用 5.0.0 准备分支的构建（`ff084e0`；设置页用 `6477ff0`，那里改好了“界面语言”下面的说明）在独立副本 `G:\IMM-Demo-5.0` 中从屏幕截取，使用仓库自带的模拟测试数据，画面里的路径只属于这个文件夹。窗口 1600 × 920 DIP、150% 缩放，四边各裁掉 4 个物理像素（2374 × 1363），深色主题、英文界面。每个页面由临时界面测试用鼠标打开，这个测试不在仓库里。Mod、搭配、预设和图片都是编的，浮窗和轮盘背后的场景由测试绘制，窗口的底色来自桌面壁纸，拍摄途中壁纸换过一次；没有用到游戏、加载器、真实 Mod 或在线内容。快捷键页里的浮窗快捷键为截图改成了 Ctrl+Alt+F9，默认是 Ctrl+Alt+K。
+
+`overlay-mods-v5.0.0.png` 于 2026-12-25 用公开的 v5.0.0 正式包（`6946676`）重拍，因为第一张里还写着过时的“Auto-follow starts disabled”。Mod 的图片来自 `tests/TestData/OnlineFixtures`，浮窗背后的窗口显示的是桌面壁纸，其余同上。
 
 ## 4.8.7 search / 4.8.7 搜索
 
