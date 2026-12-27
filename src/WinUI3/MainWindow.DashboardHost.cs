@@ -19,6 +19,8 @@ public sealed partial class MainWindow
         Paths.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(RepositoryPathsViewModel.UseDirectoryLinks)) OnLinkDeploymentChanged();
+            // The launch card names the graphics mode, which the launcher may decide.
+            else if (args.PropertyName == nameof(RepositoryPathsViewModel.Launcher)) _services.Launcher.RefreshBridgeControls();
         };
     }
 
@@ -36,16 +38,31 @@ public sealed partial class MainWindow
             return;
         }
 
-        // EFF passes over links: the switch goes back, and says why.
-        if (repository.IsEff)
+        // EFF follows links only when it is new enough and its settings allow it: the switch goes back until that is so.
+        if (repository.IsEff && Paths.UseDirectoryLinks)
         {
-            if (!Paths.UseDirectoryLinks) return;
-            _isApplyingRepositoryDeploymentMode = true;
-            Paths.UseDirectoryLinks = false;
-            _isApplyingRepositoryDeploymentMode = false;
-            ShowAppNotification(T("Eff.CopiesOnly"), Microsoft.UI.Xaml.Controls.InfoBarSeverity.Informational);
+            ShowDeploymentMode(false);
+            _ = RunUiActionAsync("Use links for EFF", async () =>
+            {
+                if (!await _services.Eff.UseLinksAsync(repository) || _services.Repositories.Selected?.Id != repository.Id) return;
+                ShowDeploymentMode(true);
+                SaveDeploymentMode(repository);
+                ShowAppNotification(T("Eff.LinksOn"));
+            });
             return;
         }
+        SaveDeploymentMode(repository);
+    }
+
+    private void ShowDeploymentMode(bool links)
+    {
+        _isApplyingRepositoryDeploymentMode = true;
+        Paths.UseDirectoryLinks = links;
+        _isApplyingRepositoryDeploymentMode = false;
+    }
+
+    private void SaveDeploymentMode(WorkspaceRepository repository)
+    {
         repository.UseDirectoryLinks = Paths.UseDirectoryLinks;
         SaveShellConfig();
         _services.Workspace.RefreshCopyStates();

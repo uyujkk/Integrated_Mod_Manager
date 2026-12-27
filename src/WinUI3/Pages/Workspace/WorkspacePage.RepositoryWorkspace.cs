@@ -1287,7 +1287,8 @@ public sealed partial class WorkspacePage
             : RepositoryWorkspacePolicy.ReplacedByDeploy(_services.Workspace.SecondLevelItems.Select(item => (item.Name, ModTone(item))), mod.Name);
         RepositoryDeploymentHintTextBlock.Text = replaced is not null
             ? T("RepositoryWorkspace.DeployReplaces", _services.Workspace.Characters.Selected?.Name ?? string.Empty, replaced)
-            : repository?.IsEff == true ? T(several ? "Eff.DeployHintSeveral" : "Eff.DeployHint")
+            : repository?.IsEff == true && links && !several ? T("Eff.DeployHintLinks")
+            : repository?.IsEff == true && !links ? T(several ? "Eff.DeployHintSeveral" : "Eff.DeployHint")
             : several ? T("RepositoryWorkspace.LinkDeploymentKeepsOtherMods")
             : links ? T("RepositoryWorkspace.LinkDeploymentReplacesTheSameCharacter")
             : T("RepositoryWorkspace.CopyDeploymentKeepsARecoverableBackup");

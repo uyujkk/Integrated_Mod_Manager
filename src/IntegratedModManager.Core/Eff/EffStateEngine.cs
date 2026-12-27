@@ -18,6 +18,8 @@ public static class EffStateEngine
     private const string OwnerTag = "; EFF Mod ID: ";
     private const string KeyRoot = @"$\eff\";
     private const long MaxStateBytes = 1024 * 1024;
+    // A slot is part of the app's settings, which stay small; a larger file is saved as its values alone.
+    private const int MaxKeptBytes = 256 * 1024;
 
     /// <summary>Where the files a restore replaced are kept; the app sets its own folder.</summary>
     public static string BackupRoot { get; set; } = Path.Combine(Path.GetTempPath(), "IMM-EFF-state");
@@ -52,8 +54,16 @@ public static class EffStateEngine
             var values = new List<ModPersistentValue>();
             foreach (Package package in Packages(folder, deployed))
             {
-                IReadOnlyDictionary<string, string> saved = ReadSaved(package);
-                values.AddRange(package.Declared().Select(value => saved.TryGetValue(value.Variable, out string? now) ? value with { Value = now } : value));
+                byte[] file = Current(package.StateFile);
+                IReadOnlyDictionary<string, string> saved = ValuesIn(Encoding.UTF8.GetString(file), package.Manifest.Id);
+                ModPersistentValue[] found = [.. package.Declared().Select(value => saved.TryGetValue(value.Variable, out string? now) ? value with { Value = now } : value)];
+                if (found.Length > 0 && Whole(file, package.Manifest.Id) is { } whole)
+                {
+                    // On a value the user is not asked to leave out.
+                    int at = Math.Max(0, Array.FindIndex(found, value => !TransientVariablePolicy.IsTransient(value.Variable)));
+                    found[at] = found[at] with { StateFile = whole };
+                }
+                values.AddRange(found);
             }
             result.Add(new(directory, deployed, values));
         }
@@ -75,9 +85,10 @@ public static class EffStateEngine
     }
 
     /// <summary>
-    /// What restoring these values changes, one state.ini per Mod. Only the named variables change: the others, and what
-    /// EFF keeps there besides (its panel's and stage's settings), stay as they are. A Mod that is not copied in yet is
-    /// planned as new; the plan is made again once it is.
+    /// What restoring these values changes, one state.ini per Mod. A slot saved with the whole file puts that back as it
+    /// was, except for a value the user left out of the slot, which stays as it is now. One without it (a Mod's defaults,
+    /// an imported preset) changes the named variables only. A Mod that is not copied in yet is planned as new; the plan is
+    /// made again once it is.
     /// </summary>
     public static ModPersistentRuntimeRestorePlan Plan(IReadOnlyList<ModPersistentSourceState> sources, string anchor)
     {
@@ -108,7 +119,22 @@ public static class EffStateEngine
                 }
                 byte[] original = deployed && File.Exists(package.StateFile) ? ReadShared(package.StateFile) : [];
                 string path = Path.Combine(folder, Path.GetDirectoryName(package.RelativeIni) ?? string.Empty, StateFileName);
-                edits.Add(new(path, original, WithValues(original, package.Manifest.Id, group)));
+                byte[] wanted;
+                if (group.Select(value => value.StateFile).FirstOrDefault(file => file is not null) is { } whole
+                    && Whole(Encoding.UTF8.GetBytes(whole), package.Manifest.Id) is not null)
+                {
+                    IReadOnlyDictionary<string, string> kept = ValuesIn(whole, package.Manifest.Id);
+                    var named = group.Select(value => value.Variable).ToHashSet(StringComparer.Ordinal);
+                    IEnumerable<ModPersistentValue> leftOut = package.Declared().Where(value => !named.Contains(value.Variable))
+                        .Select(value => value with { Value = saved.GetValueOrDefault(value.Variable) ?? value.Value })
+                        .Where(value => (kept.GetValueOrDefault(value.Variable) ?? defaults.GetValueOrDefault(value.Variable)) != value.Value);
+                    // A slot's values can have been changed since; one the file does not name has its default.
+                    IEnumerable<ModPersistentValue> changed = group.Where(value =>
+                        (kept.GetValueOrDefault(value.Variable) ?? defaults.GetValueOrDefault(value.Variable)) != EffModManifest.Number(value.Value));
+                    wanted = WithValues(Encoding.UTF8.GetBytes(whole), package.Manifest.Id, [.. changed, .. leftOut]);
+                }
+                else wanted = WithValues(original, package.Manifest.Id, [.. group]);
+                edits.Add(new(path, original, wanted));
             }
         }
         byte[] settings = File.ReadAllBytes(anchor);
@@ -169,9 +195,20 @@ public static class EffStateEngine
     /// <summary>The saved values in one state.ini; empty when there is none or it is another Mod's.</summary>
     public static IReadOnlyDictionary<string, string> ReadValues(string stateFile, string? ownerId = null)
     {
+        return File.Exists(stateFile) ? ValuesIn(Encoding.UTF8.GetString(ReadShared(stateFile)), ownerId) : new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    // The file as text, when it is this Mod's and comes back from the text byte by byte.
+    private static string? Whole(byte[] file, string id)
+    {
+        if (file.Length is 0 or > MaxKeptBytes) return null;
+        string text = Encoding.UTF8.GetString(file);
+        return (Owner(text) is not { } owner || SameOwner(owner, id)) && Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(file) ? text : null;
+    }
+
+    private static Dictionary<string, string> ValuesIn(string text, string? ownerId)
+    {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (!File.Exists(stateFile)) return values;
-        string text = Encoding.UTF8.GetString(ReadShared(stateFile));
         if (ownerId is not null && Owner(text) is { } owner && !SameOwner(owner, ownerId)) return values;
         bool inValues = false;
         foreach (string raw in text.Split('\n'))
@@ -222,8 +259,9 @@ public static class EffStateEngine
 
     private static IReadOnlyDictionary<string, string> ReadSaved(Package package) => ReadValues(package.StateFile, package.Manifest.Id);
 
-    private static byte[] WithValues(byte[] original, string id, IEnumerable<ModPersistentValue> values)
+    private static byte[] WithValues(byte[] original, string id, IReadOnlyList<ModPersistentValue> values)
     {
+        if (original.Length > 0 && values.Count == 0) return original;
         string text = Encoding.UTF8.GetString(original).TrimStart('\uFEFF');
         // EFF refuses a state.ini that names another Mod, so such a file is not built upon.
         if (Owner(text) is { } owner && !SameOwner(owner, id)) text = string.Empty;

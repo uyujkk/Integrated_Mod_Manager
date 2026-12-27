@@ -13,12 +13,48 @@ namespace ModFolderCopier.WinUI;
 internal sealed class EffService
 {
     private readonly AppServices _services;
+    private HttpClient _http = null!;
+    private EffRelease? _latest;
 
     public EffService(AppServices services)
     {
         _services = services;
         EffStateEngine.BackupRoot = Path.Combine(AppContext.BaseDirectory, "backups", "eff-state");
     }
+
+    public void Attach(HttpClient http) => _http = http;
+
+    private static string DownloadFolder => Path.Combine(AppContext.BaseDirectory, "cache", "eff");
+
+    /// <summary>EFF's latest release, asked for once while the app runs.</summary>
+    public async Task<EffRelease> LatestAsync(CancellationToken cancellationToken) => _latest ??= await EffReleases.LatestAsync(_http, cancellationToken);
+
+    /// <summary>Downloads EFF from its own release, checks it, and puts it beside the game. Only on the user's click.</summary>
+    public async Task<EffInstallResult> InstallAsync(EffRelease release, string gameFolder, Action<long, long?> progress, CancellationToken cancellationToken)
+    {
+        string package = await EffReleases.DownloadAsync(_http, release.Loader, DownloadFolder, progress, cancellationToken);
+        try { return await Task.Run(() => EffInstaller.Install(package, gameFolder, Path.Combine(AppContext.BaseDirectory, "backups", "eff-install")), CancellationToken.None); }
+        finally { File.Delete(package); }
+    }
+
+    /// <summary>The author's checking library, once its tools have been downloaded.</summary>
+    public static string? CheckLibrary() => EffTools.FindLibrary(DownloadFolder);
+
+    public async Task DownloadToolsAsync(EffRelease release, Action<long, long?> progress, CancellationToken cancellationToken)
+    {
+        string package = await EffReleases.DownloadAsync(_http, release.Tools ?? throw new InvalidDataException("EFF's latest release has no tools."), DownloadFolder, progress, cancellationToken);
+        try { await Task.Run(() => EffTools.Unpack(package, release.Version, DownloadFolder), cancellationToken); }
+        finally { File.Delete(package); }
+    }
+
+    /// <summary>What went wrong with a download or an installation, in the user's words.</summary>
+    public string Explain(Exception exception) => exception switch
+    {
+        EffFilesInUseException => T("Eff.InstallInUse"),
+        UnauthorizedAccessException => T("Eff.InstallNoRights", exception.Message),
+        HttpRequestException or OperationCanceledException => T("Eff.DownloadFailed", exception.Message),
+        _ => T("Eff.InstallFailed", exception.Message)
+    };
 
     private string T(string key, params object?[] values) => _services.Language.T(key, values);
 
@@ -76,6 +112,40 @@ internal sealed class EffService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.LogApplicationIssue("Put back the Mods of an interrupted EFF reload", ex); }
         }
+    }
+
+    /// <summary>Why EFF would not load the links of this repository now; null when it does.</summary>
+    public string? LinkProblem(WorkspaceRepository repository)
+    {
+        EffInstallation found = Inspect(repository);
+        return EffLinks.Look(found, repository.SourcePath) switch
+        {
+            EffLinkState.TooOld => T("Eff.LinksTooOld", EffLinks.Since, EffInstaller.InstalledVersion(found.GameFolder)?.ToString() ?? "?"),
+            EffLinkState.NotLocal => T("Eff.LinksNotLocal", repository.SourcePath),
+            EffLinkState.SwitchedOff => T("Eff.LinksSwitchedOff"),
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// Asks before a repository's Mods are linked instead of copied, and allows links in eff.ini. False when the user
+    /// declined or this EFF cannot follow them, which has been said.
+    /// </summary>
+    public async Task<bool> UseLinksAsync(WorkspaceRepository repository)
+    {
+        EffLinkState state = EffLinks.Look(Inspect(repository), repository.SourcePath);
+        if (state is EffLinkState.TooOld or EffLinkState.NotLocal)
+        {
+            await _services.Dialogs.MessageAsync(T("Eff.LinksTitle"), LinkProblem(repository) ?? string.Empty);
+            return false;
+        }
+        if (!await _services.Dialogs.ConfirmAsync(T("Eff.LinksTitle"), T("Eff.LinksConfirm") + (state == EffLinkState.SwitchedOff ? "\n" + T("Eff.LinksConfirmIni") : string.Empty), T("Eff.LinksUse"))) return false;
+        if (state == EffLinkState.SwitchedOff)
+        {
+            string settings = Inspect(repository).SettingsFile;
+            await Task.Run(() => EffLinks.SwitchOn(settings, Path.Combine(AppContext.BaseDirectory, "backups", "eff-settings")));
+        }
+        return true;
     }
 
     /// <summary>What the loader is called in texts.</summary>
@@ -238,6 +308,7 @@ internal sealed class EffService
         if (!ModLoaderDetection.Fits(ModLoaderDetection.OfFolder(modPath), repository.IsEff))
             return T(repository.IsEff ? "Eff.EfmiModInEff" : "Eff.EffModInEfmi", Path.GetFileName(modPath));
         if (!repository.IsEff) return null;
+        if (repository.UseDirectoryLinks && (LinkProblem(repository) ?? (EffLinks.CanBeLinked(modPath) ? null : T("Eff.LinkNeedsTopLevel", Path.GetFileName(modPath)))) is { } problem) return problem;
         EffModManifest[] old = [.. EffModManifest.FindRoots(modPath).Select(EffModManifest.Read).OfType<EffModManifest>().Where(mod => mod.NeedsConversion)];
         return old.Length > 0 ? T("Eff.OldFormat", Path.GetFileName(modPath), old[0].Format) : null;
     }

@@ -136,7 +136,8 @@ public static partial class EffReload
 
     private static string? Skipped(string line)
     {
-        if (!line.Contains("[DEMAND-AUTHOR-MOD-SKIP]", StringComparison.Ordinal)) return null;
+        // The second is a link in the mods folder that EFF does not follow.
+        if (!line.Contains("[DEMAND-AUTHOR-MOD-SKIP]", StringComparison.Ordinal) && !line.Contains("[MOD-JUNCTION-SKIP]", StringComparison.Ordinal)) return null;
         Match found = SkipPattern().Match(line);
         string root = found.Groups["root"].Value.Replace('/', '\\').TrimEnd('\\');
         return (root.Length > 0 ? root[(root.LastIndexOf('\\') + 1)..] : "?") + ": " + found.Groups["reason"].Value.Trim();
@@ -181,7 +182,7 @@ public static partial class EffReload
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return string.Empty; }
     }
 
-    [GeneratedRegex(@"(?:\sroot=(?<root>.*?))?\sreason=(?<reason>.*?)(?:\sotherModsContinue=1)?\s*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:\s(?:root|entry)=(?<root>.*?))?\sreason=(?<reason>.*?)(?:\sotherModsContinue=1)?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex SkipPattern();
 
     [GeneratedRegex(@"\sreason=(?<reason>.*?)(?:\spreviousGenerationRetained=1.*)?\s*$", RegexOptions.CultureInvariant)]

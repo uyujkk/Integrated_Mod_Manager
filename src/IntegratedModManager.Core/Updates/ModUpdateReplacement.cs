@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using IntegratedModManager.Core.Eff;
 
 namespace IntegratedModManager.Core.Updates;
 
@@ -56,15 +57,28 @@ public static class ModUpdateReplacement
         return found;
     }
 
+    /// <param name="keepEffState">The Mod is linked into EFF's folder: what the player set in the game is in its own state.ini.</param>
     public static ModUpdateReplacementResult Replace(
         ModUpdateSnapshot snapshot, string payload, string backupRoot,
-        string trackingRecord, CancellationToken cancellationToken = default)
-        => Replace(snapshot, payload, backupRoot, trackingRecord, Directory.Move, cancellationToken);
+        string trackingRecord, CancellationToken cancellationToken = default, bool keepEffState = false)
+        => Replace(snapshot, payload, backupRoot, trackingRecord, Directory.Move, cancellationToken, keepEffState);
+
+    // To the Mod with the same id, whose variables they are; its author's own file goes behind the player's.
+    private static void CarryOverEffState(string old, string stage)
+    {
+        ILookup<string, string> fresh = EffModManifest.FindRoots(stage).ToLookup(root => EffModManifest.Read(root)!.Id, StringComparer.Ordinal);
+        foreach (string root in EffModManifest.FindRoots(old))
+        {
+            string state = Path.Combine(root, EffStateEngine.StateFileName), id = EffModManifest.Read(root)!.Id;
+            if (File.Exists(state) && EffStateEngine.BelongsTo(state, id) && fresh[id].FirstOrDefault() is { } target)
+                File.Copy(state, Path.Combine(target, EffStateEngine.StateFileName), overwrite: true);
+        }
+    }
 
     // move renames a folder; tests make the second and third moves fail.
     internal static ModUpdateReplacementResult Replace(
         ModUpdateSnapshot snapshot, string payload, string backupRoot,
-        string trackingRecord, Action<string, string> move, CancellationToken cancellationToken = default)
+        string trackingRecord, Action<string, string> move, CancellationToken cancellationToken = default, bool keepEffState = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         payload = FullPath(payload);
@@ -105,6 +119,7 @@ public static class ModUpdateReplacement
                 throw new IOException("The original Mod changed after the update was confirmed. Check your edits and retry.");
             // Previews (downloaded or user-chosen) live beside the Mod files; most update archives carry none.
             IReadOnlyList<string> preserved = CarryOverPreviewImages(snapshot.ModPath, stage, cancellationToken);
+            if (keepEffState) CarryOverEffState(snapshot.ModPath, stage);
             Directory.CreateDirectory(backup);
             File.WriteAllText(Path.Combine(backup, "update.json"), JsonSerializer.Serialize(new
             {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
@@ -62,6 +63,89 @@ public sealed class EffRepositoryTests
         Link(Path.Combine(app.TestData, "Loader", "Mods", "TestModA"), Path.Combine(app.TestData, "ModRepository", "TestCharacter", "TestModA"));
     }
 
+    // EFF's latest release as GitHub names it, with made-up packages.
+    private static void AddRelease(AppSession app)
+    {
+        string folder = Path.Combine(app.TestData, "OnlineFixtures"), index = Path.Combine(folder, "fixtures.json");
+        JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
+        var assets = new JsonArray();
+        void Add(string name, params string[] files)
+        {
+            string package = Path.Combine(folder, name), url = "https://github.com/ssice-a/EFF/releases/download/v9.8.7/" + name;
+            using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
+            {
+                foreach (string file in files)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(file).Open());
+                    writer.Write(file.EndsWith(".ini", StringComparison.Ordinal) ? "[Hotkeys]\nreload=F10\n" : "not a library");
+                }
+            }
+            assets.Add(new JsonObject
+            {
+                ["name"] = name, ["browser_download_url"] = url, ["size"] = new FileInfo(package).Length,
+                ["digest"] = "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(package)))
+            });
+            fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = url, ["file"] = name });
+        }
+        Add("EFF_v9.8.7_dll.zip", "plugin/eff.dll", "plugin/eff.ini", "vulkan-1.dll", "d3dcompiler_47.dll");
+        Add("EFF_Shared_Native_Tools_v9.8.7.zip", "EFF_Native_Tools/nativepack/eff_author_assets.dll");
+        File.WriteAllText(Path.Combine(folder, "eff-release.json"), new JsonObject { ["tag_name"] = "v9.8.7", ["assets"] = assets }.ToJsonString());
+        fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = "https://api.github.com/repos/ssice-a/EFF/releases/latest", ["file"] = "eff-release.json" });
+        File.WriteAllText(index, fixtures.ToJsonString());
+    }
+
+    // The author's tools are downloaded on the user's click and asked in a process of their own: one that cannot run, as
+    // this made-up one, is said and leaves the app and the quick check as they are.
+    [Fact]
+    public void TheFullCheckGetsTheAuthorsToolsAndOutlivesThem()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            string game = Game(session, installed: true), library = Path.Combine(session.TestData, "EffRepository");
+            Directory.CreateDirectory(Path.Combine(game, "plugin", "mods"));
+            string mod = Directory.CreateDirectory(Path.Combine(library, "TestCharacter", "Coat")).FullName;
+            File.WriteAllText(Path.Combine(mod, "mod.ini"), string.Format(System.Globalization.CultureInfo.InvariantCulture, EffIni, "Coat"));
+            shell["Repositories"]!.AsArray().Add(new JsonObject
+            {
+                ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = library, ["TargetPath"] = Path.Combine(game, "plugin", "mods"),
+                ["PersistentUserIniPath"] = Path.Combine(game, "plugin", "eff.ini"), ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield",
+                ["OnlineCategoryId"] = "42770"
+            });
+            shell["SelectedRepositoryId"] = "ui-eff";
+            shell["CurrentPrimarySection"] = "repository";
+            AddRelease(session);
+        });
+        Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", Path.Combine(app.TestData, "OnlineFixtures"));
+        try { app.Start(); }
+        finally { Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", null); }
+        string? tools = Environment.GetEnvironmentVariable("IMM_UI_EFF_TOOLS");
+        string cache = Path.Combine(app.AppFolder, "cache", "eff");
+
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestCharacter")) is not null, "the EFF Mods");
+        AppSession.Invoke(app.Find("EndfieldCompatibilityButton"));
+        app.FindByName(app.Text("Eff.FullCheck"), TimeSpan.FromSeconds(15));
+        app.Capture("eff-check-quick");
+        app.InvokeByName(app.Text("Eff.FullCheck"));
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("EffToolsText"))?.Name.Contains("9.8.7", StringComparison.Ordinal) == true, "the size and version of the tools");
+        Assert.False(Directory.Exists(cache), "nothing is downloaded before the click");
+        app.Capture("eff-tools");
+        app.InvokeByName(app.Text("Eff.ToolsDownload"));
+        string failed = app.Text("Eff.FullCheckFailed").Split("{0}")[0];
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(text => text.Properties.Name.ValueOrDefault?.Contains(failed, StringComparison.Ordinal) == true), "the check that could not run");
+        app.Capture("eff-check-failed");
+        Assert.Equal(["tools-v9.8.7"], Directory.GetFileSystemEntries(cache).Select(Path.GetFileName));
+        app.InvokeByName(app.Text("Dialogs.OK"));
+        if (tools is null) return;
+
+        // On this PC only: the real library, on a folder with a Mod it accepts and one it does not.
+        File.Copy(Path.Combine(tools, "eff_author_assets.dll"), Path.Combine(cache, "tools-v9.8.7", "EFF_Native_Tools", "nativepack", "eff_author_assets.dll"), overwrite: true);
+        Thread.Sleep(800);
+        AppSession.Invoke(app.Find("EndfieldCompatibilityButton"));
+        string full = app.Text("Eff.CheckedFully");
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(text => text.Properties.Name.ValueOrDefault?.Contains(full, StringComparison.Ordinal) == true), "the full check");
+        app.Capture("eff-check-full");
+    }
+
     [Fact]
     public void TheSetupLeadsFromNoEffToARepository()
     {
@@ -69,24 +153,32 @@ public sealed class EffRepositoryTests
         using AppSession app = AppSession.Configured((shell, session) =>
         {
             game = Game(session, installed: false);
+            File.WriteAllText(Path.Combine(game, "d3dcompiler_47.dll"), "the game's own");
             MakeEfmi(shell, session, game);
+            AddRelease(session);
         });
         string mods = Path.Combine(game, "plugin", "mods"), gone = Directory.CreateDirectory(Path.Combine(app.TestData, "gone")).FullName;
-        app.Start();
+        Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", Path.Combine(app.TestData, "OnlineFixtures"));
+        try { app.Start(); }
+        finally { Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", null); }
 
         app.Find("AddRepositoryButton").Patterns.ExpandCollapse.Pattern.Expand();
         app.InvokeByName(app.Text("Eff.RepositoryName"));
         Assert.Equal(game, app.Find("EffGameFolderBox", TimeSpan.FromSeconds(10)).AsTextBox().Text);
         app.FindByName(app.Text("Eff.StateNotInstalled"));
-        app.FindByName(app.Text("Eff.OpenManagerPage"));
+        AutomationElement install = app.Find("EffInstallButton", TimeSpan.FromSeconds(10));
+        Assert.Contains("9.8.7", install.Name, StringComparison.Ordinal);
         app.Capture("eff-setup-not-installed");
 
-        // Installed meanwhile, over a mods link another tool left behind.
-        InstallEff(game);
+        // Over a mods link another tool left behind.
         Link(mods, gone);
         Directory.Delete(gone);
-        app.InvokeByName(app.Text("Eff.LookAgain"));
-        app.FindByName(app.Text("Eff.StateLinkBroken"));
+        AppSession.Invoke(install);
+        app.FindByName(app.Text("Eff.StateLinkBroken"), TimeSpan.FromSeconds(20));
+        Assert.Equal("not a library", File.ReadAllText(Path.Combine(game, "d3dcompiler_47.dll")));
+        string backup = Assert.Single(Directory.GetDirectories(Path.Combine(app.AppFolder, "backups", "eff-install")));
+        Assert.Equal("the game's own", File.ReadAllText(Path.Combine(backup, "d3dcompiler_47.dll")));
+        app.Capture("eff-setup-installed");
         app.InvokeByName(app.Text("Eff.MakeModsFolder"));
         app.FindByName(app.Text("Eff.StateReady"));
         Assert.True(Directory.Exists(mods) && new DirectoryInfo(mods).LinkTarget is null, "a folder instead of the broken link");
@@ -100,7 +192,8 @@ public sealed class EffRepositoryTests
             ((string)saved["ModLoader"]!, (string)saved["SourcePath"]!, (string)saved["TargetPath"]!, (string)saved["PersistentUserIniPath"]!));
         Assert.True(Directory.Exists(source));
         Assert.Equal("ui-repository", (string)app.ReadSaved()["Repositories"]![0]!["Id"]!);
-        app.AssertNoErrors();
+        // The samples have no answer for the rest of what the app asks at its start, which it notes.
+        Assert.DoesNotContain(File.ReadAllLines(Path.Combine(app.AppFolder, "app-errors.log")), line => line.Contains("EFF", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -248,6 +341,110 @@ public sealed class EffRepositoryTests
         WaitUntil(() => Directory.EnumerateFiles(Path.Combine(app.TestData, "EffRepository"), "mod.ini", SearchOption.AllDirectories).Any(), "the Mod in the EFF repository", 30);
         Assert.False(Directory.Exists(Path.Combine(app.TestData, "ModRepository", "Sample Hero Aster")), "nothing in the EFMI repository");
         Assert.True(app.IsRunning);
+    }
+
+    // From EFF 2.0.41 on its Mods can be linked: the switch asks, sets eff.ini, and the next Mod enabled is a link.
+    [Fact]
+    public void LinksAreOffUntilTheUserSwitchesThemOn()
+    {
+        string game = string.Empty;
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            game = Game(session, installed: true);
+            Directory.CreateDirectory(Path.Combine(game, "plugin", "mods"));
+            string library = Path.Combine(session.TestData, "EffRepository"), mod = Directory.CreateDirectory(Path.Combine(library, "TestCharacter", "Coat")).FullName;
+            File.WriteAllText(Path.Combine(mod, "mod.ini"), string.Format(System.Globalization.CultureInfo.InvariantCulture, EffIni, "Coat"));
+            shell["Repositories"]!.AsArray().Add(new JsonObject
+            {
+                ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = library, ["TargetPath"] = Path.Combine(game, "plugin", "mods"),
+                ["PersistentUserIniPath"] = Path.Combine(game, "plugin", "eff.ini"), ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield",
+                ["OnlineCategoryId"] = "42770"
+            });
+            shell["SelectedRepositoryId"] = "ui-eff";
+        });
+        string settings = Path.Combine(game, "plugin", "eff.ini"), dll = Path.Combine(game, "plugin", "eff.dll"), coat = Path.Combine(game, "plugin", "mods", "Coat");
+        app.Start();
+        bool Saved() => (bool)app.ReadSaved()["Repositories"]!.AsArray().First(item => (string)item!["Id"]! == "ui-eff")!["UseDirectoryLinks"]!;
+        AutomationElement Toggle()
+        {
+            AutomationElement found = app.Find("LinkDeploymentToggleSwitch");
+            AppSession.ScrollIntoView(found);
+            return found;
+        }
+        app.Expand("DashboardPathsExpander");
+
+        // This EFF does not say that it is new enough.
+        Toggle().Patterns.Toggle.Pattern.Toggle();
+        app.FindByName(app.Text("Eff.LinksTitle"), TimeSpan.FromSeconds(10));
+        app.InvokeByName(app.Text("Dialogs.OK"));
+        WaitUntil(() => Toggle().Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.Off, "the switch back at copies");
+        Assert.Equal("[Hotkeys]\nreload=F10\n", File.ReadAllText(settings));
+
+        // One that does: a library of this app, whose version is later.
+        File.Copy(Path.Combine(app.AppFolder, "ModFolderCopier.WinUI.dll"), dll, overwrite: true);
+        Thread.Sleep(600);
+        Toggle().Patterns.Toggle.Pattern.Toggle();
+        app.FindByName(app.Text("Eff.LinksUse"), TimeSpan.FromSeconds(10));
+        app.Capture("eff-links");
+        app.InvokeByName(app.Text("Eff.LinksUse"));
+        WaitUntil(Saved, "links saved with the repository");
+        Assert.Equal("[Hotkeys]\nreload=F10\n\n[Compatibility]\nallow_mod_junctions=true\n", File.ReadAllText(settings));
+
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        Choose(app, "Coat");
+        AppSession.Invoke(app.Find("ToggleCopyButton"));
+        WaitUntil(() => Directory.Exists(coat) && new DirectoryInfo(coat).LinkTarget is not null, "the Mod as a link");
+        app.Capture("eff-linked");
+        AppSession.Invoke(app.Find("ToggleCopyButton"));
+        WaitUntil(() => !Directory.Exists(coat), "the link gone");
+        Assert.True(File.Exists(Path.Combine(app.TestData, "EffRepository", "TestCharacter", "Coat", "mod.ini")));
+    }
+
+    // The launch settings say which graphics mode the game starts in and what each is good for; what is XXMI's is not there for EFF.
+    [Fact]
+    public void TheLaunchSettingsSayWhichGraphicsModeIsUsed()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            string game = Game(session, installed: true), library = Directory.CreateDirectory(Path.Combine(session.TestData, "EffRepository")).FullName;
+            Directory.CreateDirectory(Path.Combine(game, "Endfield_Data"));
+            shell["Repositories"]!.AsArray().Add(new JsonObject
+            {
+                ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = library, ["TargetPath"] = Path.Combine(game, "plugin", "mods"),
+                ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield", ["OnlineCategoryId"] = "42770",
+                ["EndfieldGamePath"] = Path.Combine(game, "Endfield.exe"), ["EndfieldGameArguments"] = "-force-vulkan -popupwindow",
+                ["UseEndfieldBridge"] = true, ["EndfieldRiskAccepted"] = true
+            });
+            shell["SelectedRepositoryId"] = "ui-eff";
+        }).Start();
+        string Label(string mode) => app.Text("EndfieldBridge.LaunchIntegratedEndfieldLaunchSettingsRisks") + " · " + app.Text(mode);
+        string Now() => app.Find("EndfieldGraphicsNow").Name;
+        app.Expand("DashboardPathsExpander");
+        app.FindByName(Label("EndfieldGraphics.Vulkan"), TimeSpan.FromSeconds(10));
+        app.Capture("eff-launch-card");
+        // No launcher is chosen, and none is needed.
+        Assert.True(app.Find("DashboardRunLauncherButton").IsEnabled);
+
+        AppSession.ScrollIntoView(app.Find("BridgeOptionsButton"));
+        AppSession.ClickWhenReachable(() => app.Find("BridgeOptionsButton"), "the launch card");
+        AutomationElement box = app.Find("EndfieldGraphicsBox", TimeSpan.FromSeconds(10));
+        string vulkan = string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("EndfieldGraphics.Now"), app.Text("EndfieldGraphics.Vulkan"));
+        string direct = string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("EndfieldGraphics.Now"), app.Text("EndfieldGraphics.Direct3D11"));
+        WaitUntil(() => Now() == vulkan, "Vulkan named as the mode in use");
+        app.FindByName(app.Text("EndfieldGraphics.About"));
+        app.FindByName(app.Text("EndfieldGraphics.ForEff"));
+        Assert.Null(app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("EndfieldBridge.BackUpAndSetUpEFMI"))));
+        Assert.Null(app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("EndfieldBridge.LoadModsThroughXXMIEFMI"))));
+        AppSession.ScrollIntoView(box);
+        app.Capture("eff-launch-settings");
+
+        box.AsComboBox().Select(app.Text("EndfieldGraphics.Direct3D11"));
+        WaitUntil(() => Now() == direct, "DX11 named as the mode in use");
+        app.InvokeByName(app.Text("Common.Save"));
+        app.WaitForSaved(saved => (string?)saved["Repositories"]!.AsArray().First(item => (string)item!["Id"]! == "ui-eff")!["EndfieldGameArguments"]
+            == "-force-d3d11 -popupwindow", "the mode saved with the user's other arguments");
+        app.FindByName(Label("EndfieldGraphics.Direct3D11"), TimeSpan.FromSeconds(10));
+        app.AssertNoErrors();
     }
 
     [Fact]

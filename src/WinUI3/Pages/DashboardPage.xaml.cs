@@ -113,7 +113,6 @@ public sealed partial class DashboardPage : UserControl
         OpenSourceButton.Content = T("Localization.OpenModStorage");
         OpenTargetButton.Content = T("Localization.OpenTargetFolder");
         OpenLauncherButton.Content = T("Localization.OpenLauncherFolder");
-        LauncherTextBox.PlaceholderText = T("Localization.SelectXXMILauncherExeOrAnother");
         SetCard(LinkDeploymentSettingsCard, T("Localization.DeployModsWithDirectoryJunctions"), T("Localization.LinkModeSharesRepositoryFilesLinking"));
         LinkDeploymentToggleSwitch.OnContent = T("Localization.Link");
         LinkDeploymentToggleSwitch.OffContent = T("Localization.Copy");
@@ -197,6 +196,7 @@ public sealed partial class DashboardPage : UserControl
             ? T("Common.NoRepositorySelected")
             : ViewModel.CurrentRepositoryName;
         DashboardPathsExpander.Description = T("RefinedWorkspace.ThesePathsBelongOnlyToSwitching", repositoryName);
+        LauncherTextBox.PlaceholderText = T(_services.Repositories.Selected?.IsEff == true ? "Eff.LauncherExe" : "Localization.SelectXXMILauncherExeOrAnother");
     }
 
     private void RefreshBridgeButton()

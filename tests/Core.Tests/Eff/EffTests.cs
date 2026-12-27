@@ -2,6 +2,7 @@ using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Shortcuts;
+using IntegratedModManager.Core.Updates;
 
 namespace IntegratedModManager.Core.Tests.Eff;
 
@@ -182,6 +183,71 @@ public sealed class EffTests : IDisposable
         Assert.Equal(before, File.ReadAllText(state));
     }
 
+    // EFF's author may change what is in the file: a slot saves it whole and puts it back byte by byte.
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void ASlotPutsTheWholeFileBack(string newline)
+    {
+        Install();
+        string source = Mod(Path.Combine(_root, "library", "Coat")), state = Path.Combine(Deployed(), "state.ini");
+        string saved = State("$alpha=0.80000000000000004\n$style=1\n\n[Settings]\nkey_switch_enabled=0\n\n[Later]\nunknown = kept\n").Replace("\n", newline);
+        Mod(Deployed(), state: saved);
+        IReadOnlyList<ModPersistentValue> slot = ModPersistentPresetEngine.Capture(source, "Coat", Anchor);
+        Assert.Equal(saved, Assert.Single(slot, value => value.StateFile is not null).StateFile);
+        // As the app's settings keep it.
+        slot = System.Text.Json.JsonSerializer.Deserialize<ModPersistentValue[]>(System.Text.Json.JsonSerializer.Serialize(slot))!;
+
+        string now = State("$style=2\n$glow=0\n\n[Settings]\nkey_switch_enabled=1\n");
+        File.WriteAllText(state, now);
+        var plan = ModPersistentPresetEngine.PlanRuntimeRestore(source, "Coat", Anchor, [.. slot]);
+        string? backup = ModPersistentPresetEngine.ApplyRuntimeRestore(plan);
+        Assert.Equal(saved, File.ReadAllText(state));
+        ModPersistentPresetEngine.RollbackRuntimeRestore(plan, backup!);
+        Assert.Equal(now, File.ReadAllText(state));
+    }
+
+    [Fact]
+    public void AValueLeftOutOfASlotStaysAsItIs()
+    {
+        Install();
+        string source = Mod(Path.Combine(_root, "library", "Coat")), state = Path.Combine(Deployed(), "state.ini");
+        Mod(Deployed(), state: State("$style=1\n$glow=0\n\n[Settings]\na=1\n"));
+        ModPersistentValue[] slot = [.. ModPersistentPresetEngine.Capture(source, "Coat", Anchor).Where(value => value.Variable != "$glow")];
+        File.WriteAllText(state, State("$style=2\n$glow=1\n"));
+        ModPersistentPresetEngine.ApplyRuntimeRestore(ModPersistentPresetEngine.PlanRuntimeRestore(source, "Coat", Anchor, slot));
+        Assert.Equal(State("$style=1\n$glow=1\n\n[Settings]\na=1\n"), File.ReadAllText(state));
+
+        // A value of the slot changed by hand counts, the rest of the file stays.
+        slot = [.. slot.Select(value => value.Variable == "$style" ? value with { Value = "0" } : value)];
+        ModPersistentPresetEngine.ApplyRuntimeRestore(ModPersistentPresetEngine.PlanRuntimeRestore(source, "Coat", Anchor, slot));
+        Assert.Equal(State("$style=0\n$glow=1\n\n[Settings]\na=1\n"), File.ReadAllText(state));
+    }
+
+    [Fact]
+    public void AnotherModsWholeFileIsNotWritten()
+    {
+        Install();
+        string source = Mod(Path.Combine(_root, "library", "Coat")), state = Path.Combine(Deployed(), "state.ini");
+        string now = State("$style=1\n\n[Settings]\na=1\n");
+        Mod(Deployed(), state: now);
+        ModPersistentValue[] slot = [ModPersistentPresetEngine.DeclaredDefaults(source, "Coat")[0] with { Value = "2", StateFile = "; EFF Mod ID: Somebody.Else\n[Values]\n$style=2\n[Settings]\na=9\n" }];
+        ModPersistentPresetEngine.ApplyRuntimeRestore(ModPersistentPresetEngine.PlanRuntimeRestore(source, "Coat", Anchor, slot));
+        Assert.Equal(now.Replace("$style=1", "$style=2"), File.ReadAllText(state));
+    }
+
+    [Fact]
+    public void WhatIsSharedHasNoFilesInIt()
+    {
+        ModPersistentValue value = new("mod.ini", "$style", @"$\eff\coat\style", "1") { StateFile = "[Values]\n$style=1\n" };
+        string json = PresetShareService.Serialize("Set", "Endfield", true, [new("A/Coat", [value])]);
+        Assert.DoesNotContain("StateFile", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Assert.Single(Assert.Single(PresetShareService.Parse(json).Mods).Values).StateFile);
+        string withFile = json.Replace("\"variable\"", "\"stateFile\": \"[Values]\", \"variable\"");
+        Assert.NotEqual(json, withFile);
+        Assert.Throws<InvalidDataException>(() => PresetShareService.Parse(withFile));
+    }
+
     [Fact]
     public void ANewStateFileNamesItsMod()
     {
@@ -329,6 +395,82 @@ public sealed class EffTests : IDisposable
         Directory.Move(Deployed(), Path.Combine(_root, "plugin", "mods", EffReload.HoldPrefix + "Coat"));
         Assert.Equal(1, EffReload.Recover(Path.Combine(_root, "plugin", "mods")));
         Assert.True(Directory.Exists(Deployed()));
+    }
+
+    [Theory]
+    [InlineData("[Compatibility]\n; note\nallow_mod_junctions=false\nlegacy_lua_panels=false\n", "[Compatibility]\n; note\nallow_mod_junctions=true\nlegacy_lua_panels=false\n")]
+    [InlineData("[Hotkeys]\r\nreload=F10\r\n\r\n[Compatibility]\r\nlegacy_lua_panels=false\r\n", "[Hotkeys]\r\nreload=F10\r\n\r\n[Compatibility]\r\nallow_mod_junctions=true\r\nlegacy_lua_panels=false\r\n")]
+    [InlineData("[Hotkeys]\nreload=F10\n", "[Hotkeys]\nreload=F10\n\n[Compatibility]\nallow_mod_junctions=true\n")]
+    [InlineData("[Other]\nallow_mod_junctions=true\n", "[Other]\nallow_mod_junctions=true\n\n[Compatibility]\nallow_mod_junctions=true\n")]
+    public void LinksAreAllowedByOneLine(string before, string after)
+    {
+        Assert.False(EffLinks.IsAllowed(before));
+        Assert.Equal(after, EffLinks.Allow(before));
+        Assert.True(EffLinks.IsAllowed(after));
+
+        string settings = Path.Combine(_root, "eff.ini"), backups = Path.Combine(_root, "kept");
+        File.WriteAllText(settings, before);
+        EffLinks.SwitchOn(settings, backups);
+        EffLinks.SwitchOn(settings, backups);
+        Assert.Equal(after, File.ReadAllText(settings));
+        Assert.Equal(before, File.ReadAllText(Assert.Single(Directory.GetFiles(backups))));
+    }
+
+    [Fact]
+    public async Task ALinkedModKeepsItsValuesInTheLibrary()
+    {
+        Install();
+        string source = Mod(Path.Combine(_root, "library", "Coat"), state: State("$style=1\n\n[Settings]\na=1\n")), mods = Path.Combine(_root, "plugin", "mods");
+        Directory.CreateDirectory(mods);
+        DirectoryLinkDeployment.CreateJunction(Path.Combine(mods, "Coat"), source);
+        Assert.True(EffLinks.CanBeLinked(source));
+        Assert.Equal([Path.Combine(mods, "Coat")], EffModManifest.FindLoaded(mods));
+
+        IReadOnlyList<ModPersistentValue> slot = ModPersistentPresetEngine.Capture(source, "Coat", Anchor);
+        File.WriteAllText(Path.Combine(source, "state.ini"), State("$style=2\n"));
+        var plan = ModPersistentPresetEngine.PlanRuntimeRestore(source, "Coat", Anchor, [.. slot]);
+        ModPersistentPresetEngine.ApplyRuntimeRestore(plan);
+        Assert.Equal(State("$style=1\n\n[Settings]\na=1\n"), File.ReadAllText(Path.Combine(source, "state.ini")));
+
+        // A reload takes the link out, not what it leads to.
+        string log = Path.Combine(_root, "plugin", "eff_log.txt");
+        var seen = new List<int>();
+        EffReloadResult result = await EffReload.ReadValuesAgainAsync(Anchor, plan.Files, _ =>
+        {
+            seen.Add(EffModManifest.FindLoaded(mods).Count);
+            Assert.True(File.Exists(Path.Combine(source, "mod.ini")));
+            File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(5), poll: TimeSpan.FromMilliseconds(10));
+        Assert.Equal(EffReloadStatus.Confirmed, result.Status);
+        Assert.Equal([0, 1], seen);
+        Assert.True(DirectoryLinkDeployment.PointsTo(Path.Combine(mods, "Coat"), source));
+        DirectoryLinkDeployment.RemoveLink(Path.Combine(mods, "Coat"));
+    }
+
+    [Fact]
+    public void AModInAnInnerFolderCannotBeLinked()
+    {
+        string inner = Path.Combine(_root, "library", "Hat", "Hat v2");
+        Mod(inner);
+        Assert.False(EffLinks.CanBeLinked(Path.Combine(_root, "library", "Hat")));
+        Assert.True(EffLinks.CanBeLinked(inner + "\\"));
+        Assert.Equal("Hat: target has no mod.ini", Assert.Single(EffReload.SkippedIn("[x] [MOD-JUNCTION-SKIP] entry=Hat reason=target has no mod.ini\n")));
+    }
+
+    // A linked Mod's own folder holds what the player set: an update brings the new files and leaves that.
+    [Theory]
+    [InlineData(true, "$style=2\n")]
+    [InlineData(false, "$style=0\n")]
+    public void AnUpdateOfALinkedModKeepsWhatThePlayerSet(bool linked, string expected)
+    {
+        string library = Path.Combine(_root, "library"), mod = Path.Combine(library, "Coat"), payload = Path.Combine(_root, "payload");
+        Mod(mod, state: State("$style=2\n"));
+        Mod(payload, state: State("$style=0\n"));
+        File.WriteAllText(Path.Combine(payload, "new.txt"), "new");
+        ModUpdateReplacement.Replace(ModUpdateReplacement.Capture(library, mod), payload, Path.Combine(_root, "updates"), "{}", keepEffState: linked);
+        Assert.True(File.Exists(Path.Combine(mod, "new.txt")));
+        Assert.Equal(State(expected), File.ReadAllText(Path.Combine(mod, "state.ini")));
     }
 
     [Fact]

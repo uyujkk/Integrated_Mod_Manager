@@ -21,14 +21,8 @@ public sealed class WorkspaceRepository
 
     public string TargetPath { get; set; } = string.Empty;
 
-    private bool _useDirectoryLinks;
-
-    /// <summary>Mods are linked into the loader's folder instead of copied. Never for EFF, which passes over links.</summary>
-    public bool UseDirectoryLinks
-    {
-        get => _useDirectoryLinks && !IsEff;
-        set => _useDirectoryLinks = value;
-    }
+    /// <summary>Mods are linked into the loader's folder instead of copied. For EFF only when it can follow links: see EffLinks.</summary>
+    public bool UseDirectoryLinks { get; set; }
 
     /// <summary>
     /// "eff" when EFF (Endfield Framework) loads this repository's Mods; not written for the 3DMigoto loaders. Everything
@@ -70,6 +64,10 @@ public sealed class WorkspaceRepository
     public string EndfieldGameArguments { get; set; } = "-force-d3d11";
 
     public bool EndfieldUseMods { get; set; }
+
+    /// <summary>The integrated launch goes through XXMI. Never for EFF, which the game loads by itself.</summary>
+    [JsonIgnore]
+    public bool StartsThroughXxmi => EndfieldUseMods && !IsEff;
 
     public string PersistentUserIniPath { get; set; } = string.Empty;
 

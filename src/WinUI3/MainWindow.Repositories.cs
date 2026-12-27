@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
+using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.Core.Online;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -173,6 +174,7 @@ public sealed partial class MainWindow
         var repository = new WorkspaceRepository
         {
             Name = T("Eff.RepositoryName"), ModLoader = WorkspaceRepository.EffLoader,
+            EndfieldGameArguments = EndfieldGraphics.With(string.Empty, EndfieldGraphicsMode.Vulkan),
             OnlineSourceSite = DefaultOnlineSourceSite, OnlineGameName = game.DisplayNameEn, OnlineCategoryId = game.CategoryId, WikiUrl = game.WikiUrl
         };
         EffService.Apply(repository, setup);

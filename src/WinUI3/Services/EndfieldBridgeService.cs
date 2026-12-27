@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using IntegratedModManager.Core.Endfield;
+using IntegratedModManager.Core.Repository;
 using IntegratedModManager.EndfieldLaunch;
 
 namespace ModFolderCopier.WinUI;
@@ -100,13 +101,21 @@ internal sealed class EndfieldBridgeService
         return true;
     }
 
+    /// <summary>The graphics mode a launch uses; null when the launcher it runs decides that.</summary>
+    public static EndfieldGraphicsMode? GraphicsMode(bool eff, bool integrated, string arguments, string launcherPath)
+    {
+        if (integrated) return EndfieldGraphics.Of(arguments);
+        // XXMI starts the game for EFMI, which works in no other.
+        return !eff && XxmiLaunchPolicy.IsXxmiLauncher(ResolveLoader(launcherPath)) ? EndfieldGraphicsMode.Direct3D11 : null;
+    }
+
     public static LaunchProfile BuildLaunchProfile(WorkspaceRepository repository, bool english, string? sessionId = null) => new()
     {
         Game = repository.EndfieldGamePath.Trim(),
         Parent = repository.EndfieldParentPath.Trim(),
         Xxmi = ResolveLoader(repository.LauncherPath),
         GameArguments = repository.EndfieldGameArguments.Trim(),
-        WithMods = repository.EndfieldUseMods,
+        WithMods = repository.StartsThroughXxmi,
         Language = english ? "en-US" : "zh-CN",
         SessionId = sessionId ?? string.Empty
     };

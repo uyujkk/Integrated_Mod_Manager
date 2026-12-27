@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
@@ -9,7 +10,15 @@ namespace IntegratedModManager.Core.Presets;
 // Deliberately independent of third-party implementations. This handles only scalar
 // global persist state. Mod INIs are read-only declaration/namespace references, except for
 // the opt-in default write in ModPersistentPresetEngine.ModIni.cs.
-public sealed record ModPersistentValue(string RelativeIniPath, string Variable, string RuntimeKey, string Value);
+public sealed record ModPersistentValue(string RelativeIniPath, string Variable, string RuntimeKey, string Value)
+{
+    /// <summary>
+    /// EFF: the whole state.ini the value was saved with, on one value of each file. EFF's author keeps the right to change
+    /// what is in it, so a slot puts the file back as it was. It stays on this PC: shared presets carry values only.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StateFile { get; init; }
+}
 
 public sealed record ModPersistentFileEdit(string Path, byte[] OriginalBytes, byte[] UpdatedBytes);
 
@@ -51,6 +60,9 @@ public static partial class ModPersistentPresetEngine
     private static readonly Regex RuntimeKeyAssignment = new(@"^\s*(?<key>\$\\[^=\r\n;]+?)\s*=", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Numeric = new(@"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    /// <summary>The values as others get them: without the files they were saved in, which an import refuses.</summary>
+    public static ModPersistentValue[] ToShare(IReadOnlyList<ModPersistentValue> values) => [.. values.Select(value => value.StateFile is null ? value : value with { StateFile = null })];
 
     public static IReadOnlyList<ModPersistentValue> Capture(
         string modDirectory, string deployedRelativePath, string userIniPath)

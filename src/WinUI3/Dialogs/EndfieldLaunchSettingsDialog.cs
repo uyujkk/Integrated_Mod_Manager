@@ -1,4 +1,5 @@
 ﻿using IntegratedModManager.Core.Layout;
+using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.EndfieldLaunch;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -31,14 +32,17 @@ internal static class EndfieldLaunchSettingsDialog
 
         var gameBox = PathBox(repository.EndfieldGamePath, T("EndfieldBridge.SelectEndfieldExeInTheGame"));
         var parentBox = PathBox(repository.EndfieldParentPath, T("EndfieldBridge.LeaveEmptyToFindAndVerify"));
-        var loaderBox = PathBox(EndfieldBridgeService.ResolveLoader(repository.LauncherPath), T("EndfieldBridge.XXMILauncherExe"));
+        // EFF comes into the game by itself: what is for XXMI and EFMI is left out.
+        bool eff = repository.IsEff;
+        var loaderBox = eff ? PathBox(repository.LauncherPath, T("Eff.LauncherExe"))
+            : PathBox(EndfieldBridgeService.ResolveLoader(repository.LauncherPath), T("EndfieldBridge.XXMILauncherExe"));
         var argumentsBox = PathBox(repository.EndfieldGameArguments, "-force-d3d11");
         // Switch captions stay short (ToggleSwitch content cannot wrap); the explanation wraps below it.
         var modsSwitch = new ToggleSwitch
         {
             Header = T("EndfieldBridge.LoadModsThroughXXMIEFMI"),
             OnContent = T("Common.On"), OffContent = T("Common.Off"),
-            IsOn = repository.EndfieldUseMods
+            IsOn = repository.StartsThroughXxmi
         };
         var modsHint = HintText();
         var integrated = new ToggleSwitch
@@ -49,6 +53,16 @@ internal static class EndfieldLaunchSettingsDialog
             IsOn = repository.UseEndfieldBridge
         };
         var launchHint = HintText();
+        EndfieldGraphicsMode[] modes = [EndfieldGraphicsMode.Vulkan, EndfieldGraphicsMode.Direct3D11, EndfieldGraphicsMode.GameDefault];
+        var graphicsNow = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+        var graphics = new ComboBox
+        {
+            ItemsSource = modes.Select(mode => services.Launcher.GraphicsName(mode)).ToArray(),
+            PlaceholderText = T("EndfieldGraphics.Other"), MinWidth = 220
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(graphicsNow, "EndfieldGraphicsNow");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(graphics, "EndfieldGraphicsBox");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(graphics, T("EndfieldGraphics.Title"));
         var output = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 12 };
         // Results sit below the scrolling settings, so showing them never pushes the form around.
         var outputViewer = new ScrollViewer
@@ -160,17 +174,30 @@ internal static class EndfieldLaunchSettingsDialog
         launch.Children.Add(saveError);
         body.Children.Add(DialogLayout.Section(T("EndfieldBridge.LaunchMethod"), launch));
 
+        // The choice is part of the game's arguments below: each follows the other.
+        void ShowGraphics() => graphics.SelectedIndex = Array.IndexOf(modes, EndfieldGraphics.Of(argumentsBox.Text));
+        graphics.SelectionChanged += (_, _) =>
+        {
+            if (graphics.SelectedIndex >= 0) argumentsBox.Text = EndfieldGraphics.With(argumentsBox.Text, modes[graphics.SelectedIndex]);
+        };
+        var drawing = new StackPanel { Spacing = 8 };
+        drawing.Children.Add(graphicsNow);
+        drawing.Children.Add(graphics);
+        drawing.Children.Add(new TextBlock { Text = T("EndfieldGraphics.About"), TextWrapping = TextWrapping.Wrap });
+        drawing.Children.Add(DialogLayout.Hint(T(eff ? "EndfieldGraphics.ForEff" : "EndfieldGraphics.ForEfmi")));
+        body.Children.Add(DialogLayout.Section(T("EndfieldGraphics.Title"), drawing));
+
         var paths = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
         paths.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         paths.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         paths.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         AddPathRow(paths, 0, T("EndfieldBridge.GameExecutable"), gameBox, ".exe");
         AddPathRow(paths, 1, T("EndfieldBridge.OfficialLauncherOptional"), parentBox, ".exe");
-        AddPathRow(paths, 2, T("EndfieldBridge.XXMILauncher"), loaderBox, ".exe");
+        AddPathRow(paths, 2, T(eff ? "Eff.Launcher" : "EndfieldBridge.XXMILauncher"), loaderBox, ".exe");
         AddPathRow(paths, 3, T("EndfieldBridge.GameArguments"), argumentsBox, null);
         var settings = new StackPanel { Spacing = 10 };
         settings.Children.Add(paths);
-        settings.Children.Add(modsSwitch);
+        if (!eff) settings.Children.Add(modsSwitch);
         settings.Children.Add(modsHint);
         body.Children.Add(DialogLayout.Section(T("EndfieldBridge.GameAndLoader"), settings));
 
@@ -181,7 +208,7 @@ internal static class EndfieldLaunchSettingsDialog
             LaunchProfile profile = CurrentProfile();
             Show(await Task.Run(() => service.Check(profile)));
         }));
-        actionRow.Add(ActionButton(T("EndfieldBridge.ImportFromEFMI"), () =>
+        if (!eff) actionRow.Add(ActionButton(T("EndfieldBridge.ImportFromEFMI"), () =>
         {
             LaunchProfile profile = CurrentProfile();
             LaunchText note = service.Integration.Import(profile);
@@ -190,7 +217,7 @@ internal static class EndfieldLaunchSettingsDialog
             Show(note + new LaunchText("\n", "\n") + service.Integration.Inspect(profile));
             return Task.CompletedTask;
         }));
-        actionRow.Add(ActionButton(T("EndfieldBridge.BackUpAndSetUpEFMI"), () =>
+        if (!eff) actionRow.Add(ActionButton(T("EndfieldBridge.BackUpAndSetUpEFMI"), () =>
         {
             LaunchProfile profile = CurrentProfile();
             service.Integration.Import(profile);
@@ -213,7 +240,7 @@ internal static class EndfieldLaunchSettingsDialog
             Show(Here(T("EndfieldBridge.SetUpWithBackup", backup)) + service.Integration.Inspect(profile));
             return Task.CompletedTask;
         }));
-        actionRow.Add(ActionButton(T("EndfieldBridge.RestoreEFMI"), () =>
+        if (!eff) actionRow.Add(ActionButton(T("EndfieldBridge.RestoreEFMI"), () =>
         {
             service.Integration.Restore();
             modsSwitch.IsOn = false;
@@ -227,7 +254,7 @@ internal static class EndfieldLaunchSettingsDialog
             return Task.CompletedTask;
         }));
         actions.Children.Add(actionRow.Panel);
-        body.Children.Add(DialogLayout.Section(T("EndfieldBridge.ChecksAndEFMISetup"), actions));
+        body.Children.Add(DialogLayout.Section(T(eff ? "Eff.LaunchChecks" : "EndfieldBridge.ChecksAndEFMISetup"), actions));
 
         var legal = new StackPanel { Spacing = 8 };
         legal.Children.Add(new TextBlock
@@ -280,16 +307,29 @@ internal static class EndfieldLaunchSettingsDialog
             dialog.IsPrimaryButtonEnabled = !useIntegrated || consent.IsChecked == true;
             launchHint.Text = useIntegrated
                 ? T("EndfieldBridge.StartsTheGameUnderTheOfficially")
-                : T("EndfieldBridge.RunsTheXXMIOrOtherLauncher");
-            modsHint.Text = modsSwitch.IsOn
+                : T(eff ? "Eff.RunsYourLauncher" : "EndfieldBridge.RunsTheXXMIOrOtherLauncher");
+            EndfieldGraphicsMode? mode = EndfieldBridgeService.GraphicsMode(eff, useIntegrated, argumentsBox.Text, loaderBox.Text);
+            graphicsNow.Text = mode is null ? T("EndfieldGraphics.NowByLauncher")
+                : T("EndfieldGraphics.Now", services.Launcher.GraphicsName(mode))
+                    + (!eff && useIntegrated && modsSwitch.IsOn && mode != EndfieldGraphicsMode.Direct3D11 ? "\n" + T("EndfieldGraphics.NotForEfmi") : string.Empty);
+            // Only the integrated launch passes the arguments on.
+            graphics.IsEnabled = useIntegrated;
+            modsHint.Text = eff ? T("Eff.LoadsWithTheGame") : modsSwitch.IsOn
                 ? T("EndfieldBridge.LoadsModsThroughXXMIEFMISet")
                 : T("EndfieldBridge.StartsTheGameDirectlyWithoutMods");
         }
 
         integrated.Toggled += (_, _) => RefreshState();
         modsSwitch.Toggled += (_, _) => RefreshState();
+        loaderBox.TextChanged += (_, _) => RefreshState();
+        argumentsBox.TextChanged += (_, _) =>
+        {
+            ShowGraphics();
+            RefreshState();
+        };
         consent.Checked += (_, _) => RefreshState();
         consent.Unchecked += (_, _) => RefreshState();
+        ShowGraphics();
         RefreshState();
 
         dialog.PrimaryButtonClick += (_, args) =>

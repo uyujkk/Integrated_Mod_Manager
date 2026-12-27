@@ -144,7 +144,7 @@ internal sealed partial class ModTrackingService
             try
             {
                 replaced = await Task.Run(() => ModUpdateReplacement.Replace(snapshot, payload, backupRoot,
-                    JsonSerializer.Serialize(origin), task.Cancellation.Token));
+                    JsonSerializer.Serialize(origin), task.Cancellation.Token, keepEffState: repository is { IsEff: true, UseDirectoryLinks: true }));
             }
             catch (ModUpdateRollbackFailedException rollback)
             {

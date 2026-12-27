@@ -32,7 +32,7 @@ public static class PresetShareService
     public static string Serialize(string name, string game, bool includesState, IReadOnlyList<CombinationPresetState> mods)
     {
         var file = new PresetShareFile(Format, 1, name, game ?? string.Empty, includesState,
-            mods.Select(mod => new PresetShareMod(mod.ModRelativePath.Replace('\\', '/'), includesState ? mod.Values.ToArray() : [])).ToArray());
+            mods.Select(mod => new PresetShareMod(mod.ModRelativePath.Replace('\\', '/'), includesState ? ModPersistentPresetEngine.ToShare(mod.Values) : [])).ToArray());
         Validate(file);
         string json = JsonSerializer.Serialize(file, CombinationBundleService.Json);
         if (Encoding.UTF8.GetByteCount(json) > MaxBytes) throw new PresetShareTooLargeException();
@@ -94,7 +94,7 @@ public static class PresetShareService
             if (!includesState && mod.Values.Count > 0) throw new InvalidDataException("A set-only shared preset contains values.");
             foreach (ModPersistentValue value in mod.Values)
             {
-                if (value is null || ++count > MaxValues || !IsSafeIniPath(value.RelativeIniPath)
+                if (value is null || value.StateFile is not null || ++count > MaxValues || !IsSafeIniPath(value.RelativeIniPath)
                     || !ModPersistentPresetEngine.IsSafeVariable(value.Variable) || !ModPersistentPresetEngine.IsSafeRuntimeKey(value.RuntimeKey)
                     || !ModPersistentPresetEngine.IsSafeNumber(value.Value) || !keys.Add(value.RuntimeKey))
                     throw new InvalidDataException("Invalid or duplicated value in the shared preset.");

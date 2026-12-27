@@ -36,7 +36,7 @@ internal static class RepositoryEditorDialog
         {
             IsChecked = initial.UseDirectoryLinks,
             IsEnabled = !initial.IsEff,
-            Content = T(initial.IsEff ? "Eff.CopiesOnly" : "Dialogs.DeployWithDirectoryJunctionsRepositoryAnd")
+            Content = T(initial.IsEff ? "Eff.LinksOnDashboard" : "Dialogs.DeployWithDirectoryJunctionsRepositoryAnd")
         };
 
         CheckBox multipleModsBox = new()

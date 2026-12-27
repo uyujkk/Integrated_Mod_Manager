@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
 using IntegratedModManager.EndfieldLaunch;
 using Microsoft.UI.Dispatching;
@@ -25,6 +26,9 @@ public static class Program
         {
             return LaunchCommand.Run(args, EndfieldLaunchDataDirectory, Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ModFolderCopier.WinUI.exe"));
         }
+
+        // The check of EFF Mods in a process of its own; like a launch request it shows no window.
+        if (args.Length > 0 && args[0] == EffTools.CheckVerb) return EffTools.RunCheck(args);
 
         XamlCheckProcessRequirements();
         WinRT.ComWrappersSupport.InitializeComWrappers();

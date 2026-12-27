@@ -149,6 +149,16 @@ public sealed partial record EffModManifest(string Id, int Format, string Type, 
         return roots;
     }
 
+    /// <summary>The Mods in EFF's mods folder: those lying there, and those linked right into it when links are allowed.</summary>
+    public static IReadOnlyList<string> FindLoaded(string modsFolder)
+    {
+        var roots = new List<string>(FindRoots(modsFolder));
+        if (!Directory.Exists(modsFolder)) return roots;
+        roots.AddRange(Directory.EnumerateDirectories(modsFolder).Where(folder => !Path.GetFileName(folder).StartsWith('.')
+            && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0 && Read(folder) is not null));
+        return roots;
+    }
+
     /// <summary>A number as EFF reads it, in the shortest form that gives the same number; null when it is none.</summary>
     public static string? Number(string text)
     {

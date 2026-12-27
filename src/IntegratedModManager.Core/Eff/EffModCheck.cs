@@ -1,3 +1,5 @@
+using IntegratedModManager.Core.Deployment;
+
 namespace IntegratedModManager.Core.Eff;
 
 public enum EffModIssue
@@ -15,7 +17,13 @@ public enum EffModIssue
     TurnedOffElsewhere,
 
     /// <summary>EFF left it out when it last read the Mods. The detail is its reason.</summary>
-    LeftOutByEff
+    LeftOutByEff,
+
+    /// <summary>It is enabled as a link, and EFF reads a linked Mod only from its top folder.</summary>
+    CannotBeLinked,
+
+    /// <summary>The author's own check refuses its mod.ini, or a file it names is missing. The detail is the reason.</summary>
+    Refused
 }
 
 public sealed record EffModProblem(string Mod, EffModIssue Issue, string Detail);
@@ -31,7 +39,7 @@ public static class EffModCheck
     public static IReadOnlyList<EffModProblem> Check(IEnumerable<(string Name, string Source, string? Deployed)> mods, string modsRoot, string logPath)
     {
         var problems = new List<EffModProblem>();
-        HashSet<string> loaded = EffModManifest.FindRoots(modsRoot).Select(EffModManifest.Read).OfType<EffModManifest>().Select(mod => mod.Id).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> loaded = EffModManifest.FindLoaded(modsRoot).Select(EffModManifest.Read).OfType<EffModManifest>().Select(mod => mod.Id).ToHashSet(StringComparer.Ordinal);
         IReadOnlyDictionary<string, string> leftOut = LeftOut(logPath);
         foreach ((string name, string source, string? deployed) in mods)
         {
@@ -48,11 +56,22 @@ public static class EffModCheck
                 problems.Add(new(name, EffModIssue.TurnedOffElsewhere, string.Empty));
                 continue;
             }
+            if (DirectoryLinkDeployment.IsDirectoryLink(deployed) && !EffLinks.CanBeLinked(source)) problems.Add(new(name, EffModIssue.CannotBeLinked, string.Empty));
             string[] missing = [.. parts.SelectMany(part => part.Requires).Distinct(StringComparer.Ordinal).Where(id => !loaded.Contains(id))];
             if (missing.Length > 0) problems.Add(new(name, EffModIssue.MissingRequirement, string.Join(", ", missing)));
             if (leftOut.TryGetValue(Path.GetFileName(deployed), out string? reason)) problems.Add(new(name, EffModIssue.LeftOutByEff, reason));
         }
         return problems;
+    }
+
+    /// <summary>The folders the author's check can look at, with the Mod each belongs to: those of the format EFF reads.</summary>
+    public static IReadOnlyDictionary<string, string> Checkable(IEnumerable<(string Name, string Source, string? Deployed)> mods)
+    {
+        var roots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string name, string source, _) in mods)
+            foreach (string root in EffModManifest.FindRoots(source))
+                if (EffModManifest.Read(root) is { NeedsConversion: false }) roots.TryAdd(root, name);
+        return roots;
     }
 
     // Since the reload before the last one: what that one said may be mended by now.
