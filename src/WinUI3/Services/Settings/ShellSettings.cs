@@ -11,7 +11,8 @@ internal enum PrimarySection
     Online,
     Updates,
     Settings,
-    Shortcuts
+    Shortcuts,
+    Plugins
 }
 
 internal enum InterfaceDensity

@@ -147,6 +147,7 @@ public sealed partial class MainWindow
             PrimarySection.Updates => new UpdatesPage(_services),
             PrimarySection.Shortcuts => _shortcutsPage = new ShortcutsPage(_services),
             PrimarySection.Settings => new SettingsPage(_services),
+            PrimarySection.Plugins => new PluginsPage(_services),
             PrimarySection.Online => CreateOnlinePage(),
             PrimarySection.Repository => CreateWorkspacePage(),
             _ => throw new ArgumentOutOfRangeException(nameof(section), section, null)
@@ -295,6 +296,7 @@ public sealed partial class MainWindow
         SetNavigationItem(OnlineNavButton, T("Shell.Online"), T("Shell.OnlineMods"));
         SetNavigationItem(UpdatesNavButton, T("Shell.Updates"), T("Shell.Updates"));
         SetNavigationItem(ShortcutsNavButton, T("Common.Shortcuts"), T("Common.ModShortcuts"));
+        SetNavigationItem(PluginsNavButton, T("Shell.Plugins"), T("Shell.Plugins"));
         SetNavigationItem(SettingsNavButton, T("Shell.Settings"), T("Shell.Settings"));
         RefreshUpdatesNavBadge();
         NavTasksLabelTextBlock.Text = T("Shell.Downloads");
@@ -332,6 +334,7 @@ public sealed partial class MainWindow
             PrimarySection.Online => OnlineNavButton,
             PrimarySection.Updates => UpdatesNavButton,
             PrimarySection.Shortcuts => ShortcutsNavButton,
+            PrimarySection.Plugins => PluginsNavButton,
             PrimarySection.Settings => SettingsNavButton,
             _ => DashboardNavButton
         };
@@ -349,6 +352,7 @@ public sealed partial class MainWindow
             case "Online": OnOnlineNavClicked(item, routed); break;
             case "Updates": OnUpdatesNavClicked(item, routed); break;
             case "Shortcuts": OnShortcutsNavClicked(item, routed); break;
+            case "Plugins": NavigateToPrimarySection(PrimarySection.Plugins); break;
             case "Settings": OnSettingsNavClicked(item, routed); break;
             case "Downloads": FlyoutBase.ShowAttachedFlyout(item); break;
         }
@@ -505,6 +509,7 @@ public sealed partial class MainWindow
         _services.IsClosing = true;
         _onlineView?.FinishClosing();
         _services.OnlineDownloads.DownloadActions.CancelPreparation();
+        _services.Plugins.Shutdown();
         foreach (DownloadTaskItem task in _services.Downloads.Tasks.Where(task => DownloadProgressPolicy.IsActive(task.State)))
             if (task.Session?.CanCancel != false) task.Cancellation.Cancel();
         _services.Workspace.CancelScan();
@@ -656,6 +661,7 @@ public sealed partial class MainWindow
             PrimarySection.Repository => RepositoryNavButton,
             PrimarySection.Updates => UpdatesNavButton,
             PrimarySection.Shortcuts => ShortcutsNavButton,
+            PrimarySection.Plugins => PluginsNavButton,
             PrimarySection.Settings => SettingsNavButton,
             _ => OnlineNavButton
         };

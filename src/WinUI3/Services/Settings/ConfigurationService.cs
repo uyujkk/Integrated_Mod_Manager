@@ -129,6 +129,7 @@ internal sealed class ConfigurationService(AppServices services)
                 "updates" => PrimarySection.Updates,
                 "settings" => PrimarySection.Settings,
                 "shortcuts" => PrimarySection.Shortcuts,
+                "plugins" => PrimarySection.Plugins,
                 _ => PrimarySection.Dashboard
             };
             _services.Online.Preferences = config?.OnlinePreferences ?? new();

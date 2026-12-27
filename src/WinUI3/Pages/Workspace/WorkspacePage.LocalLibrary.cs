@@ -409,6 +409,7 @@ public sealed partial class WorkspacePage
         };
         openItem.Click += (_, _) => _services.Dialogs.OpenDirectory(item.Path, T("Common.ModFolder"));
         menu.Items.Add(openItem);
+        AddPluginItems(menu, item);
         menu.Items.Add(new MenuFlyoutSeparator());
 
         var tagsItem = new MenuFlyoutItem { Text = T("LocalLibrary.EditTags") };

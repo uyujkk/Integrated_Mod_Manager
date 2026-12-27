@@ -353,6 +353,7 @@ internal sealed class CommandPalette(AppServices services, Grid root, FrameworkE
             new(CommandPaletteKind.Command, T("Shell.OnlineMods"), page, "nav:" + PrimarySection.Online),
             new(CommandPaletteKind.Command, T("Shell.Updates"), page, "nav:" + PrimarySection.Updates),
             new(CommandPaletteKind.Command, T("Common.ModShortcuts"), page, "nav:" + PrimarySection.Shortcuts),
+            new(CommandPaletteKind.Command, T("Shell.Plugins"), page, "nav:" + PrimarySection.Plugins),
             new(CommandPaletteKind.Command, T("Shell.Settings"), page, "nav:" + PrimarySection.Settings),
             new(CommandPaletteKind.Command, T("Localization.ImportMod"), command, "cmd:import"),
             new(CommandPaletteKind.Command, T("CommandPalette.RefreshRepository"), command, "cmd:refresh"),

@@ -75,6 +75,8 @@ public sealed partial class MainWindow : Window
             SaveSelectedRepositoryFromInputs, _services.ShortcutBindings.Bindings, _services.ShortcutBindings.Links, WhatsNewFeatureSet);
         _services.Images.Attach(_httpClient, LogApplicationIssue);
         _services.Eff.Attach(_httpClient);
+        _services.Plugins.Attach(DispatcherQueue, _httpClient);
+        _services.Plugins.OpenRepository = id => SwitchRepository(id, openManager: true);
         _services.OnlineCategories.Attach(_httpClient, LogApplicationIssue);
         _services.CharacterCatalog.Attach(_httpClient, _appDataStore, LogApplicationIssue,
             repository => BuiltInRepositories.Presets.FirstOrDefault(preset => RepositoryPresetMatching.IsForPreset(repository, preset))?.WikiUrl);

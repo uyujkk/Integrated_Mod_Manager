@@ -63,7 +63,7 @@ public static partial class EffReleases
             await ApplicationUpdateClient.DownloadAsync(client, file.Url, part, (done, _) => progress?.Invoke(done, file.Size), cancellationToken);
             if (new FileInfo(part).Length != file.Size
                 || !string.Equals(await UpdatePackageFile.ComputeSha256Async(part, cancellationToken), file.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The downloaded file is not the one EFF's release names: " + file.Name);
+                throw new InvalidDataException("The downloaded file is not the one the release names: " + file.Name);
             File.Move(part, path, overwrite: true);
             return path;
         }

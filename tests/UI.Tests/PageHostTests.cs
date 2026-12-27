@@ -15,6 +15,7 @@ public sealed class PageHostTests
         ("OnlineNavButton", "Common.OnlineModBrowser"),
         ("UpdatesNavButton", "Updates.ModUpdates"),
         ("ShortcutsNavButton", "Common.ModShortcuts"),
+        ("PluginsNavButton", "Shell.Plugins"),
         ("SettingsNavButton", "Common.ApplicationSettings")
     ];
 
@@ -71,6 +72,7 @@ public sealed class PageHostTests
     [InlineData("updates")]
     [InlineData("shortcuts")]
     [InlineData("settings")]
+    [InlineData("plugins")]
     public void Pages_MadeLaterShowTheCurrentLanguageAndTheme(string startSection)
     {
         using AppSession app = AppSession.Configured((shell, _) =>

@@ -53,6 +53,8 @@ internal static class FeatureCatalog
             "ReleaseNotesExpander", null, "", null),
         new("DeveloperTools", 1, PrimarySection.Settings, "\uEC7A", T("Features.DeveloperTools"), T("Features.DeveloperTools.Where"), T("Features.DeveloperTools.Words"),
             "DeveloperToolsSettingsCard", null, "", null),
+        new("Plugins", 1, PrimarySection.Plugins, "\uEA86", T("Features.Plugins"), T("Features.Plugins.Where"), T("Features.Plugins.Words"),
+            null, null, "", null),
         new("NewRepository", 2, PrimarySection.Dashboard, "\uE710", T("Features.NewRepository"), T("Features.NewRepository.Where"), T("Features.NewRepository.Words"),
             "AddRepositoryButton", null, "", null),
         new("SwitchRepository", 2, PrimarySection.Dashboard, "\uE8AB", T("Features.SwitchRepository"), T("Features.SwitchRepository.Where"), T("Features.SwitchRepository.Words"),
