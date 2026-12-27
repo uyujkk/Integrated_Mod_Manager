@@ -36,7 +36,7 @@ public static class EffTools
             using (ZipArchive zip = ZipFile.OpenRead(package))
             {
                 long total = 0;
-                foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => !entry.FullName.EndsWith('/')))
+                foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => !Path.EndsInDirectorySeparator(entry.FullName)))
                 {
                     if ((total += entry.Length) > MaxUnpackedBytes) throw new InvalidDataException("EFF's tools are too large.");
                     string path = PathSafety.ResolveInsideDirectory(fresh, entry.FullName.Replace('/', '\\'));

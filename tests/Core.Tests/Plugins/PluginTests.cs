@@ -35,7 +35,7 @@ public sealed class PluginTests : IDisposable
             foreach (string file in files.Prepend("plugin.json"))
             {
                 using var writer = new StreamWriter(zip.CreateEntry(file).Open());
-                writer.Write(file == "plugin.json" ? manifest : "made up");
+                if (!file.EndsWith('\\')) writer.Write(file == "plugin.json" ? manifest : "made up");
             }
         }
         return stream.ToArray();
@@ -93,7 +93,9 @@ public sealed class PluginTests : IDisposable
             byte[] package = Package(Manifest(version: version), files);
             await store.InstallAsync(new HttpClient(new Sends(package)), Offer(package, Manifest(version: version)), null);
         }
-        await Install("1.0.0", "test.exe", "old.txt");
+        // Folders with backslashes come from older packing tools.
+        await Install("1.0.0", "test.exe", "old.txt", @"inner\", @"inner\file.txt");
+        Assert.True(File.Exists(Path.Combine(store.ProgramFolder("test-plugin"), "inner", "file.txt")));
         File.WriteAllText(Path.Combine(store.MakeDataFolder("test-plugin"), "tool"), "12345");
         await Install("1.1.0", "test.exe");
         Assert.Equal(new Version(1, 1, 0), Assert.Single(store.Installed()).Version);
