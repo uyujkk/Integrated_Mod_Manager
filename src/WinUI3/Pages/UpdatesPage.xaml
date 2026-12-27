@@ -123,6 +123,12 @@
                         </toolkit:SettingsCard.HeaderIcon>
                         <ToggleSwitch x:Name="ConflictDetectionToggleSwitch" Toggled="OnConflictDetectionToggled" />
                     </toolkit:SettingsCard>
+                    <toolkit:SettingsCard x:Name="BothLoadersSettingsCard">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE9F5;" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="BothLoadersToggleSwitch" IsOn="{x:Bind ViewModel.AllowBothLoaders, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
                     <toolkit:SettingsCard x:Name="RollbackLastInstallButton" IsClickEnabled="True" Click="OnRollbackLastInstallClicked">
                         <toolkit:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE7A7;" />

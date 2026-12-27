@@ -19,11 +19,11 @@ internal static class DownloadTaskViews
         view.ProgressBar.Value = task.Progress;
         view.ProgressBar.IsIndeterminate = active
             && (task.State is not DownloadTaskState.Downloading || !task.HasKnownTotalLength);
-        bool retry = task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.RetryRequest is not null;
+        bool retry = task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && (task.RetryRequest is not null || task.Plugin is not null);
         view.ActionButton.Content = active ? T("Common.Cancel") : retry ? T("DownloadTasks.Retry") : T("DownloadTasks.OpenFolder");
         view.ActionButton.IsEnabled = active
             ? task.State is not DownloadTaskState.Canceling && task.Session?.CanCancel != false && !task.ReplacementCommitting
-            : retry ? !task.RetryInProgress && !retryBlocked : Directory.Exists(task.DestinationPath);
+            : retry ? task.Plugin is not null || !task.RetryInProgress && !retryBlocked : Directory.Exists(task.DestinationPath);
 
         string T(string key) => language.T(key);
     }

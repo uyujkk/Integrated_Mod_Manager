@@ -74,6 +74,9 @@ public sealed partial class MainWindow : Window
         _services.Configuration.Attach(LogApplicationIssue, () => _onlineView?.CaptureOnlineBrowseSession(), ApplySelectedRepositoryToInputs,
             SaveSelectedRepositoryFromInputs, _services.ShortcutBindings.Bindings, _services.ShortcutBindings.Links, WhatsNewFeatureSet);
         _services.Images.Attach(_httpClient, LogApplicationIssue);
+        _services.Eff.Attach(_httpClient);
+        _services.Plugins.Attach(DispatcherQueue, _httpClient);
+        _services.Plugins.OpenRepository = id => SwitchRepository(id, openManager: true);
         _services.OnlineCategories.Attach(_httpClient, LogApplicationIssue);
         _services.CharacterCatalog.Attach(_httpClient, _appDataStore, LogApplicationIssue,
             repository => BuiltInRepositories.Presets.FirstOrDefault(preset => RepositoryPresetMatching.IsForPreset(repository, preset))?.WikiUrl);
@@ -111,6 +114,7 @@ public sealed partial class MainWindow : Window
         if (_firstInstall) _services.Language.Load(UiLanguagePolicy.ForSystem(System.Globalization.CultureInfo.CurrentUICulture.Name, UiText.Languages));
         LoadConfig();
         LoadShellConfig();
+        _services.Eff.RecoverInterruptedReloads();
         // Before anything goes to the network (issue #169).
         ApplyNetworkProxySetting();
         _services.ShortcutPanel.ListenToState();

@@ -29,6 +29,7 @@ public sealed partial class MainWindow
     {
         _isApplyingConflictDetection = true;
         UpdatesView.ConflictDetection = _shell.EnableConflictDetection;
+        UpdatesView.AllowBothLoaders = _shell.AllowBothEndfieldLoaders;
         _isApplyingConflictDetection = false;
         RefreshBackupManagerText();
         _ = _services.Install.RefreshBackupListAsync();
@@ -113,6 +114,11 @@ public sealed partial class MainWindow
                 case nameof(UpdatesViewModel.ConflictDetection):
                     if (_isApplyingConflictDetection) return;
                     _shell.EnableConflictDetection = UpdatesView.ConflictDetection;
+                    SaveShellConfig();
+                    break;
+                case nameof(UpdatesViewModel.AllowBothLoaders):
+                    if (_isApplyingConflictDetection) return;
+                    _shell.AllowBothEndfieldLoaders = UpdatesView.AllowBothLoaders;
                     SaveShellConfig();
                     break;
                 case nameof(UpdatesViewModel.BackupLimitGb):

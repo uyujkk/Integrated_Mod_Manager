@@ -303,7 +303,7 @@ public sealed partial class WorkspacePage
             }
             if (choice != CombinationRestoreChoice.Restore) return false;
             // Only the values changes no Mod: nothing to ask about enabled Mods or their files.
-            if (mode != CombinationRestoreMode.ValuesOnly && repository.UseDirectoryLinks
+            if (mode != CombinationRestoreMode.ValuesOnly && repository.ReplacesSameCharacter
                 && !await ConfirmSingleSelectionViolationsAsync(repository, outfit is null ? preview.Deployment!.DesiredSources
                     : outfit.Keep.Concat(outfit.Enable).Select(mod => Path.Combine(repository.SourcePath, mod)))) return false;
             if (mode != CombinationRestoreMode.ValuesOnly && _host.EnableConflictDetection)
@@ -311,6 +311,9 @@ public sealed partial class WorkspacePage
                 CombinationConflicts conflicts = await _services.CombinationRestore.FindConflictsAsync(plan);
                 if (conflicts.Any && !await _services.Install.ConfirmInstallConflictsAsync(conflicts.Files, conflicts.Ini)) return false;
             }
+
+            if (mode != CombinationRestoreMode.ValuesOnly && preview.Deployment!.InstallSources.Count > 0
+                && !await _services.Eff.MakeWayAsync(repository, null)) return false;
 
             CombinationRestoreOutcome outcome = await _services.CombinationRestore.RunAsync(plan,
                 new Progress<ProgressInfo>(info => UpdateProgress(info.Percent, info.Message)));
@@ -332,7 +335,7 @@ public sealed partial class WorkspacePage
             };
             await ShowMessageAsync(restored
                 + (outcome.StateBackup is null ? T("CombinationPresets.StateWasUnchangedNoNewState") : T("CombinationPresets.StateBackup") + outcome.StateBackup)
-                + T("CombinationPresets.RestartTheLoaderAndGameTo")
+                + T(repository.IsEff ? "Eff.RestartTheGame" : "CombinationPresets.RestartTheLoaderAndGameTo")
                 + (recordsNote.Length > 0 ? "\n\n" + recordsNote : string.Empty),
                 recordsNote.Length > 0 ? T("CopyReview.RestoredButRecordsNotSaved") : T("CombinationPresets.CombinationRestored"));
         }

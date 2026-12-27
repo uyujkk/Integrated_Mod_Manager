@@ -129,6 +129,7 @@ internal sealed class ConfigurationService(AppServices services)
                 "updates" => PrimarySection.Updates,
                 "settings" => PrimarySection.Settings,
                 "shortcuts" => PrimarySection.Shortcuts,
+                "plugins" => PrimarySection.Plugins,
                 _ => PrimarySection.Dashboard
             };
             _services.Online.Preferences = config?.OnlinePreferences ?? new();
@@ -248,6 +249,7 @@ internal sealed class ConfigurationService(AppServices services)
                 ? config?.SelectedConfigurationProfileId
                 : null;
             Settings.EnableConflictDetection = config?.EnableConflictDetection ?? true;
+            Settings.AllowBothEndfieldLoaders = config?.AllowBothEndfieldLoaders ?? false;
             _services.Install.LastTransactionPath = !string.IsNullOrWhiteSpace(config?.LastInstallTransactionPath)
                 && Directory.Exists(config.LastInstallTransactionPath)
                     ? config.LastInstallTransactionPath
@@ -557,6 +559,7 @@ internal sealed class ConfigurationService(AppServices services)
                 UpdatesView = UpdatesViewModel.FormatView(_services.Updates.View),
                 SelectedConfigurationProfileId = _services.Combinations.SelectedId,
                 EnableConflictDetection = Settings.EnableConflictDetection,
+                AllowBothEndfieldLoaders = Settings.AllowBothEndfieldLoaders,
                 LastInstallTransactionPath = _services.Install.LastTransactionPath,
                 ConfigurationProfiles = [.. _services.Combinations.Profiles],
                 CharacterOutfits = _services.Outfits.Items.Count == 0 ? null : [.. _services.Outfits.Items],

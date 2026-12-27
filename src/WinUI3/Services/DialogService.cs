@@ -209,7 +209,7 @@ internal sealed class DialogService(LanguageService language)
     }
 
     // Text longer than the dialog scrolls, at most 400 high like the dialogs of Windows Settings.
-    private ScrollViewer TextContent(string content) => new()
+    internal ScrollViewer TextContent(string content) => new()
     {
         MaxHeight = Math.Min(MaxContentHeight, Viewport.ContentHeight),
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,

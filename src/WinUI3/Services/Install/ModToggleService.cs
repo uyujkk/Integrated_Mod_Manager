@@ -151,6 +151,8 @@ internal sealed partial class ModToggleService(AppServices services)
         {
             return new(false);
         }
+        // Endfield's other loader makes way first, when the user agrees; nothing of this Mod has changed until then.
+        if (plan.Kind == ModToggleKind.Install && !await services.Eff.MakeWayAsync(repository, CharacterOf(repository, modPath))) return new(false);
 
         ModToggleOutcome outcome = await RunPlanAsync(plan, repository, view);
         if (outcome.Result?.Error is not null) await ShowMessageAsync(outcome.Message!, T("LocalLibrary.Error"));
@@ -167,7 +169,8 @@ internal sealed partial class ModToggleService(AppServices services)
         string targetRoot = services.Repositories.Selected?.TargetPath ?? string.Empty;
         if (Validate(modPath, targetRoot, out Refusal? refusal) is not var (repository, targetDir, targetPath)) return new(null, refusal!.Message);
         ModTogglePlan plan = await InspectAsync(repository, modPath, modName, targetDir, targetPath, replaceSameCharacter);
-        return new(plan, plan.Problem);
+        string? refused = plan.Problem ?? (plan.Kind == ModToggleKind.Install ? await services.Eff.BlockedByOtherLoaderAsync(repository) : null);
+        return new(plan, refused);
     }
 
     /// <summary>
@@ -193,6 +196,9 @@ internal sealed partial class ModToggleService(AppServices services)
             return outcome;
         }
     }
+
+    private static string? CharacterOf(WorkspaceRepository repository, string modPath)
+        => ModDeploymentLayout.CharacterFolder(repository.SourcePath, modPath) is { } folder ? Path.GetFileName(folder) : null;
 
     // Why a toggle cannot start, before anything is asked or read from the loader folder.
     private sealed record Refusal(string Message, string Title);
@@ -245,6 +251,8 @@ internal sealed partial class ModToggleService(AppServices services)
     private async Task<ModTogglePlan> InspectAsync(WorkspaceRepository repository, string modPath, string modName, string targetDir, string targetPath,
         bool replaceSameCharacter = false)
     {
+        // Two EFF Mods of one character are two owners of the same parts, so there copies replace each other as links do.
+        replaceSameCharacter |= repository.IsEff;
         bool targetExists = Directory.Exists(targetPath);
         // What the user is asked about; it must still be there when the change starts (PR #200 re-check).
         string seenTarget = await Task.Run(() => ModInstallTransactions.StateOf(targetPath));
@@ -273,6 +281,7 @@ internal sealed partial class ModToggleService(AppServices services)
         string? problem = null;
         try
         {
+            if (!targetExists) problem = await Task.Run(() => services.Eff.DoesNotFit(repository, modPath));
             if (!targetExists && replaceSameCharacter && ModDeploymentLayout.CharacterFolder(repository.SourcePath, modPath) is not null
                 && !AllowsMultipleMods(repository, modPath))
             {
@@ -325,6 +334,30 @@ internal sealed partial class ModToggleService(AppServices services)
         finally
         {
             view?.SetBusy(false);
+        }
+    }
+
+    /// <summary>
+    /// Puts a Mod that was updated in the library at the loader again when a copy of it is enabled there, with what the
+    /// user had changed in it. Null when there is no copy of it; false when the old copy is still the one in use.
+    /// </summary>
+    public async Task<bool?> RenewCopyAsync(WorkspaceRepository repository, string modPath)
+    {
+        string target = ModDeploymentLayout.DeployedPath(repository.TargetPath, modPath);
+        if (repository.UseDirectoryLinks || !Directory.Exists(target) || DirectoryLinkDeployment.IsDirectoryLink(target)
+            || !await Task.Run(() => services.Install.CopyLedger(repository).OwnsByRecord(modPath, target))) return null;
+        if (!IsStillSelected(repository.Id, repository.SourcePath, repository.TargetPath)
+            || services.DeploymentGate.TryEnter(new DeploymentContext("renew copy", repository.Id, repository.TargetPath, modPath)) is not { } lease) return false;
+        using (lease)
+        {
+            // The old copy goes as a replaced one does, and the new one takes its name: one backup, one change to undo.
+            string seen = await Task.Run(() => ModInstallTransactions.StateOf(target));
+            var plan = new ModTogglePlan(modPath, Path.GetFileName(modPath), repository.TargetPath, target, repository.Id, repository.SourcePath, true, seen,
+                false, false, null, false, [target], new Dictionary<string, string> { [target] = seen }, [], [], null);
+            var request = new ModToggleRequest(ModToggleKind.Install, target, [target]);
+            ModToggleResult result = await ModToggleRun.RunAsync(request, new AppSteps(this, repository, plan, request, view: null));
+            if (result.Error is { } error) AppLog.LogApplicationIssue("Renew the copy of an updated Mod", error);
+            return result.Succeeded;
         }
     }
 
@@ -390,11 +423,12 @@ internal sealed partial class ModToggleService(AppServices services)
     {
         if (!repository.UseDirectoryLinks)
         {
-            string staged = await CopyDirectoryWithProgressAsync(sourcePath, targetPath, progress);
+            (string staged, CopiedSettingsResult settings) = await CopyDirectoryWithProgressAsync(repository, sourcePath, targetPath, progress);
             placed?.Invoke(staged);
             // Issue #107: the manager's own copy, recorded in its settings.
             services.Install.CopyLedger(repository).Record(sourcePath, targetPath);
             services.Configuration.SaveShell();
+            services.Install.ReportCopiedSettings(repository, sourcePath, settings);
             return;
         }
 
@@ -410,7 +444,8 @@ internal sealed partial class ModToggleService(AppServices services)
         progress.Report(new ProgressInfo(100, T("LocalLibrary.DirectoryJunctionCreated")));
     }
 
-    private async Task<string> CopyDirectoryWithProgressAsync(string sourcePath, string finalTargetPath, IProgress<ProgressInfo> progress)
+    private async Task<(string Staged, CopiedSettingsResult Settings)> CopyDirectoryWithProgressAsync(WorkspaceRepository repository, string sourcePath,
+        string finalTargetPath, IProgress<ProgressInfo> progress)
     {
         return await Task.Run(() =>
         {
@@ -419,9 +454,12 @@ internal sealed partial class ModToggleService(AppServices services)
             string fullTarget = Path.GetFullPath(finalTargetPath);
             string targetPath = Path.Combine(Path.GetDirectoryName(fullTarget)!, $".{Path.GetFileName(fullTarget)}.install-{Guid.NewGuid():N}");
             string staged;
+            CopiedSettingsResult settings;
             try
             {
                 CopyInto(targetPath);
+                // What the user changed in the last copy goes into this one before it is at the loader.
+                settings = services.Install.PutCopiedSettings(repository, sourcePath, targetPath);
                 staged = ModInstallTransactions.StateOf(targetPath);
                 Directory.Move(targetPath, fullTarget);
             }
@@ -432,7 +470,7 @@ internal sealed partial class ModToggleService(AppServices services)
                 throw;
             }
             progress.Report(new ProgressInfo(100, T("LocalLibrary.CopyComplete")));
-            return staged;
+            return (staged, settings);
         });
 
         void CopyInto(string targetPath)
@@ -531,7 +569,7 @@ internal sealed partial class ModToggleService(AppServices services)
                     ? T("LocalLibrary.SwitchSameCharacterMod", plan.ModName)
                     : T("LocalLibrary.InstallMod", plan.ModName),
             repository,
-            [plan.TargetPath, .. request.SiblingLinks]);
+            [.. new[] { plan.TargetPath }.Concat(request.SiblingLinks).Distinct(StringComparer.OrdinalIgnoreCase)]);
 
         // The dialogs and the backup took time: the repository, the Mod and what is at the target must still be what
         // the user agreed to, or the backup is undone and nothing else changes (PR #200 re-check).
@@ -548,7 +586,11 @@ internal sealed partial class ModToggleService(AppServices services)
         {
             Progress(request.Kind == ModToggleKind.Remove ? 15 : 10,
                 T(request.Kind == ModToggleKind.Remove ? "LocalLibrary.RemovingFolder" : "LocalLibrary.DisconnectingThePreviousLinkForThis"));
-            return Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(backup, target));
+            return Task.Run(() =>
+            {
+                _services.Install.KeepCopiedSettings(repository, target);
+                return ModInstallTransactions.RemoveAsBackedUp(backup, target);
+            });
         }
 
         public Exception NotRemoved(string target, TargetRemoval removal)

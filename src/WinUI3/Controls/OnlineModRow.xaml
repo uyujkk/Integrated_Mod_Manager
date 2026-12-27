@@ -70,6 +70,16 @@
                     <ContentControl x:Name="AuthorHost" Grid.Column="2" HorizontalContentAlignment="Left" VerticalAlignment="Center" IsTabStop="False" />
                 </Grid>
                 <local:FlowPanel x:Name="MetaRow" HorizontalSpacing="16" VerticalSpacing="2">
+                    <!-- Endfield: the loader the Mod is for. -->
+                    <Border
+                        Padding="6,1"
+                        CornerRadius="4"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource AppSecondaryDefaultBrush}"
+                        Visibility="{x:Bind local:OnlineModTile.VisibleWhen(ViewModel.HasLoader), Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.LoaderToolTip, Mode=OneWay}">
+                        <TextBlock AutomationProperties.AutomationId="OnlineLoaderTag" Text="{x:Bind ViewModel.LoaderText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" />
+                    </Border>
                     <StackPanel
                         x:Name="StatsPanel"
                         Orientation="Horizontal"

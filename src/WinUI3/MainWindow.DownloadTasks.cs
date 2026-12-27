@@ -42,12 +42,21 @@ public sealed partial class MainWindow
             if (DownloadProgressPolicy.IsActive(task.State))
             {
                 if (task.Session?.CanCancel == false || task.ReplacementCommitting) return;
-                task.Cancellation.Cancel();
+                if (task.Plugin is not null) _services.Plugins.Cancel(task.Plugin);
+                else task.Cancellation.Cancel();
                 UpdateDownloadTask(task, DownloadTaskState.Canceling, task.Progress, M("DownloadTasks.Canceling"), forceRefresh: true);
                 return;
             }
 
-            if (task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.RetryRequest is not null)
+            if (task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.Plugin is { } job)
+            {
+                NavTasksFlyout.Hide();
+                PluginJob again = job.Again();
+                _services.Plugins.Add(again);
+                // While another runs, it waits for its turn.
+                if (_services.Plugins.Job == again) await PluginJobDialog.ShowAsync(_services);
+            }
+            else if (task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.RetryRequest is not null)
                 await _services.OnlineDownloads.RetryOnlineDownloadAsync(task);
             else OpenDirectory(task.DestinationPath, T("DownloadTasks.DownloadFolder"));
         }
@@ -139,7 +148,14 @@ public sealed partial class MainWindow
     {
         NavTasksPanel.Children.Clear();
         _navTaskCards.Clear();
-        foreach (DownloadTaskItem task in _services.Downloads.Tasks.Take(12))
+        if (_services.Plugins.WaitingCount > 0)
+        {
+            var stopAll = new Button { Content = T("Plugins.StopAll"), HorizontalAlignment = HorizontalAlignment.Stretch, Style = (Style)Application.Current.Resources["SecondaryButtonStyle"] };
+            stopAll.Click += (_, _) => _services.Plugins.CancelAll();
+            NavTasksPanel.Children.Add(stopAll);
+        }
+        // What runs comes first, then what waits: a long queue must not hide it.
+        foreach (DownloadTaskItem task in _services.Downloads.Tasks.OrderBy(item => DownloadProgressPolicy.IsTerminal(item.State) ? 2 : item.State == DownloadTaskState.Queued ? 1 : 0).Take(12))
             NavTasksPanel.Children.Add(CreateDownloadTaskCard(task, _navTaskCards));
         if (_services.Downloads.Tasks.Count == 0)
             NavTasksPanel.Children.Add(new TextBlock { Text = T("DownloadTasks.NoDownloadTasks"), Opacity = 0.75 });

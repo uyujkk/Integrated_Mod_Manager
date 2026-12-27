@@ -194,6 +194,15 @@ public sealed partial class UpdatesViewModel : ObservableObject
         set => SetProperty(ref _conflictDetection, value);
     }
 
+    /// <summary>Endfield Mods of EFMI and EFF may be on at once.</summary>
+    public bool AllowBothLoaders
+    {
+        get => _allowBothLoaders;
+        set => SetProperty(ref _allowBothLoaders, value);
+    }
+
+    private bool _allowBothLoaders;
+
     /// <summary>There is a last Mod change to undo.</summary>
     public bool CanUndoLastInstall => _canUndoLastInstall;
 

@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     {
         Dashboard.ActionRequested += OnDashboardActionRequested;
         _services.EndfieldBridge.LogIssue = LogApplicationIssue;
+        _services.Eff.CreateRepositoryAsync = CreateEffRepositoryAsync;
         _services.EndfieldBridge.BusyChanged += (_, _) =>
         {
             if (!_services.IsClosing) _services.Launcher.RefreshBridgeControls();
@@ -18,6 +19,8 @@ public sealed partial class MainWindow
         Paths.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(RepositoryPathsViewModel.UseDirectoryLinks)) OnLinkDeploymentChanged();
+            // The launch card names the graphics mode, which the launcher may decide.
+            else if (args.PropertyName == nameof(RepositoryPathsViewModel.Launcher)) _services.Launcher.RefreshBridgeControls();
         };
     }
 
@@ -35,6 +38,31 @@ public sealed partial class MainWindow
             return;
         }
 
+        // EFF follows links only when it is new enough and its settings allow it: the switch goes back until that is so.
+        if (repository.IsEff && Paths.UseDirectoryLinks)
+        {
+            ShowDeploymentMode(false);
+            _ = RunUiActionAsync("Use links for EFF", async () =>
+            {
+                if (!await _services.Eff.UseLinksAsync(repository) || _services.Repositories.Selected?.Id != repository.Id) return;
+                ShowDeploymentMode(true);
+                SaveDeploymentMode(repository);
+                ShowAppNotification(T("Eff.LinksOn"));
+            });
+            return;
+        }
+        SaveDeploymentMode(repository);
+    }
+
+    private void ShowDeploymentMode(bool links)
+    {
+        _isApplyingRepositoryDeploymentMode = true;
+        Paths.UseDirectoryLinks = links;
+        _isApplyingRepositoryDeploymentMode = false;
+    }
+
+    private void SaveDeploymentMode(WorkspaceRepository repository)
+    {
         repository.UseDirectoryLinks = Paths.UseDirectoryLinks;
         SaveShellConfig();
         _services.Workspace.RefreshCopyStates();
@@ -301,6 +329,7 @@ public sealed partial class MainWindow
                 existing is null ? "" : "",
                 $"GameBanana · {preset.CategoryId}"));
         }
+        if (_services.Eff.Repository is null) choices.Add(new NewRepositoryChoice(EffRepositoryChoice, T("Eff.RepositoryName"), "\uE710", T("Eff.NewRepositoryHint")));
         Dashboard.SetNewRepositoryChoices(choices);
     }
 

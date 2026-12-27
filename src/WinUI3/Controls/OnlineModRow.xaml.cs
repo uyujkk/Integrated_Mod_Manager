@@ -52,7 +52,8 @@ public sealed partial class OnlineModRow : UserControl, IOnlineModView
         else
         {
             WideStatsHost.Child = null;
-            MetaRow.Children.Insert(0, StatsPanel);
+            // After the loader tag, where they were.
+            MetaRow.Children.Insert(1, StatsPanel);
             StatsPanel.Spacing = 12;
             LikesCell.Width = ViewsCell.Width = DownloadsCell.Width = double.NaN;
         }

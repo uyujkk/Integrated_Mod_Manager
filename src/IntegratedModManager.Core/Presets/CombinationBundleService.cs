@@ -45,7 +45,7 @@ public static class CombinationBundleService
         if (Inside(root, output)) throw new InvalidDataException("Save the bundle outside the repository.");
         if (File.Exists(output) || Directory.Exists(output)) throw new IOException("The bundle path already exists. Choose a new name.");
         var shape = new CombinationBundleManifest(Format, 1, name, game, includesState,
-            mods.Select(mod => new CombinationBundleMod(Normalize(mod.ModRelativePath.Replace('\\', '/'), 2), [], mod.Values.ToArray())).ToArray());
+            mods.Select(mod => new CombinationBundleMod(Normalize(mod.ModRelativePath.Replace('\\', '/'), 2), [], ModPersistentPresetEngine.ToShare(mod.Values))).ToArray());
         ValidateManifest(shape, limits);
         var inventory = new List<string[]>();
         int inventoryCount = 0;
@@ -365,7 +365,7 @@ public static class CombinationBundleService
                     if (files.Contains(parent.Replace('\\', '/'))) throw new InvalidDataException("Bundle file/directory collision.");
             if (!manifest.IncludesPersistentState && mod.Values.Count > 0) throw new InvalidDataException("Set-only bundle contains persistent values.");
             foreach (var value in mod.Values)
-                if (value is null || ++valueCount > 100000 || string.IsNullOrWhiteSpace(value.RuntimeKey) || !runtimeKeys.Add(value.RuntimeKey))
+                if (value is null || value.StateFile is not null || ++valueCount > 100000 || string.IsNullOrWhiteSpace(value.RuntimeKey) || !runtimeKeys.Add(value.RuntimeKey))
                     throw new InvalidDataException("Invalid or duplicated bundle state.");
         }
     }

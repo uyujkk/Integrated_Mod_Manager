@@ -11,6 +11,10 @@ public sealed class DownloadTaskItem
     public bool RetryInProgress { get; set; }
     public string SourceIdentity { get; set; } = string.Empty;
     public OnlineDownloadSession? Session { get; set; }
+
+    /// <summary>Set when this is a plugin's work on a Mod, which is followed here like a download.</summary>
+    internal PluginJob? Plugin { get; init; }
+
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
 
     public string Title { get; set; } = string.Empty;

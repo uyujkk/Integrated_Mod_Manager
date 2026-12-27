@@ -240,7 +240,10 @@ public sealed class RemainingReviewTests : IDisposable
         // OV-08 in the reload step, which a retry of F10 shares).
         string slots = Read("Services", "Slots", "SlotService.cs");
         string swap = Method(slots, "SwitchSlotFromOverlayAsync").ToString();
-        Assert.Contains("ReloadWrittenSlotAsync(slot, userIni, plan.Edit.UpdatedBytes)", swap, StringComparison.Ordinal);
+        Assert.Contains("ReloadWrittenSlotAsync(slot, userIni, plan.Written)", swap, StringComparison.Ordinal);
+        // What was written reaches the check that the loader read just that.
+        Assert.Contains("}, written);", Method(slots, "ReloadWrittenSlotAsync").ToString(), StringComparison.Ordinal);
+        Assert.Contains("HotReloadLoaderResultAsync(userIni, keySent, written?.File)", Method(slots, "ReloadLoaderAsync").ToString(), StringComparison.Ordinal);
         Assert.Contains("if (status.Stage == HotApplyStage.CheckInGame) slot.ActivatedAtUtc", Method(slots, "ReloadWrittenSlotAsync").ToString(), StringComparison.Ordinal);
 
         // 20: a link out of the repository is removed on its own, never through a backup that refuses it.
@@ -760,7 +763,7 @@ public sealed class RemainingReviewTests : IDisposable
 
         // 3: the snapshot's own bytes go to the hot reload, and a newer write after the restore is reported, not undone.
         string snapshot = Method(Read("Pages", "Workspace", "WorkspacePage.StateSlots.cs"), "RestoreUserIniSnapshotAsync").ToString();
-        Assert.Contains("HotReloadLoaderAsync(userIni, expected: restored.Written)", snapshot, StringComparison.Ordinal);
+        Assert.Contains("HotReloadLoaderAsync(userIni, written: new(restored.Written, []))", snapshot, StringComparison.Ordinal);
         Assert.Contains("catch (UserIniChangedAfterRestoreException", snapshot, StringComparison.Ordinal);
 
         // 4: Enter only on the repository page with the Mod list focused and nothing running; a switch drops the
@@ -775,7 +778,7 @@ public sealed class RemainingReviewTests : IDisposable
         Assert.Contains("_pendingRepositoryRefresh = true", selecting, StringComparison.Ordinal);
         // Fourth review, item 3: a new repository is selected the same way; nothing else sets the selection here.
         Assert.Single(repositories.Split("_services.Repositories.SelectedId =").Skip(1));
-        Assert.Equal(3, repositories.Split("SelectRepository(repository.Id)").Length - 1);
+        Assert.Equal(4, repositories.Split("SelectRepository(repository.Id)").Length - 1);
         Assert.Contains("CancelScanForRepositorySwitch()", Method(Read("Pages", "Workspace", "WorkspacePage.RepositoryGuard.cs"), "ForgetRepositoryLists").ToString(), StringComparison.Ordinal);
         string delete = Method(library, "OnDeleteSecondLevelClicked").ToString();
         int owner = delete.IndexOf("IsInRepository(item.Path, owner)", StringComparison.Ordinal);

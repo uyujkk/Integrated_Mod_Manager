@@ -34,6 +34,7 @@ public sealed partial class OnlinePage
     {
         EnsureOnlineBrowseSession();
         RefreshOnlineNavigationButtonLabels();
+        LookAtOnlineLoaders();
         WorkspaceRepository? repository = _services.Repositories.Selected;
         bool hasRepository = repository is not null;
         string effectiveSource = _services.OnlineSource.Source(repository);
@@ -188,6 +189,8 @@ public sealed partial class OnlinePage
 
         if (_services.Online.Page.AuthorWorkFilter == 1) query = query.Where(mod => _services.OnlineDownloads.FindInstalledOnlineMod(mod) is not null);
         else if (_services.Online.Page.AuthorWorkFilter == 2) query = query.Where(IsSavedOnlineMod);
+        else if (_services.Online.Page.AuthorWorkFilter >= EffOnlyFilter && ShowsOnlineLoaders)
+            query = query.Where(mod => MatchesOnlineLoaderFilter(mod, _services.Online.Page.AuthorWorkFilter));
 
         return OnlineBrowseOrder.Arrange(query, _services.Online.Page.SortMode).ToList();
     }

@@ -365,7 +365,8 @@ public sealed partial class OnlinePage
             statusParts.Add(T("OnlineDetails.ShortcutNotesDetected", displayDetails.ShortcutBindings.Count));
         }
 
-        OnlineDetailPaneStatusTextBlock.Text = string.Join("    ", statusParts);
+        string loader = ShowsOnlineLoaders ? OnlineLoaderHint(_services.OnlineDownloads.Loaders.KindOf(mod.ItemId)) : string.Empty;
+        OnlineDetailPaneStatusTextBlock.Text = string.Join("    ", statusParts) + (loader.Length > 0 ? "\n" + loader : string.Empty);
 
         if (!string.IsNullOrWhiteSpace(displayDetails.AccessRequirementSummary))
         {

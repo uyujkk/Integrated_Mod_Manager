@@ -122,6 +122,9 @@
                             </Flyout>
                         </FlyoutBase.AttachedFlyout>
                     </NavigationViewItem>
+                    <NavigationViewItem x:Name="PluginsNavButton" Tag="Plugins">
+                        <NavigationViewItem.Icon><FontIcon Glyph="&#xEA86;" /></NavigationViewItem.Icon>
+                    </NavigationViewItem>
                     <NavigationViewItem x:Name="SettingsNavButton" Tag="Settings">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
                     </NavigationViewItem>

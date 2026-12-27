@@ -1,0 +1,190 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using IntegratedModManager.Core.Presets;
+
+namespace IntegratedModManager.Core.Eff;
+
+public enum EffReloadStatus
+{
+    /// <summary>EFF wrote that the Mods as they are now are the ones in use.</summary>
+    Confirmed,
+
+    /// <summary>EFF wrote that it kept what it had.</summary>
+    Refused,
+
+    /// <summary>The key went out and EFF wrote nothing about it in time.</summary>
+    NoAnswer,
+    KeyNotSent,
+
+    /// <summary>The game holds a file of the Mod open, so its folder could not be taken out for a moment.</summary>
+    FolderInUse
+}
+
+/// <param name="Detail">EFF's reason, or why the key did not go out.</param>
+/// <param name="Skipped">Mods EFF left out with its reason, as "folder: reason".</param>
+public sealed record EffReloadResult(EffReloadStatus Status, string? Detail, IReadOnlyList<string> Skipped);
+
+/// <summary>
+/// Makes a running EFF read its Mods again. Unlike EFMI, EFF says in eff_log.txt what came of it, so a result here is
+/// what EFF answered and not a guess.
+/// <para>
+/// On its reload key EFF keeps the values it has in memory for a Mod that was there before, whatever state.ini says. Only
+/// a Mod it did not have reads the file. New values therefore take two reloads: one with the Mod's folder under a name
+/// EFF passes over, and one with it back and the values written.
+/// </para>
+/// </summary>
+public static partial class EffReload
+{
+    public const string HoldPrefix = ".imm-hold-";
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
+
+    public static string LogBeside(string anchor) => Path.Combine(Path.GetDirectoryName(anchor) ?? string.Empty, "eff_log.txt");
+
+    /// <summary>Sends the key once and waits for EFF's answer.</summary>
+    public static async Task<EffReloadResult> SendAsync(string anchor, Func<CancellationToken, Task> sendKey, TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default, TimeSpan? poll = null)
+    {
+        string log = LogBeside(anchor);
+        long from = LengthOf(log);
+        try { await sendKey(cancellationToken); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return new(EffReloadStatus.KeyNotSent, ex.Message, []); }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed < (timeout ?? DefaultTimeout))
+        {
+            await Task.Delay(poll ?? TimeSpan.FromMilliseconds(150), cancellationToken);
+            // A shorter file is a new one: EFF starts another when it is full.
+            if (LengthOf(log) < from) from = 0;
+            if (Answer(ReadFrom(log, from)) is { } answer) return answer;
+        }
+        return new(EffReloadStatus.NoAnswer, null, []);
+    }
+
+    /// <summary>
+    /// Has EFF read the values of Mods it has loaded: see the class. <paramref name="written"/> are the state files with the
+    /// values; they are checked, and written again if EFF saved over them, while the folders are out of its sight. The
+    /// folders are back under their names whatever happens.
+    /// </summary>
+    public static async Task<EffReloadResult> ReadValuesAgainAsync(string anchor, IReadOnlyList<ModPersistentFileEdit> written,
+        Func<CancellationToken, Task> sendKey, TimeSpan? timeout = null, CancellationToken cancellationToken = default, TimeSpan? poll = null)
+    {
+        string modsRoot = Path.TrimEndingDirectorySeparator(EffStateEngine.ModsRoot(anchor));
+        string[] folders = [.. written.Select(edit => TopFolder(modsRoot, edit.Path)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(Directory.Exists)];
+        if (folders.Length == 0) return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
+        var held = new List<(string Folder, string Hold)>();
+        try
+        {
+            foreach (string folder in folders)
+            {
+                string hold = Path.Combine(modsRoot, HoldPrefix + Path.GetFileName(folder));
+                if (Directory.Exists(hold) || !await MoveAsync(folder, hold, cancellationToken)) return new(EffReloadStatus.FolderInUse, Path.GetFileName(folder), []);
+                held.Add((folder, hold));
+            }
+            EffReloadResult without = await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
+            if (without.Status != EffReloadStatus.Confirmed) return without;
+            foreach (ModPersistentFileEdit edit in written)
+            {
+                (string folder, string hold) = held.FirstOrDefault(pair => string.Equals(pair.Folder, TopFolder(modsRoot, edit.Path), StringComparison.OrdinalIgnoreCase));
+                if (hold is null) continue;
+                string state = Path.Combine(hold, Path.GetRelativePath(folder, edit.Path));
+                if (!File.Exists(state) || !(await File.ReadAllBytesAsync(state, cancellationToken)).AsSpan().SequenceEqual(edit.UpdatedBytes))
+                    await File.WriteAllBytesAsync(state, edit.UpdatedBytes, cancellationToken);
+            }
+        }
+        finally
+        {
+            foreach ((string folder, string hold) in held) await MoveAsync(hold, folder, CancellationToken.None);
+        }
+        return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
+    }
+
+    /// <summary>
+    /// Puts back folders a stopped run left under the other name, so a Mod is never missing for good. One whose name is
+    /// taken again stays; both are then the user's to look at.
+    /// </summary>
+    public static int Recover(string modsRoot)
+    {
+        int recovered = 0;
+        if (!Directory.Exists(modsRoot)) return 0;
+        foreach (string hold in Directory.GetDirectories(modsRoot, HoldPrefix + "*"))
+        {
+            string folder = Path.Combine(modsRoot, Path.GetFileName(hold)[HoldPrefix.Length..]);
+            if (Directory.Exists(folder)) continue;
+            Directory.Move(hold, folder);
+            recovered++;
+        }
+        return recovered;
+    }
+
+    /// <summary>EFF's answer to a reload in what its log gained; null while there is none.</summary>
+    public static EffReloadResult? Answer(string log)
+    {
+        var skipped = new List<string>();
+        foreach (string line in log.Split('\n'))
+        {
+            if (Skipped(line) is { } mod) skipped.Add(mod);
+            else if (line.Contains("[DEMAND-F10-REJECT]", StringComparison.Ordinal))
+                return new(EffReloadStatus.Refused, RejectPattern().Match(line).Groups["reason"].Value.Trim(), skipped);
+            // A line is whole once the next one has begun or its end is there.
+            else if (line.Contains("[DEMAND-F10-COMMIT]", StringComparison.Ordinal)) return new(EffReloadStatus.Confirmed, null, skipped);
+        }
+        return null;
+    }
+
+    /// <summary>The Mods this part of the log says EFF left out, as "folder: reason".</summary>
+    public static IEnumerable<string> SkippedIn(string log) => log.Split('\n').Select(Skipped).OfType<string>();
+
+    private static string? Skipped(string line)
+    {
+        // The second is a link in the mods folder that EFF does not follow.
+        if (!line.Contains("[DEMAND-AUTHOR-MOD-SKIP]", StringComparison.Ordinal) && !line.Contains("[MOD-JUNCTION-SKIP]", StringComparison.Ordinal)) return null;
+        Match found = SkipPattern().Match(line);
+        string root = found.Groups["root"].Value.Replace('/', '\\').TrimEnd('\\');
+        return (root.Length > 0 ? root[(root.LastIndexOf('\\') + 1)..] : "?") + ": " + found.Groups["reason"].Value.Trim();
+    }
+
+    private static string? TopFolder(string modsRoot, string path)
+    {
+        string relative = Path.GetRelativePath(modsRoot, Path.GetFullPath(path));
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? null
+            : Path.Combine(modsRoot, relative.Split(Path.DirectorySeparatorChar)[0]);
+    }
+
+    private static async Task<bool> MoveAsync(string from, string to, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 14) return false;
+                await Task.Delay(200, cancellationToken);
+            }
+        }
+    }
+
+    private static long LengthOf(string path) => new FileInfo(path) is { Exists: true } file ? file.Length : 0;
+
+    private static string ReadFrom(string path, long from)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length <= from) return string.Empty;
+            stream.Position = from;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return string.Empty; }
+    }
+
+    [GeneratedRegex(@"(?:\s(?:root|entry)=(?<root>.*?))?\sreason=(?<reason>.*?)(?:\sotherModsContinue=1)?\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex SkipPattern();
+
+    [GeneratedRegex(@"\sreason=(?<reason>.*?)(?:\spreviousGenerationRetained=1.*)?\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex RejectPattern();
+}

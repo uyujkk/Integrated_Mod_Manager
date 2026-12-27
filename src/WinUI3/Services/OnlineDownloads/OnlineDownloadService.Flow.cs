@@ -137,7 +137,7 @@ internal sealed partial class OnlineDownloadService
             throw new InvalidOperationException(T("OnlineDownloadFlow.TheOriginalFileIsNoLonger"));
 
         OnlineDownloadCandidate? effectiveFile = selectedFile is null
-            ? OnlineDownloadSelectionPolicy.SelectDefault(effectiveMod.DownloadFiles)
+            ? DefaultFileFor(context, effectiveMod.DownloadFiles)
             : effectiveMod.DownloadFiles.FirstOrDefault(file =>
                 !string.IsNullOrWhiteSpace(selectedFile.FileId)
                 && string.Equals(file.FileId, selectedFile.FileId, StringComparison.Ordinal))
@@ -158,6 +158,12 @@ internal sealed partial class OnlineDownloadService
             return;
         }
 
+        // A retry and a batch have their folder already.
+        if (confirmedDestination is null && !batchConfirmed)
+        {
+            if (await RouteByLoaderAsync(effectiveMod, effectiveFile, context, action.Token) is not { } routed) return;
+            context = routed;
+        }
         if (!batchConfirmed && !await ConfirmOnlineDuplicateAsync(effectiveMod, effectiveFile, context)) return;
         action.Token.ThrowIfCancellationRequested();
         string? selectedFolder = await ResolveOnlineDownloadFolderAsync(effectiveMod, context, characterAliases, confirmedDestination);

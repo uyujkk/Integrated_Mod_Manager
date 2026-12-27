@@ -339,7 +339,10 @@ public static class CombinationRestorePreviewService
         if (approved.Runtime is null || fresh.Runtime is null) return approved.Runtime is null && fresh.Runtime is null;
         return approved.Runtime.Edit.Path.Equals(fresh.Runtime.Edit.Path, StringComparison.OrdinalIgnoreCase)
             && approved.Runtime.Edit.OriginalBytes.SequenceEqual(fresh.Runtime.Edit.OriginalBytes)
-            && approved.Runtime.Edit.UpdatedBytes.SequenceEqual(fresh.Runtime.Edit.UpdatedBytes);
+            && approved.Runtime.Edit.UpdatedBytes.SequenceEqual(fresh.Runtime.Edit.UpdatedBytes)
+            && approved.Runtime.Files.Count == fresh.Runtime.Files.Count
+            && approved.Runtime.Files.Zip(fresh.Runtime.Files).All(pair => pair.First.Path.Equals(pair.Second.Path, StringComparison.OrdinalIgnoreCase)
+                && pair.First.OriginalBytes.SequenceEqual(pair.Second.OriginalBytes) && pair.First.UpdatedBytes.SequenceEqual(pair.Second.UpdatedBytes));
     }
 
     private static CombinationPreviewIssueCode? InspectMod(string sourceRoot, string path, string relative)

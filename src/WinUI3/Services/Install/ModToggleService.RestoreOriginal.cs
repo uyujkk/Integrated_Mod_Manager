@@ -102,7 +102,11 @@ internal sealed partial class ModToggleService
         }
 
         public Task<TargetRemoval> RemoveAsBackedUpAsync(string backup, string target)
-            => Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(backup, target));
+            => Task.Run(() =>
+            {
+                _services.Install.KeepCopiedSettings(repository, target);
+                return ModInstallTransactions.RemoveAsBackedUp(backup, target);
+            });
 
         public Exception NotRemoved(string target, TargetRemoval removal)
             => new IOException(T("CombinationPresets.FolderChangedAfterBackup", target, removal.LeftAt ?? target));

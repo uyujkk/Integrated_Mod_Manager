@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
 using IntegratedModManager.Core.Repository;
 using Microsoft.UI.Xaml.Controls;
@@ -137,12 +138,14 @@ internal sealed partial class InstallService(AppServices services)
         string targetRoot,
         IEnumerable<string> targetPathsToIgnore)
     {
+        // Every EFF Mod has files of the same names, each for itself; what they replace is compared by name (their INIs).
+        if (EffStateEngine.IsEffMod(sourcePath)) return [];
         return WithLocalizedInstallErrors(() => ModFileConflictDetector.Detect(sourcePath, targetRoot, targetPathsToIgnore));
     }
 
     /// <summary>The file conflicts between Mods one change installs together (external review P2-13).</summary>
     public List<string> DetectModFileConflictsAmong(IReadOnlyList<string> sourcePaths)
-        => WithLocalizedInstallErrors(() => ModFileConflictDetector.DetectAmong(sourcePaths));
+        => WithLocalizedInstallErrors(() => ModFileConflictDetector.DetectAmong([.. sourcePaths.Where(path => !EffStateEngine.IsEffMod(path))]));
 
     // INI comparison is advisory: a failure is logged and never blocks deployment.
     public IReadOnlyList<(string Candidate, ModIniConflictSummary Summary)> DetectModIniConflictsAmongSafely(IReadOnlyList<string> sourcePaths)
@@ -231,7 +234,7 @@ internal sealed partial class InstallService(AppServices services)
     {
         string pair = candidate is null ? summary.InstalledModName : $"{candidate} ↔ {summary.InstalledModName}";
         return summary.Kind == ModIniConflictKind.ResourceHash
-            ? T("IniConflicts.SharedHashEsEG", pair, summary.Count, summary.InstalledSection, summary.Example)
+            ? T(summary.Example.Contains('#') ? "Eff.SharedTargets" : "IniConflicts.SharedHashEsEG", pair, summary.Count, summary.InstalledSection, summary.Example)
             : T("IniConflicts.Text", pair, summary.Example, summary.CandidateSection, summary.InstalledSection);
     }
 
@@ -368,6 +371,9 @@ internal sealed partial class InstallService(AppServices services)
             return false;
         }
 
+        // An undo the user asks for takes copies away like a removal does; what they changed in them is kept first.
+        if (!afterFailure)
+            await Task.Run(() => { foreach (ModInstallBackupEntry entry in transaction.Entries) KeepCopiedSettings(repository, entry.TargetPath); });
         IReadOnlyList<string> kept;
         try
         {

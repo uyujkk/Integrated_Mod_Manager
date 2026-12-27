@@ -1,0 +1,307 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
+
+namespace IntegratedModManager.UI.Tests;
+
+/// <summary>The optional plugins, with a made-up one: installing it, what it adds to a Mod's menu, its result, and removing it.</summary>
+public sealed class PluginTests
+{
+    private const string Project = "https://github.com/uyujkk/Integrated_Mod_Manager_Plugins", Id = "test-plugin";
+
+    // Answers as a plugin does: asks before the first use, then makes an EFF Mod, and loses a switch.
+    private const string Program = """
+        using System; using System.IO; using System.Text; using System.Threading;
+        static class Program {
+            static int Main(string[] a) {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                Func<string, string> value = name => a[Array.IndexOf(a, name) + 1];
+                string tool = Path.Combine(value("--data"), "tool");
+                if (a[0] == "ask") Console.WriteLine(File.Exists(tool) ? "{\"ready\": true}" : "{\"ready\": false, \"question\": \"May the test tool be downloaded?\"}");
+                if (a[0] == "prepare") { Directory.CreateDirectory(value("--data")); File.WriteAllText(tool, new string('x', 3000000)); Console.WriteLine("{\"result\": \"done\", \"text\": \"Ready\"}"); }
+                if (a[0] == "clean") { File.Delete(tool); Console.WriteLine("{\"result\": \"done\", \"text\": \"The test tool is gone\"}"); }
+                if (a[0] != "run") return 0;
+                Console.WriteLine("{\"progress\": 40, \"text\": \"Working on it\"}");
+                Thread.Sleep(1500);
+                while (File.Exists(Path.Combine(value("--data"), "hold"))) Thread.Sleep(50);
+                if (value("--mod").EndsWith("TestModA")) { Console.WriteLine("{\"result\": \"failed\", \"text\": \"This one cannot be converted\", \"detail\": \"made up\"}"); return 1; }
+                string made = Path.Combine(value("--out"), "made"); Directory.CreateDirectory(made);
+                File.WriteAllText(Path.Combine(made, "mod.ini"), "[Mod]\nformat=3\nid=made\ncontrols=ini\n\n[ReplaceMade]\ntarget.path=assets/a.prefab\ntarget.asset=Made\n");
+                Console.WriteLine("{\"result\": \"partly\", \"text\": \"Converted, but without 1 switch\", \"folder\": \"" + made.Replace("\\", "/") + "\"}");
+                return 0;
+            }
+        }
+        """;
+
+    private static void WaitUntil(Func<bool> condition, string what, int seconds = 20)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (watch.ElapsedMilliseconds > seconds * 1000) throw new TimeoutException(what);
+            Thread.Sleep(100);
+        }
+    }
+
+    // The plugin repository's list and one release, as GitHub would send them.
+    private static void AddPlugin(AppSession app)
+    {
+        string folder = Path.Combine(app.TestData, "OnlineFixtures"), index = Path.Combine(folder, "fixtures.json"), source = Path.Combine(app.TestData, "plugin.cs"),
+            program = Path.Combine(app.TestData, "test-plugin.exe"), package = Path.Combine(folder, "plugin.zip"), url = Project + "/releases/download/test-plugin-1.0.0/test-plugin.zip";
+        File.WriteAllText(source, Program);
+        string compiler = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+        using (Process process = Process.Start(new ProcessStartInfo(compiler, $"/nologo /out:\"{program}\" \"{source}\"") { CreateNoWindow = true, UseShellExecute = false })!) process.WaitForExit();
+        JsonObject Describe() => new()
+        {
+            ["protocol"] = 1, ["id"] = Id, ["version"] = "1.0.0", ["program"] = "test-plugin.exe",
+            ["name"] = new JsonObject { ["en-US"] = "Test plugin" }, ["text"] = new JsonObject { ["en-US"] = "Makes EFF Mods of EFMI Mods, for this test." },
+            ["credits"] = new JsonArray(new JsonObject { ["name"] = "Test Studio", ["author"] = "Somebody", ["license"] = "AGPL-3.0", ["url"] = "https://github.com/somebody/test" }),
+            ["actions"] = new JsonArray(new JsonObject { ["id"] = "convert", ["on"] = "mod", ["from"] = "efmi", ["to"] = "eff", ["label"] = new JsonObject { ["en-US"] = "Convert for the test" } })
+        };
+        using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
+        {
+            zip.CreateEntryFromFile(program, "test-plugin.exe");
+            using var writer = new StreamWriter(zip.CreateEntry("plugin.json").Open());
+            writer.Write(Describe().ToJsonString());
+        }
+        JsonObject offered = Describe();
+        offered["file"] = new JsonObject { ["url"] = url, ["size"] = new FileInfo(package).Length, ["sha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package))) };
+        File.WriteAllText(Path.Combine(folder, "plugins.json"), new JsonObject { ["plugins"] = new JsonArray(offered) }.ToJsonString());
+        JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
+        fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = url, ["file"] = "plugin.zip" });
+        fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = "https://raw.githubusercontent.com/uyujkk/Integrated_Mod_Manager_Plugins/main/plugins.json", ["file"] = "plugins.json" });
+        File.WriteAllText(index, fixtures.ToJsonString());
+    }
+
+    // An EFMI repository, which is shown, and one of EFF.
+    private static AppSession WithBothLoaders(out string library)
+    {
+        string eff = string.Empty;
+        AppSession app = AppSession.Configured((shell, session) =>
+        {
+            string game = Path.Combine(session.TestData, "Endfield Game");
+            Directory.CreateDirectory(Path.Combine(game, "plugin", "mods"));
+            foreach (string file in new[] { "Endfield.exe", @"plugin\eff.dll", @"plugin\eff.ini", "d3dcompiler_47.dll", "vulkan-1.dll" }) File.WriteAllText(Path.Combine(game, file), "[Hotkeys]\nreload=F10\n");
+            JsonObject efmi = shell["Repositories"]![0]!.AsObject();
+            (efmi["OnlineGameName"], efmi["OnlineCategoryId"], efmi["EndfieldGamePath"]) = ("Arknights: Endfield", "42770", Path.Combine(game, "Endfield.exe"));
+            eff = Directory.CreateDirectory(Path.Combine(session.TestData, "EffRepository")).FullName;
+            shell["Repositories"]!.AsArray().Add(new JsonObject
+            {
+                ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = eff, ["TargetPath"] = Path.Combine(game, "plugin", "mods"),
+                ["PersistentUserIniPath"] = Path.Combine(game, "plugin", "eff.ini"), ["EndfieldGamePath"] = Path.Combine(game, "Endfield.exe"),
+                ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield", ["OnlineCategoryId"] = "42770"
+            });
+            shell["CurrentPrimarySection"] = "plugins";
+            AddPlugin(session);
+        });
+        library = eff;
+        return app;
+    }
+
+    private static void Start(AppSession app)
+    {
+        Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", Path.Combine(app.TestData, "OnlineFixtures"));
+        Environment.SetEnvironmentVariable("IMM_PLUGIN_DATA", Path.Combine(app.TestData, "PluginData"));
+        try { app.Start(); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", null);
+            Environment.SetEnvironmentVariable("IMM_PLUGIN_DATA", null);
+        }
+    }
+
+    private static void ConvertMod(AppSession app, string mod)
+    {
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestCharacter")), "the character");
+        app.FindByName(mod, TimeSpan.FromSeconds(10)).RightClick();
+        app.InvokeByName("Convert for the test");
+    }
+
+    // One click opens the list: the navigation took the focus back at once, which closed it again.
+    private static void OpenDownloads(AppSession app)
+    {
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("PluginJobText")) is null, "the dialog closes");
+        Thread.Sleep(500);
+        app.Find("NavTasksButton").Click();
+        app.Find("NavTasksTitleTextBlock", TimeSpan.FromSeconds(3));
+    }
+
+    private static string Shown(AppSession app) => app.Find("PluginJobText", TimeSpan.FromSeconds(10)).Name;
+
+    [Fact]
+    public void APluginIsInstalledWorksOnAModAndIsRemoved()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        Start(app);
+        string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, app.Text(key), values);
+
+        AutomationElement install = app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20));
+        app.FindByName(Format("Plugins.Credit", "Test Studio", "Somebody", "AGPL-3.0"));
+        app.Capture("plugins-offered");
+        AppSession.Invoke(install);
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        Assert.Equal(Format("Plugins.Installed", "1.0.0"), app.Find("PluginStatus_" + Id).Name);
+
+        // The first use asks before anything is downloaded; the result is one sentence, and leads to the new Mod.
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        ConvertMod(app, "TestModB");
+        WaitUntil(() => Shown(app) == "May the test tool be downloaded?", "the question");
+        app.Capture("plugin-question");
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        WaitUntil(() => Shown(app) == "Working on it", "the progress");
+        app.Capture("plugin-progress");
+        // The focus has left the button that now says “Stop”.
+        WaitUntil(() => app.FindByName(app.Text("Plugins.InBackground")).Properties.HasKeyboardFocus.ValueOrDefault, "the focus is on the harmless button", 5);
+        WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result");
+        app.Capture("plugin-result");
+        string character = Path.Combine(library, "TestCharacter");
+        Assert.Equal(["TestModB"], Directory.GetFileSystemEntries(character).Select(Path.GetFileName));
+        Assert.True(File.Exists(Path.Combine(character, "TestModB", "mod.ini")));
+        app.InvokeByName(app.Text("Plugins.Open"));
+        WaitUntil(() => app.ShellConfig()["SelectedRepositoryId"]?.GetValue<string>() == "ui-eff", "the EFF repository opens");
+
+        // Its downloads can be deleted, and the plugin with them; the Mod stays.
+        AppSession.Invoke(app.Find("PluginsNavButton"));
+        AppSession.Invoke(app.Find("PluginClean_" + Id, TimeSpan.FromSeconds(10)));
+        app.FindByName("The test tool is gone", TimeSpan.FromSeconds(10));
+        app.Capture("plugins-installed");
+        AppSession.Invoke(app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(10)));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
+        app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(10));
+        Assert.False(Directory.Exists(Path.Combine(app.TestData, "PluginData")));
+        Assert.True(File.Exists(Path.Combine(character, "TestModB", "mod.ini")));
+    }
+
+    [Fact]
+    public void WhatCannotBeConvertedOrIsStoppedLeavesNothing()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        Start(app);
+        AppSession.Invoke(app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20)));
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+
+        ConvertMod(app, "TestModA");
+        WaitUntil(() => Shown(app) == "May the test tool be downloaded?", "the question");
+        app.InvokeByName(app.Text("Plugins.Start"));
+        WaitUntil(() => Shown(app) == "This one cannot be converted", "the refusal");
+        app.InvokeByName(app.Text("Common.Close"));
+
+        ConvertMod(app, "TestModB");
+        WaitUntil(() => Shown(app) == "Working on it", "the progress, without another question");
+        app.InvokeByName(app.Text("Plugins.Stop"));
+        WaitUntil(() => Shown(app) == app.Text("Plugins.Canceled"), "it stops");
+        app.InvokeByName(app.Text("Common.Close"));
+        WaitUntil(() => !Directory.EnumerateFileSystemEntries(library).Any(), "nothing is left in the library");
+    }
+
+    [Fact]
+    public void WorkInTheBackgroundIsFollowedAmongTheDownloads()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        // It needs no download, and works until the test lets it end.
+        string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold");
+        File.WriteAllText(Path.Combine(data, "tool"), "x");
+        File.WriteAllText(hold, "x");
+        Start(app);
+        AppSession.Invoke(app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20)));
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        ConvertMod(app, "TestModB");
+        WaitUntil(() => Shown(app) == "Working on it", "the progress");
+        app.InvokeByName(app.Text("Plugins.InBackground"));
+
+        OpenDownloads(app);
+        app.FindByName("Convert for the test · TestModB", TimeSpan.FromSeconds(10));
+        app.FindByName("Working on it · 40%");
+        app.Capture("plugin-in-downloads");
+        app.InvokeByName(app.Text("Common.Cancel"));
+        app.FindByName(app.Text("Plugins.Canceled"), TimeSpan.FromSeconds(10));
+
+        // Started again from the list, it leads to the folder of what it made.
+        File.Delete(hold);
+        app.InvokeByName(app.Text("DownloadTasks.Retry"));
+        WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result");
+        app.InvokeByName(app.Text("Common.Close"));
+        OpenDownloads(app);
+        app.FindByName("Converted, but without 1 switch", TimeSpan.FromSeconds(10));
+        Assert.True(app.FindByName(app.Text("DownloadTasks.OpenFolder")).IsEnabled);
+        app.Capture("plugin-done-in-downloads");
+        Assert.True(File.Exists(Path.Combine(library, "TestCharacter", "TestModB", "mod.ini")));
+        // The journal is for downloads.
+        string journal = Path.Combine(app.AppFolder, "backups", "download-queue", "tasks.json");
+        Assert.True(!File.Exists(journal) || !File.ReadAllText(journal).Contains("TestModB", StringComparison.Ordinal));
+    }
+
+    private static void ConvertBatch(AppSession app, bool onlyB = false)
+    {
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("BatchModsButton")), "the batch button");
+        app.Find("BatchActionBox", TimeSpan.FromSeconds(10)).AsComboBox().Select("Convert for the test");
+        // Only a real click selects all: the pattern does not raise the event.
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("LocalTags.SelectAllListedMods"))), "the box for all");
+        if (onlyB)
+            AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.CheckBox).And(cf.ByName("TestModA"))), "uncheck A");
+        else app.Capture("plugin-batch");
+        app.InvokeByName(app.Text("BatchMods.Run"));
+    }
+
+    [Fact]
+    public void SeveralModsAreConvertedOneAfterAnother()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        string hold = Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "hold");
+        File.WriteAllText(hold, "x");
+        Start(app);
+        string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, app.Text(key), values);
+        AppSession.Invoke(app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20)));
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestCharacter")), "the character");
+
+        // One question for both; then one works and the other waits.
+        ConvertBatch(app);
+        WaitUntil(() => Shown(app) == "May the test tool be downloaded?", "the question");
+        app.FindByName(Format("BatchMods.BundleName", 2));
+        app.Capture("plugin-batch-question");
+        app.InvokeByName(app.Text("Plugins.Start"));
+        OpenDownloads(app);
+        app.FindByName("Convert for the test · TestModA", TimeSpan.FromSeconds(10));
+        app.FindByName("Convert for the test · TestModB");
+        app.FindByName("Working on it · 40%", TimeSpan.FromSeconds(10));
+        app.FindByName(app.Text("Plugins.Waiting"));
+        app.Capture("plugin-batch-in-downloads");
+        app.InvokeByName(app.Text("Plugins.StopAll"));
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByName(app.Text("Plugins.Canceled"))).Length == 2, "both stop");
+        Assert.False(Directory.EnumerateFileSystemEntries(library).Any());
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+
+        // One that cannot be converted does not keep the next from its turn, and one sentence sums them up.
+        File.Delete(hold);
+        ConvertBatch(app);
+        app.FindByName(Format("Plugins.RoundOver", Format("Plugins.RoundPartly", 1) + app.Text("Common.ListSeparator") + Format("Plugins.RoundFailed", 1)), TimeSpan.FromSeconds(20));
+        app.Capture("plugin-batch-over");
+        Assert.True(File.Exists(Path.Combine(library, "TestCharacter", "TestModB", "mod.ini")));
+
+        // What is there already is left alone.
+        ConvertBatch(app);
+        app.FindByName(Format("Plugins.Finished", "TestModA", "This one cannot be converted"), TimeSpan.FromSeconds(20));
+        ConvertBatch(app, onlyB: true);
+        app.FindByName(app.Text("Plugins.AllThere"));
+        Assert.Equal(["TestModB"], Directory.GetFileSystemEntries(Path.Combine(library, "TestCharacter")).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void WithoutAConnectionThePageSaysSo()
+    {
+        using AppSession app = AppSession.Configured((shell, _) => shell["CurrentPrimarySection"] = "plugins");
+        Start(app);
+        app.Find("PluginsRetryButton", TimeSpan.FromSeconds(20));
+        app.FindByName(app.Text("Plugins.ListFailed"));
+        app.Capture("plugins-offline");
+    }
+}

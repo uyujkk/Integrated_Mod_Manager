@@ -131,6 +131,29 @@ public sealed class ArchiveExtractor
         }
     }
 
+    /// <summary>Extracts a downloaded tool or plugin into its own fresh staging folder, without overwriting files.</summary>
+    internal static void ExtractPackageZip(string package, string staging, long maxBytes, string sizeError)
+    {
+        string root = Path.GetFullPath(staging + Path.DirectorySeparatorChar);
+        using ZipArchive archive = ZipFile.OpenRead(package);
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            string name = entry.FullName.Replace('\\', '/');
+            if (IsZipLinkEntry(entry) || name.StartsWith('/') || name.Contains(':') || name.Split('/').Contains(".."))
+                throw new InvalidDataException("Invalid package entry: " + entry.FullName);
+            if (name.EndsWith('/')) continue;
+            if (entry.Length > maxBytes) throw new InvalidDataException(sizeError);
+            maxBytes -= entry.Length;
+
+            // Include the trailing separator in the comparison so a sibling sharing the prefix cannot match.
+            string path = Path.GetFullPath(Path.Combine(root, name));
+            if (!path.StartsWith(root, StringComparison.Ordinal) || path.Length == root.Length)
+                throw new InvalidDataException("A package entry points outside its staging directory: " + entry.FullName);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            entry.ExtractToFile(path);
+        }
+    }
+
     internal static bool IsZipLinkEntry(ZipArchiveEntry entry)
     {
         const int UnixFileTypeMask = 0xF000;

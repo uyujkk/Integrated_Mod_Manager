@@ -35,7 +35,7 @@ public sealed class WorkspaceProductivityTests
         var restored = new OnlineBrowseSession { Page = -1, AuthorId = -42, Search = new string('s', 2000), Sort = "invalid", Layout = "invalid",
             Character = null!, AuthorName = null!, Anchor = null!, WorkFilter = 99, Offset = double.NaN, AnchorOffset = double.PositiveInfinity }.Sanitize();
         Assert.Equal(1, restored.Page); Assert.Equal(0, restored.AuthorId); Assert.Equal(1024, restored.Search.Length);
-        Assert.Equal("Hotness", restored.Sort); Assert.Equal("List", restored.Layout); Assert.Equal(2, restored.WorkFilter);
+        Assert.Equal("Hotness", restored.Sort); Assert.Equal("List", restored.Layout); Assert.Equal(4, restored.WorkFilter);
         Assert.Equal(0, restored.Offset); Assert.Equal(0, restored.AnchorOffset); Assert.Empty(restored.Character);
         Assert.Equal(100000, new OnlineBrowseSession { Page = int.MaxValue }.Sanitize().Page);
         Assert.Equal(100000000, new OnlineBrowseSession { Offset = double.MaxValue }.Sanitize().Offset);

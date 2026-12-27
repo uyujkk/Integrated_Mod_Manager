@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml.Controls;
@@ -90,7 +91,7 @@ internal sealed partial class ShortcutPanelService
             string? userIni = repository.PersistentUserIniPath is { Length: > 0 } configured
                 ? configured : SlotService.TryGetDefaultPersistentIniPath(repository);
             if (userIni is null || !File.Exists(userIni))
-                throw new InvalidDataException(T("HotReload.SetTheUserIniFirst"));
+                throw new InvalidDataException(T(_services.Repositories.Selected?.IsEff == true ? "Eff.NotReady" : "HotReload.SetTheUserIniFirst"));
             // The loader's values are read under the folder's name: only this Mod's own deployment counts
             // (core review of c11cd84, finding 03).
             await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
@@ -167,6 +168,12 @@ internal sealed partial class ShortcutPanelService
 
     private async Task<bool> PrepareOverlayCaptureAsync(string userIni)
     {
+        // EFF saves a value a quarter of a second after it changed, without a key.
+        if (EffStateEngine.Handles(userIni))
+        {
+            await Task.Delay(400);
+            return !_services.IsClosing;
+        }
         bool canSend = _services.Slots.CanHotReloadLoader;
         if (_shortcuts.SelectedTarget is ShortcutTarget target)
         {

@@ -21,7 +21,30 @@ public sealed class WorkspaceRepository
 
     public string TargetPath { get; set; } = string.Empty;
 
+    /// <summary>Mods are linked into the loader's folder instead of copied. For EFF only when it can follow links: see EffLinks.</summary>
     public bool UseDirectoryLinks { get; set; }
+
+    /// <summary>
+    /// "eff" when EFF (Endfield Framework) loads this repository's Mods; not written for the 3DMigoto loaders. Everything
+    /// the app keeps is kept by repository, so the two of one game share nothing.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModLoader { get; set; }
+
+    [JsonIgnore]
+    public bool IsEff => string.Equals(ModLoader, EffLoader, StringComparison.OrdinalIgnoreCase);
+
+    public const string EffLoader = "eff";
+
+    /// <summary>Enabling a Mod takes out the character's other one, unless the character keeps several.</summary>
+    [JsonIgnore]
+    public bool ReplacesSameCharacter => UseDirectoryLinks || IsEff;
+
+    /// <summary>
+    /// The Mods that were enabled when Endfield's other loader took over, to enable them again; null when none wait.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? PausedMods { get; set; }
 
     public string LauncherPath { get; set; } = string.Empty;
 
@@ -41,6 +64,10 @@ public sealed class WorkspaceRepository
     public string EndfieldGameArguments { get; set; } = "-force-d3d11";
 
     public bool EndfieldUseMods { get; set; }
+
+    /// <summary>The integrated launch goes through XXMI. Never for EFF, which the game loads by itself.</summary>
+    [JsonIgnore]
+    public bool StartsThroughXxmi => EndfieldUseMods && !IsEff;
 
     public string PersistentUserIniPath { get; set; } = string.Empty;
 

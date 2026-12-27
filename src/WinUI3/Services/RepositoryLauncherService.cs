@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.Core.Repository;
 using IntegratedModManager.EndfieldLaunch;
 
@@ -44,11 +45,24 @@ internal sealed class RepositoryLauncherService(AppServices services)
     {
         WorkspaceRepository? repository = _services.Repositories.Selected;
         _services.Dashboard.BridgeVisible = EndfieldBridgeService.CanUse(repository);
-        _services.Dashboard.BridgeLabel = repository?.UseEndfieldBridge == true
+        _services.Dashboard.BridgeLabel = (repository?.UseEndfieldBridge == true
             ? T("EndfieldBridge.LaunchIntegratedEndfieldLaunchSettingsRisks")
-            : T("EndfieldBridge.LaunchExistingLoaderIntegratedLaunchAvailable");
+            : T("EndfieldBridge.LaunchExistingLoaderIntegratedLaunchAvailable"))
+            + (_services.Dashboard.BridgeVisible ? " · " + GraphicsName(EndfieldBridgeService.GraphicsMode(repository!.IsEff, repository.UseEndfieldBridge,
+                repository.EndfieldGameArguments, _services.Paths.Launcher)) : string.Empty);
+        _services.Paths.StartsWithoutLauncher = _services.Dashboard.BridgeVisible && (repository!.UseEndfieldBridge || repository.IsEff);
         _services.Dashboard.BridgeEnabled = !_services.EndfieldBridge.OperationInProgress && !_services.EndfieldBridge.LaunchInProgress;
     }
+
+    /// <summary>What a graphics mode is called; null is the launcher's choice.</summary>
+    public string GraphicsName(EndfieldGraphicsMode? mode) => mode switch
+    {
+        EndfieldGraphicsMode.Vulkan => T("EndfieldGraphics.Vulkan"),
+        EndfieldGraphicsMode.Direct3D11 => T("EndfieldGraphics.Direct3D11"),
+        EndfieldGraphicsMode.GameDefault => T("EndfieldGraphics.GameDefault"),
+        EndfieldGraphicsMode.Other => T("EndfieldGraphics.Other"),
+        _ => T("EndfieldGraphics.ByLauncher")
+    };
 
     /// <summary>The dashboard's "launch settings" for an Endfield repository.</summary>
     public async void OnBridgeOptionsClicked()
@@ -135,6 +149,13 @@ internal sealed class RepositoryLauncherService(AppServices services)
             }
 
             if (await TryStartThroughXxmiAsync(repository)) return;
+
+            // XXMI would bring EFMI into the game beside EFF, so it is neither looked for nor started here.
+            if (repository?.IsEff == true && (!File.Exists(_services.Paths.Launcher.Trim()) || XxmiLaunchPolicy.IsXxmiLauncher(_services.Paths.Launcher.Trim())))
+            {
+                await ShowMessageAsync(T("Eff.LauncherNeeded"), T("EndfieldBridge.LauncherNotSet"));
+                return;
+            }
 
             string loader = EndfieldBridgeService.CanUse(repository)
                 ? EndfieldBridgeService.ResolveLoader(_services.Paths.Launcher)
@@ -260,7 +281,7 @@ internal sealed class RepositoryLauncherService(AppServices services)
 
         // The launch process waits for the XXMI it started, so one left without a window holds the session as well.
         bool gameRuns = await Task.Run(() => _services.ShortcutPanel.IsGameRunning(repository));
-        if (LaunchCommand.IsLaunchRunning() && (gameRuns || !repository.EndfieldUseMods || (await Task.Run(XxmiLeftover.FindAll)).Count == 0))
+        if (LaunchCommand.IsLaunchRunning() && (gameRuns || !repository.StartsThroughXxmi || (await Task.Run(XxmiLeftover.FindAll)).Count == 0))
         {
             await ShowMessageAsync(T("EndfieldBridge.AnEndfieldLaunchSessionIsAlready"), T("EndfieldBridge.EndfieldLaunch"));
             return;

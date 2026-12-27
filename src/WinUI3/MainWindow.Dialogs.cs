@@ -291,7 +291,7 @@ public sealed partial class MainWindow
             AppInfoBar.Title = severity switch
             {
                 InfoBarSeverity.Error => T("Dialogs.ActionNotCompleted"),
-                InfoBarSeverity.Warning => T("Dialogs.Stopped"),
+                InfoBarSeverity.Warning => T("Dialogs.Attention"),
                 InfoBarSeverity.Informational => T("Dialogs.Notice"),
                 _ => T("Dialogs.Completed")
             };

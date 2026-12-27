@@ -29,6 +29,7 @@ public sealed partial class WorkspacePage : UserControl, IModToggleView
         AttachCombinationEvents();
         _services.Workspace.StatusChanged += (_, _) => StatusTextBlock.Text = _services.Workspace.Status;
         _services.Workspace.ScanningChanged += (_, _) => UpdateWorkspaceProgress();
+        _services.Eff.NewerChecked += (_, _) => RefreshLoaderNotice();
         StatusTextBlock.Text = _services.Workspace.Status;
     }
 

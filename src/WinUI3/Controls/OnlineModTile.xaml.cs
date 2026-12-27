@@ -25,6 +25,8 @@ public sealed partial class OnlineModTile : UserControl, IOnlineModView
     public Border Card => CardBorder;
 
     public static Visibility CollapsedWhen(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
+
+    public static Visibility VisibleWhen(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 }
 
 /// <summary>What the window fills in on a list row or grid tile; both bind to <see cref="OnlineModTileViewModel"/>.</summary>

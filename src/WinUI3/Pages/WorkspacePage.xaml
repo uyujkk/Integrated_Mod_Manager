@@ -150,6 +150,12 @@
                         </Grid>
                         <!-- Stage J7-b: a scan or a long action in progress, and a scan that failed (with Retry). -->
                         <ProgressBar x:Name="WorkspaceProgressBar" Grid.Row="1" VerticalAlignment="Bottom" Margin="0,0,0,-8" IsIndeterminate="True" Visibility="Collapsed" />
+                        <!-- Endfield: EFF is not ready, or Mods wait since the other loader took over (WorkspacePage.LoaderNotice.cs). -->
+                        <InfoBar x:Name="LoaderNoticeInfoBar" Grid.Row="2" Margin="0,10,0,0" IsOpen="False" Visibility="Collapsed" Closed="OnLoaderNoticeClosed">
+                            <InfoBar.ActionButton>
+                                <Button x:Name="LoaderNoticeButton" Click="OnLoaderNoticeButtonClick" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
                         <InfoBar x:Name="WorkspaceErrorInfoBar" Grid.Row="3" Margin="0,10,0,0" Severity="Error" IsOpen="False" Visibility="Collapsed" />
                     </Grid>
                 </Border>

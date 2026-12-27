@@ -13,6 +13,7 @@ public sealed partial class RepositoryPathsViewModel : ObservableObject
     private string _source = string.Empty;
     private string _target = string.Empty;
     private string _launcher = string.Empty;
+    private bool _startsWithoutLauncher;
     private bool _useDirectoryLinks;
     private bool _arePathsEditable = true;
     private bool _isLinkDeploymentEditable = true;
@@ -49,6 +50,16 @@ public sealed partial class RepositoryPathsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Running needs no launcher path: the integrated launch starts the game, or EFF says what to choose.</summary>
+    public bool StartsWithoutLauncher
+    {
+        get => _startsWithoutLauncher;
+        set
+        {
+            if (SetProperty(ref _startsWithoutLauncher, value)) OnPropertyChanged(nameof(CanRunLauncher));
+        }
+    }
+
     /// <summary>Deploy with directory junctions instead of copies.</summary>
     public bool UseDirectoryLinks
     {
@@ -76,7 +87,7 @@ public sealed partial class RepositoryPathsViewModel : ObservableObject
 
     public PathFieldStatus LauncherStatus => PathFieldStatuses.Evaluate(_launcher, expectFile: true);
 
-    public bool CanRunLauncher => LauncherStatus == PathFieldStatus.Ready;
+    public bool CanRunLauncher => _startsWithoutLauncher || LauncherStatus == PathFieldStatus.Ready;
 
     /// <summary>How many of the three paths point at something that exists.</summary>
     public int ReadyCount => new[] { SourceStatus, TargetStatus, LauncherStatus }.Count(status => status == PathFieldStatus.Ready);

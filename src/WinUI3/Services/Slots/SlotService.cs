@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Repository;
 using IntegratedModManager.Core.Shortcuts;
@@ -220,8 +221,8 @@ internal sealed partial class SlotService(AppServices services)
     internal bool CanHotReloadLoader => _shortcuts.InputEnabled && _shortcuts.SelectedTarget is ShortcutTarget;
 
     // Sends F10 with d3dx_user.ini kept read-only and describes the outcome.
-    internal async Task<string> HotReloadLoaderAsync(string userIni, Action? keySent = null, byte[]? expected = null)
-        => (await HotReloadLoaderWithResultAsync(userIni, keySent, expected)).Text;
+    internal async Task<string> HotReloadLoaderAsync(string userIni, Action? keySent = null, LoaderStateWritten? written = null)
+        => (await HotReloadLoaderWithResultAsync(userIni, keySent, written)).Text;
 
     /// <summary>
     /// One Mod's values for a slot saved or updated in the workspace, read as strictly as the overlay reads them
@@ -245,12 +246,50 @@ internal sealed partial class SlotService(AppServices services)
     };
 
     // Applied only when the key went out and the file kept the expected bytes throughout (review finding 17).
-    internal async Task<(string Text, bool Applied)> HotReloadLoaderWithResultAsync(string userIni, Action? keySent, byte[]? expected)
+    internal async Task<(string Text, bool Applied)> HotReloadLoaderWithResultAsync(string userIni, Action? keySent, LoaderStateWritten? written)
+        => await ReloadLoaderAsync(string.Empty, userIni, keySent, written) is { } reload
+            ? (reload.Text, reload.Status.Stage == HotApplyStage.CheckInGame) : (T("HotReload.NotArmed"), false);
+
+    // Null when no game window is armed: nothing was sent. EFF is asked its own way and answers in its log.
+    private async Task<(HotApplyStatus Status, string Text)?> ReloadLoaderAsync(string subject, string userIni, Action? keySent, LoaderStateWritten? written)
     {
-        LoaderHotReloadResult? result = await HotReloadLoaderResultAsync(userIni, keySent, expected);
-        return result is null ? (T("HotReload.NotArmed"), false)
-            : (ReloadText(result), HotApplyStatus.FromReload(string.Empty, result).Stage == HotApplyStage.CheckInGame);
+        if (EffStateEngine.Handles(userIni)) return await ReloadEffAsync(subject, userIni, keySent, written?.ModFiles ?? []);
+        return await HotReloadLoaderResultAsync(userIni, keySent, written?.File) is { } result
+            ? (HotApplyStatus.FromReload(subject, result), ReloadText(result)) : null;
     }
+
+    private async Task<(HotApplyStatus Status, string Text)?> ReloadEffAsync(string subject, string settings, Action? keySent, IReadOnlyList<ModPersistentFileEdit> files)
+    {
+        if (!CanHotReloadLoader || _shortcuts.SelectedTarget is not ShortcutTarget target) return null;
+        LoaderReloadKeySetting key = await Task.Run(() => LoaderReloadKeySetting.ReadBeside(settings));
+        if (key.Plan is not { } plan)
+        {
+            string reason = T("Eff.ReloadKeyUnsupported", key.Expression ?? string.Empty);
+            return (new(HotApplyStage.Failed, subject, HotApplyFailure.Error, reason), reason);
+        }
+        EffReloadResult answer = await EffReload.ReadValuesAgainAsync(settings, files, async _ =>
+        {
+            await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
+            keySent?.Invoke();
+        });
+        string text = EffReloadText(answer, key.Expression ?? string.Empty);
+        return (answer.Status switch
+        {
+            EffReloadStatus.Confirmed => new(HotApplyStage.CheckInGame, subject),
+            EffReloadStatus.KeyNotSent => new(HotApplyStage.Failed, subject, HotApplyFailure.KeyNotSent, answer.Detail),
+            _ => new(HotApplyStage.Failed, subject, HotApplyFailure.Error, text)
+        }, text);
+    }
+
+    /// <summary>What EFF answered to its reload key, with the Mods it left out and why.</summary>
+    internal string EffReloadText(EffReloadResult answer, string key) => answer.Status switch
+    {
+        EffReloadStatus.Confirmed => T("Eff.ReloadConfirmed"),
+        EffReloadStatus.Refused => T("Eff.ReloadRefused", answer.Detail ?? string.Empty),
+        EffReloadStatus.KeyNotSent => T("HotReload.KeyNotSent", answer.Detail ?? string.Empty),
+        EffReloadStatus.FolderInUse => T("Eff.ReloadFolderInUse", answer.Detail ?? string.Empty),
+        _ => T("Eff.ReloadNoAnswer", key)
+    } + (answer.Skipped.Count > 0 ? "\n" + T("Eff.ReloadSkipped", string.Join("\n", answer.Skipped)) : string.Empty);
 
     private string ReloadText(LoaderHotReloadResult result) => result switch
     {
@@ -321,7 +360,7 @@ internal sealed partial class SlotService(AppServices services)
         string? userIni = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured : TryGetDefaultPersistentIniPath(repository);
         if (repository is null || slot is null || userIni is null || !File.Exists(userIni))
         {
-            _shortcuts.StatusText = T("HotReload.SetTheUserIniFirst");
+            _shortcuts.StatusText = T(_services.Repositories.Selected?.IsEff == true ? "Eff.NotReady" : "HotReload.SetTheUserIniFirst");
             RefreshShortcutOverlay(bindingsChanged: true);
             return;
         }
@@ -348,7 +387,7 @@ internal sealed partial class SlotService(AppServices services)
             await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(plan));
             _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.Written, slot.Name);
             TraceStartupStage($"Slot switch: values written {clock.ElapsedMilliseconds} ms");
-            await ReloadWrittenSlotAsync(slot, userIni, plan.Edit.UpdatedBytes);
+            await ReloadWrittenSlotAsync(slot, userIni, plan.Written);
         }
         catch (Exception ex)
         {
@@ -361,7 +400,7 @@ internal sealed partial class SlotService(AppServices services)
     }
 
     // The values of the last overlay switch whose F10 did not go out: sending it again finishes that switch.
-    private (string SlotId, string UserIni, byte[] Expected)? _reloadRetry;
+    private (string SlotId, string UserIni, LoaderStateWritten Written)? _reloadRetry;
 
     /// <summary>
     /// Sends F10 again for the last overlay switch whose key did not go out (OV-08). Nothing is deployed or written:
@@ -396,7 +435,7 @@ internal sealed partial class SlotService(AppServices services)
         _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.Written, slot.Name);
         try
         {
-            await ReloadWrittenSlotAsync(slot, retry.UserIni, retry.Expected);
+            await ReloadWrittenSlotAsync(slot, retry.UserIni, retry.Written);
         }
         catch (Exception ex)
         {
@@ -410,22 +449,21 @@ internal sealed partial class SlotService(AppServices services)
 
     // F10 for values already written; the file stays read-only for a few seconds after the key, so the overlay shows
     // "sent" as soon as the key is out.
-    private async Task ReloadWrittenSlotAsync(ModPersistentSlot slot, string userIni, byte[] expected)
+    private async Task ReloadWrittenSlotAsync(ModPersistentSlot slot, string userIni, LoaderStateWritten written)
     {
-        LoaderHotReloadResult? result = await HotReloadLoaderResultAsync(userIni, () =>
+        (HotApplyStatus Status, string Text)? result = await ReloadLoaderAsync(slot.Name, userIni, () =>
         {
             _shortcuts.HotApply = new HotApplyStatus(HotApplyStage.ReloadSent, slot.Name);
             _shortcuts.StatusText = $"{slot.Name} · " + T("HotReload.Applying");
             _overlay.InvalidateSlots();
             RefreshShortcutOverlay(bindingsChanged: true);
-        }, expected);
+        }, written);
         // Disarmed between the check and the key: the values are written, only F10 is missing.
-        HotApplyStatus status = result is null
-            ? new HotApplyStatus(HotApplyStage.Failed, slot.Name, HotApplyFailure.KeyNotSent, T("HotReload.NotArmed"))
-            : HotApplyStatus.FromReload(slot.Name, result);
-        _shortcuts.StatusText = $"{slot.Name} · " + (result is null ? T("HotReload.KeyNotSent", T("HotReload.NotArmed")) : ReloadText(result));
+        HotApplyStatus status = result?.Status
+            ?? new HotApplyStatus(HotApplyStage.Failed, slot.Name, HotApplyFailure.KeyNotSent, T("HotReload.NotArmed"));
+        _shortcuts.StatusText = $"{slot.Name} · " + (result?.Text ?? T("HotReload.KeyNotSent", T("HotReload.NotArmed")));
         _shortcuts.HotApply = status;
-        if (status.CanRetryReload) _reloadRetry = (slot.Id, userIni, expected);
+        if (status.CanRetryReload) _reloadRetry = (slot.Id, userIni, written);
         // Shown as the active slot only once the loader read its values (review finding 17).
         if (status.Stage == HotApplyStage.CheckInGame) slot.ActivatedAtUtc = DateTimeOffset.UtcNow;
         if (status.Stage == HotApplyStage.CheckInGame) _services.ShortcutPanel.RecordSlotUse(slot);
@@ -501,7 +539,7 @@ internal sealed partial class SlotService(AppServices services)
         {
             string? parent = Path.GetDirectoryName(Path.GetFullPath(repository.TargetPath));
             if (parent is null) return null;
-            string candidate = Path.Combine(parent, "d3dx_user.ini");
+            string candidate = Path.Combine(parent, StateFileName(repository));
             return File.Exists(candidate) ? candidate : null;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
@@ -509,6 +547,12 @@ internal sealed partial class SlotService(AppServices services)
             return null;
         }
     }
+
+    /// <summary>The file a repository's loader keeps its values in, or for EFF the one beside them. Neither takes the other's.</summary>
+    internal static string StateFileName(WorkspaceRepository? repository) => repository?.IsEff == true ? EffStateEngine.AnchorFileName : "d3dx_user.ini";
+
+    internal static bool IsStateFileOf(WorkspaceRepository? repository, string? path)
+        => string.Equals(Path.GetFileName(path), StateFileName(repository), StringComparison.OrdinalIgnoreCase);
 
     internal static ModPersistentSlot? CurrentPersistentSlot(IEnumerable<ModPersistentSlot> slots)
         => slots.Where(slot => slot.ActivatedAtUtc is not null).MaxBy(slot => slot.ActivatedAtUtc);
@@ -524,6 +568,8 @@ internal sealed partial class SlotService(AppServices services)
 
     internal string? LoaderSettingsPath(WorkspaceRepository? repository)
     {
+        // EFF saves a value as it changes and compiles no shaders: neither setting exists there.
+        if (repository?.IsEff == true) return null;
         string? userIni = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured : TryGetDefaultPersistentIniPath(repository);
         string? folder = string.IsNullOrWhiteSpace(userIni) ? null : Path.GetDirectoryName(userIni);
         return folder is null ? null : Path.Combine(folder, "d3dx.ini");

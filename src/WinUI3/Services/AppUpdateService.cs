@@ -110,6 +110,7 @@ internal sealed class AppUpdateService(AppServices services)
         if (startupCheckDue)
         {
             await CheckForUpdatesAsync(showDialogs: false, promptIfAvailable: true);
+            await _services.Eff.LookForUpdateAsync();
         }
 
         if (ShouldAutoCheckForModUpdates())
@@ -183,6 +184,7 @@ internal sealed class AppUpdateService(AppServices services)
         try
         {
             await CheckForUpdatesAsync(showDialogs: true);
+            await _services.Eff.LookForUpdateAsync();
         }
         catch (Exception ex)
         {

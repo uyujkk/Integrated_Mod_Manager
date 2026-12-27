@@ -1,3 +1,4 @@
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Presets;
 using IntegratedModManager.Core.Shortcuts;
 using Microsoft.UI.Xaml.Controls;
@@ -86,7 +87,7 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
     {
         string? userIni = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured
             : SlotService.TryGetDefaultPersistentIniPath(repository);
-        if (userIni is null) return (false, T("Overlay.RefreshGameNoLoader"));
+        if (userIni is null) return (false, T(_services.Repositories.Selected?.IsEff == true ? "Eff.NotReady" : "Overlay.RefreshGameNoLoader"));
         LoaderReloadKeySetting setting = await Task.Run(() => LoaderReloadKeySetting.ReadBeside(userIni));
         string key = setting.Expression ?? string.Empty;
         if (setting.Plan is not { } plan)
@@ -99,6 +100,13 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
         _shortcuts.SendInProgress = true;
         try
         {
+            // EFF writes what came of it in its log, so there the answer is known and not only that the key went out.
+            if (EffStateEngine.Handles(userIni))
+            {
+                EffReloadResult answer = await EffReload.SendAsync(userIni,
+                    _ => _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current));
+                return (answer.Status == EffReloadStatus.Confirmed, _services.Slots.EffReloadText(answer, key));
+            }
             // Sent only while the chosen window is in front and still the same one; otherwise it throws.
             await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
             return (true, T("Overlay.RefreshGameSent", key));

@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Layout;
 using IntegratedModManager.Core.Online;
 using Microsoft.UI.Xaml;
@@ -49,6 +50,8 @@ internal static class DownloadFilePickerDialog
             {
                 metadata.Add(candidate.AddedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture));
             }
+            if (services.OnlineDownloads.Loaders.KindOfFile(candidate.FileId) is { } loader && loader is ModLoaderKind.Eff or ModLoaderKind.Efmi or ModLoaderKind.Both)
+                metadata.Add(loader == ModLoaderKind.Both ? "EFF + EFMI" : loader == ModLoaderKind.Eff ? "EFF" : "EFMI");
             metadata.Add(candidate.IsArchived ? T("OnlineDetails.Archived") : T("OnlineDetails.Current"));
             if (!candidate.IsSupportedArchive)
             {

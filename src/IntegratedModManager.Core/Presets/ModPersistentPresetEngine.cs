@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
 
 namespace IntegratedModManager.Core.Presets;
@@ -8,7 +10,15 @@ namespace IntegratedModManager.Core.Presets;
 // Deliberately independent of third-party implementations. This handles only scalar
 // global persist state. Mod INIs are read-only declaration/namespace references, except for
 // the opt-in default write in ModPersistentPresetEngine.ModIni.cs.
-public sealed record ModPersistentValue(string RelativeIniPath, string Variable, string RuntimeKey, string Value);
+public sealed record ModPersistentValue(string RelativeIniPath, string Variable, string RuntimeKey, string Value)
+{
+    /// <summary>
+    /// EFF: the whole state.ini the value was saved with, on one value of each file. EFF's author keeps the right to change
+    /// what is in it, so a slot puts the file back as it was. It stays on this PC: shared presets carry values only.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StateFile { get; init; }
+}
 
 public sealed record ModPersistentFileEdit(string Path, byte[] OriginalBytes, byte[] UpdatedBytes);
 
@@ -26,7 +36,17 @@ public sealed record ModPersistentRuntimeRestorePlan(
 {
     public IReadOnlyList<ModPersistentSourceState> Sources { get; init; } = [];
     public IReadOnlyList<ModPersistentValueChange> Changes { get; init; } = [];
+
+    /// <summary>EFF only: the state.ini of each Mod. <see cref="Edit"/> then names plugin\\eff.ini, which is never changed.</summary>
+    public IReadOnlyList<ModPersistentFileEdit> Files { get; init; } = [];
+
+    /// <summary>What a reload is to find on the disk once this is applied.</summary>
+    public LoaderStateWritten Written => new(Edit.UpdatedBytes, Files);
 }
+
+/// <param name="File">EFMI: the bytes of d3dx_user.ini.</param>
+/// <param name="ModFiles">EFF: the state.ini of each Mod.</param>
+public sealed record LoaderStateWritten(byte[] File, IReadOnlyList<ModPersistentFileEdit> ModFiles);
 
 public static partial class ModPersistentPresetEngine
 {
@@ -41,9 +61,13 @@ public static partial class ModPersistentPresetEngine
     private static readonly Regex Numeric = new(@"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
+    /// <summary>The values as others get them: without the files they were saved in, which an import refuses.</summary>
+    public static ModPersistentValue[] ToShare(IReadOnlyList<ModPersistentValue> values) => [.. values.Select(value => value.StateFile is null ? value : value with { StateFile = null })];
+
     public static IReadOnlyList<ModPersistentValue> Capture(
         string modDirectory, string deployedRelativePath, string userIniPath)
     {
+        if (EffStateEngine.Handles(userIniPath)) return EffStateEngine.Capture([(modDirectory, deployedRelativePath)], userIniPath).Single().Values;
         IReadOnlyDictionary<string, string> runtime = ReadRuntimeValues(userIniPath);
         var captured = new List<ModPersistentValue>();
         foreach (string ini in EnumerateSafeIniFiles(modDirectory))
@@ -74,6 +98,7 @@ public static partial class ModPersistentPresetEngine
     public static IReadOnlyList<ModPersistentSourceState> CaptureCombination(
         IReadOnlyList<(string ModDirectory, string DeployedRelativePath)> mods, string userIniPath)
     {
+        if (EffStateEngine.Handles(userIniPath)) return EffStateEngine.Capture(mods, userIniPath);
         if (!string.Equals(Path.GetFileName(userIniPath), "d3dx_user.ini", StringComparison.OrdinalIgnoreCase)
             || !File.Exists(userIniPath) || (File.GetAttributes(userIniPath) & FileAttributes.ReparsePoint) != 0
             || new FileInfo(userIniPath).Length > MaxUserIniBytes)
@@ -195,6 +220,9 @@ public static partial class ModPersistentPresetEngine
         string modDirectory, string deployedRelativePath, string userIniPath,
         IReadOnlyCollection<ModPersistentValue> values)
     {
+        if (EffStateEngine.Handles(userIniPath))
+            return EffStateEngine.Plan([new ModPersistentSourceState(modDirectory, deployedRelativePath, values.ToArray())], userIniPath)
+                with { ModDirectory = modDirectory, DeployedRelativePath = deployedRelativePath };
         ValidateSlotDeclarations(modDirectory, deployedRelativePath, values);
         return BuildRuntimeRestorePlan(userIniPath, values) with
         {
@@ -208,6 +236,7 @@ public static partial class ModPersistentPresetEngine
         IReadOnlyList<ModPersistentSourceState> sources, string userIniPath)
     {
         ArgumentNullException.ThrowIfNull(sources);
+        if (EffStateEngine.Handles(userIniPath)) return EffStateEngine.Plan(sources, userIniPath);
         foreach (ModPersistentSourceState source in sources)
         {
             ValidateSourceState(source);
@@ -229,8 +258,9 @@ public static partial class ModPersistentPresetEngine
             throw new InvalidDataException("The preset contains an incomplete persistent value.");
         ValidateRoot(source.ModDirectory);
         NormalizeRelative(source.DeployedRelativePath);
-        if (source.Values.Count > 0)
-            ValidateSlotDeclarations(source.ModDirectory, source.DeployedRelativePath, source.Values.ToArray());
+        if (source.Values.Count == 0) return;
+        if (EffStateEngine.IsEffMod(source.ModDirectory)) EffStateEngine.Validate(source);
+        else ValidateSlotDeclarations(source.ModDirectory, source.DeployedRelativePath, source.Values.ToArray());
     }
 
     private static ModPersistentRuntimeRestorePlan BuildRuntimeRestorePlan(
@@ -322,6 +352,7 @@ public static partial class ModPersistentPresetEngine
     internal static string? ApplyRuntimeRestore(ModPersistentRuntimeRestorePlan plan, Action? beforeSwap)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        if (EffStateEngine.Handles(plan.Edit.Path)) return EffStateEngine.Apply(plan);
         if (plan.Sources.Count == 0)
             ValidateSlotDeclarations(plan.ModDirectory, plan.DeployedRelativePath, plan.Values);
         else
@@ -360,6 +391,11 @@ public static partial class ModPersistentPresetEngine
     // Roll back only this exact write. Never overwrite a later loader/user edit.
     public static void RollbackRuntimeRestore(ModPersistentRuntimeRestorePlan plan, string backupPath)
     {
+        if (EffStateEngine.Handles(plan.Edit.Path))
+        {
+            EffStateEngine.Rollback(plan);
+            return;
+        }
         if (!File.ReadAllBytes(backupPath).SequenceEqual(plan.Edit.OriginalBytes))
             throw new IOException("The state backup no longer matches the original loader file.");
         if (!File.ReadAllBytes(plan.Edit.Path).SequenceEqual(plan.Edit.UpdatedBytes))

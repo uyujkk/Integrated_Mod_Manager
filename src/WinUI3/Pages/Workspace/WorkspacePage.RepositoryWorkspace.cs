@@ -1024,18 +1024,8 @@ public sealed partial class WorkspacePage
     {
         try
         {
-            long bytes = await Task.Run(() => mod.Files.Sum(file =>
-            {
-                try
-                {
-                    var info = new FileInfo(Path.IsPathRooted(file) ? file : Path.Combine(mod.Path, file));
-                    return info.Exists ? info.Length : 0L;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    return 0L;
-                }
-            }));
+            (int files, long bytes) = await Task.Run(() => ModFolderSize.Of(mod.Path));
+            mod.FilesCount = files;
             mod.SizeBytes = bytes;
             mod.SizeText = OnlineDownloadService.FormatFileSize(bytes);
             return bytes;
@@ -1280,11 +1270,15 @@ public sealed partial class WorkspacePage
         // With links, deploying replaces the character's deployed Mod (unless it keeps several); say which one.
         WorkspaceRepository? repository = _services.Repositories.Selected;
         bool links = repository?.UseDirectoryLinks == true;
-        bool several = links && mod is not null && AllowsMultipleMods(repository!, mod.Path);
-        string? replaced = mod is null || !links || ModTone(mod) == ModStateTone.Deployed || several ? null
+        // EFF's copies take each other's place as links do.
+        bool replaces = repository?.ReplacesSameCharacter == true;
+        bool several = replaces && mod is not null && AllowsMultipleMods(repository!, mod.Path);
+        string? replaced = mod is null || !replaces || ModTone(mod) == ModStateTone.Deployed || several ? null
             : RepositoryWorkspacePolicy.ReplacedByDeploy(_services.Workspace.SecondLevelItems.Select(item => (item.Name, ModTone(item))), mod.Name);
         RepositoryDeploymentHintTextBlock.Text = replaced is not null
             ? T("RepositoryWorkspace.DeployReplaces", _services.Workspace.Characters.Selected?.Name ?? string.Empty, replaced)
+            : repository?.IsEff == true && links && !several ? T("Eff.DeployHintLinks")
+            : repository?.IsEff == true && !links ? T(several ? "Eff.DeployHintSeveral" : "Eff.DeployHint")
             : several ? T("RepositoryWorkspace.LinkDeploymentKeepsOtherMods")
             : links ? T("RepositoryWorkspace.LinkDeploymentReplacesTheSameCharacter")
             : T("RepositoryWorkspace.CopyDeploymentKeepsARecoverableBackup");
@@ -1700,7 +1694,7 @@ public sealed partial class WorkspacePage
         _repositoryInfoSize.Text = "…";
         long? bytes = mod.SizeBytes ?? await EnsureModSizeAsync(mod);
         if (bytes is long size && revision == _repositorySizeRevision && !_services.IsClosing)
-            _repositoryInfoSize.Text = T("RepositoryWorkspace.SizeAndFiles", OnlineDownloadService.FormatFileSize(size), mod.Files.Count);
+            _repositoryInfoSize.Text = T("RepositoryWorkspace.SizeAndFiles", OnlineDownloadService.FormatFileSize(size), mod.FilesCount);
     }
 
     private void CopySelectedModPath()
@@ -1730,6 +1724,7 @@ public sealed partial class WorkspacePage
     private void RefreshRepositoryPickerV4()
     {
         RefreshEndfieldCompatibilityCommand();
+        RefreshLoaderNotice();
         if (RepositoryWorkspacePicker is null) return;
         _refreshingRepositoryPicker = true;
         try

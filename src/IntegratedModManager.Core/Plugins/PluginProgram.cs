@@ -1,0 +1,85 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+namespace IntegratedModManager.Core.Plugins;
+
+/// <summary>One line of a plugin's answer.</summary>
+/// <param name="Text">One plain sentence, in the language it was asked in.</param>
+/// <param name="Detail">The reason in technical words, for the log.</param>
+/// <param name="Ready">The answer to "ask": whether it can work now.</param>
+/// <param name="Question">What the user has to agree to before it can.</param>
+public sealed record PluginAnswer(int? Progress, string Text, string Result, string Detail, string Folder, bool? Ready, string Question)
+{
+    public const string Done = "done", Partly = "partly", Failed = "failed";
+
+    /// <summary>Null when the line is no answer.</summary>
+    public static PluginAnswer? Parse(string line)
+    {
+        if (!line.StartsWith('{')) return null;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(line);
+            JsonElement root = document.RootElement;
+            string Value(string name) => PluginInfo.String(root, name);
+            int? progress = root.TryGetProperty("progress", out JsonElement number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out int value) && value is >= 0 and <= 100 ? value : null;
+            bool? ready = root.TryGetProperty("ready", out JsonElement state) && state.ValueKind is JsonValueKind.True or JsonValueKind.False ? state.GetBoolean() : null;
+            return new(progress, Value("text"), Value("result"), Value("detail"), Value("folder"), ready, Value("question"));
+        }
+        catch (JsonException) { return null; }
+    }
+}
+
+/// <summary>Calls a plugin's program and reads its answers. It runs on its own: whatever it does cannot take the app with it.</summary>
+public static class PluginProgram
+{
+    /// <summary>Runs one call and returns its last answer; cancelling ends the program and everything it started.</summary>
+    /// <param name="proxy">The proxy the user set in the app, for what the plugin downloads.</param>
+    public static async Task<PluginAnswer> CallAsync(string program, IEnumerable<string> arguments, Uri? proxy, Action<PluginAnswer>? progress, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(program)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = Path.GetDirectoryName(program)
+        };
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        if (proxy is not null) start.Environment["HTTPS_PROXY"] = start.Environment["HTTP_PROXY"] = proxy.ToString();
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException("The plugin did not start.");
+        process.StandardInput.Close();
+        PluginAnswer? last = null;
+        string error = string.Empty;
+        async Task ReadAsync()
+        {
+            while (await process.StandardOutput.ReadLineAsync(cancellationToken) is { } line)
+            {
+                if (PluginAnswer.Parse(line) is not { } answer) continue;
+                last = answer;
+                progress?.Invoke(answer);
+            }
+        }
+        async Task ReadErrorsAsync()
+        {
+            while (await process.StandardError.ReadLineAsync(cancellationToken) is { } line)
+                if (line.Trim().Length > 0) error = line.Trim();
+        }
+        try
+        {
+            await Task.WhenAll(ReadAsync(), ReadErrorsAsync(), process.WaitForExitAsync(cancellationToken));
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException or TimeoutException) { }
+            throw;
+        }
+        // Ended without a word: a crash.
+        return last is { } said && (said.Result.Length > 0 || said.Ready is not null) ? said
+            : new(null, string.Empty, PluginAnswer.Failed, error.Length > 0 ? error : "exit code " + process.ExitCode, string.Empty, null, string.Empty);
+    }
+}

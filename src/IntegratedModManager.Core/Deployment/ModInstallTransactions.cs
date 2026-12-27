@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
 
 namespace IntegratedModManager.Core.Deployment;
@@ -863,6 +864,9 @@ public static class ModInstallTransactions
             if (DirectoryLinkDeployment.IsDirectoryLink(full))
                 return LinkState(DirectoryLinkDeployment.TryGetStoredTarget(full) ?? "?");
             (List<string> directories, List<string> files) = SafeDirectoryTree.Inspect(full);
+            // EFF writes its state.ini while the game runs. What a player set there is not another folder; the app keeps
+            // it on its own (EffStateStore).
+            files.RemoveAll(EffStateEngine.IsStateOfAMod);
             IEnumerable<string> lines = directories.Select(directory => "d|" + Path.GetRelativePath(full, directory).ToUpperInvariant())
                 .Concat(files.Select(file =>
                 {

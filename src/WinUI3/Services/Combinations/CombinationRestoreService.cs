@@ -24,7 +24,7 @@ internal sealed record CombinationConflicts(IReadOnlyList<string> Files, IReadOn
 /// </summary>
 /// <param name="WrittenState">What the loader's file holds after its values were written; null when none were.</param>
 internal sealed record CombinationRestoreOutcome(bool Started, bool Committed, int Mods, int Values, string? StateBackup, string RecordsNote,
-    IReadOnlyList<string> Errors, byte[]? WrittenState = null);
+    IReadOnlyList<string> Errors, LoaderStateWritten? WrittenState = null);
 
 /// <summary>
 /// Restoring a combination preset, out of the Mod workspace page so the overlay can run the same flow (OV-25): the
@@ -139,6 +139,8 @@ internal sealed class CombinationRestoreService(AppServices services)
             if (!CombinationRestorePreviewService.IsStillApproved(preview, fresh))
                 throw new IOException(T("CombinationPresets.DeploymentOrParametersChangedDuringConfirmation"));
             ModCombinationDeploymentPlan deployment = fresh.Deployment!;
+            // The window has asked by now, and the other loader has made way; the overlay cannot ask and stops here.
+            if (deployment.InstallSources.Count > 0 && await _services.Eff.BlockedByOtherLoaderAsync(repository) is { } blocked) throw new IOException(blocked);
             runtimePlan = fresh.Runtime;
             affected = deployment.RemoveTargets.Concat(deployment.InstallSources.Select(source =>
                 ModDeploymentLayout.DeployedPath(repository.TargetPath, source))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -150,7 +152,11 @@ internal sealed class CombinationRestoreService(AppServices services)
             {
                 // Only what the backup holds is removed: a folder changed since the backup is left in place and the
                 // restore stops before it, so it is put back as the rest (PR #200 ninth review).
-                TargetRemoval removal = await Task.Run(() => ModInstallTransactions.RemoveAsBackedUp(transaction!, target));
+                TargetRemoval removal = await Task.Run(() =>
+                {
+                    _services.Install.KeepCopiedSettings(repository, target);
+                    return ModInstallTransactions.RemoveAsBackedUp(transaction!, target);
+                });
                 if (!removal.Removed)
                 {
                     // Not as backed up, whether moved back or not: the rollback leaves the target alone (nothing is put
@@ -187,6 +193,8 @@ internal sealed class CombinationRestoreService(AppServices services)
                     {
                         ModDirectory = Path.Combine(repository.TargetPath, source.DeployedRelativePath)
                     }).ToArray(), userIni));
+                // EFF's values are in the copies themselves, and some of those were only just put there.
+                if (repository.IsEff) runtimePlan = await Task.Run(() => ModPersistentPresetEngine.PlanCombinationRuntimeRestore(runtimePlan.Sources, userIni));
                 stateBackup = await Task.Run(() => ModPersistentPresetEngine.ApplyRuntimeRestore(runtimePlan));
             }
             if (transaction is not null) await _services.Install.CommitInstallTransactionAsync(transaction, left);
@@ -201,7 +209,7 @@ internal sealed class CombinationRestoreService(AppServices services)
             if (plan.IsSaved) _services.ShortcutPanel.RecordCombinationUse(repository, plan.ProfileId, plan.ProfileName, plan.Character);
             await _services.ShortcutPanel.RefreshDeployedModsAsync();
             return new(true, true, actual.Count, runtimePlan?.Values.Count ?? 0, stateBackup, _services.Install.RecordsNotSavedNote(recordsSaved, affected), [],
-                runtimePlan?.Edit.UpdatedBytes);
+                runtimePlan?.Written);
         }
         catch (Exception ex)
         {
