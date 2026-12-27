@@ -6,6 +6,12 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
+## v5.1.0（正式版 / Stable）
+
+终末地支持 EFF。新建“终末地 · EFF”仓库时可以安装和更新 EFF，换装、槽位、预设、搭配和浮窗都能用；默认和 EFMI 只用一边，启动前可以选 Vulkan 或 DX11。在线页标明 Mod 的加载方式，放错仓库会提醒。新增“插件”页，第一个插件把 EFMI Mod 转成 EFF 的，可以批量排队。复制方式停用 Mod 时保留改过的 .ini，更新 Mod 时副本一起换新。“下载”列表不再自己关掉（以上 #302）。滚动条不再压住按钮，在线页换分类时不再空白（#304）。
+
+EFF for Endfield. A new Endfield · EFF repository can install and update EFF; switching, slots, presets, outfits and the overlay work with it. By default only EFF or EFMI is in use, and the launch settings choose Vulkan or DX11. Online cards name the loader and warn before a Mod goes to the wrong repository. The new Plugins page starts with a plugin that converts EFMI Mods to EFF, also in a batch. Copies keep the .ini files you changed when a Mod is disabled and are renewed when it is updated. The Downloads list no longer closes itself (all #302). Scroll bars no longer cover buttons, and the Online page no longer goes blank when the category changes (#304).
+
 ## v5.0.0（正式版 / Stable）
 
 在游戏里换 Mod。浮窗分成“模组”“预设”“快捷键”三页（#246），可以启用、停用、替换、逐个切换、恢复原皮和撤销，都用主窗口的检查、备份和撤销（#247、#250、#252、#254–#257），有收藏和最近使用（#260、#261）；只是快捷键相同的 Mod 直接切换（#275）。按住快捷键用轮盘选 Mod、搭配或 Mod 的预设（#272、#277、#292、#295），可以用鼠标侧键（#286）和可选的换装快捷键（#263）。换好后自动刷新游戏（目前只有终末地，#249、#276），可以让加载器缓存着色器（#291、#293）。角色搭配可以加图片、收藏和导出（#265–#267）；随机换装可以手动、定时、在启动时或角色出场时进行（#264、#269、#279、#280）。浮窗里可以应用组合预设（#248、#278），主窗口可以只恢复 Mod 或只恢复参数（#259）；状态槽位显示每一步，不再标为实验（#243–#245）。浮窗有四种风格（#282、#294）、迷你工具栏（#270）和悬浮球（#271），换显示器后仍看得见（#253），浅色主题也能透出游戏（#273）。角色识别先看名字，支持单字名和 HDR 显示器，可以锁定（#262、#285、#290）；终末地里按队伍栏的白圈认主控，不用框选，识别也更快，轮盘可以单独调不透明度，切回游戏时自动打开“发送”（#300）。发送按键不再限制频率（#287）。完整导览和功能搜索覆盖浮窗的每一处（#295），升级后第一次打开浮窗会显示四步说明（#298）。同一加载器文件夹一次只做一个改动（#251、#297）；修复浮窗关闭时的崩溃（#281）、关闭窗口后程序不结束（#289）、没有窗口的 XXMI（#284）、4.9.1 审查留下的三项 P2（#283）、小窗口布局（#288）和对话框文字颜色（#296）。
