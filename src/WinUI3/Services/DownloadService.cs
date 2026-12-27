@@ -158,9 +158,9 @@ internal sealed class DownloadService(string baseDirectory)
         return task;
     }
 
-    private void Add(DownloadTaskItem task)
+    private void Add(DownloadTaskItem task, int place = 0)
     {
-        Tasks.Insert(0, task);
+        Tasks.Insert(place, task);
         while (Tasks.Count > 30)
         {
             DownloadTaskItem? oldestFinished = Tasks.LastOrDefault(item =>
@@ -183,10 +183,12 @@ internal sealed class DownloadService(string baseDirectory)
     {
         DownloadTaskItem? known = Tasks.FirstOrDefault(item => item.Plugin == job);
         // There is nothing to follow before the user agreed to what it downloads, and a canceled one only ends.
-        if (known is null ? job.State != PluginJobState.Running : known.State == DownloadTaskState.Canceling && !job.IsOver) return;
+        if (known is null ? job.State is not (PluginJobState.Waiting or PluginJobState.Running) : known.State == DownloadTaskState.Canceling && !job.IsOver) return;
         DownloadTaskItem task = known ?? new DownloadTaskItem { Plugin = job, Title = title };
+        DownloadTaskState before = task.State;
         task.State = job.State switch
         {
+            PluginJobState.Waiting => DownloadTaskState.Queued,
             PluginJobState.Done or PluginJobState.Partly => DownloadTaskState.Completed,
             PluginJobState.Failed => DownloadTaskState.Failed,
             PluginJobState.Canceled => DownloadTaskState.Canceled,
@@ -199,8 +201,11 @@ internal sealed class DownloadService(string baseDirectory)
         // The plugin's sentences are in the app's language already.
         task.Status = null;
         task.StatusZh = task.StatusEn = job.Percent is { } percent && !job.IsOver ? $"{job.Text} · {percent}%" : job.Text;
-        if (known is null) Add(task);
-        TaskRefreshRequested?.Invoke(this, (task, DownloadProgressPolicy.IsTerminal(task.State)));
+        // In the order in which they get their turn.
+        if (known is null) Add(task, job.State == PluginJobState.Waiting ? Tasks.ToList().FindLastIndex(item => item.Plugin is { State: PluginJobState.Waiting }) + 1 : 0);
+        TaskRefreshRequested?.Invoke(this, (task, job.IsOver));
+        // The lists sort anew.
+        if (known is not null && task.State != before) NotifyChanged();
     }
 
     public void UpdateTask(

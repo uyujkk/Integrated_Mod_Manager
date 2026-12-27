@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace ModFolderCopier.WinUI;
 
-internal enum PluginJobState { Asking, Question, Running, Done, Partly, Failed, Canceled }
+internal enum PluginJobState { Waiting, Asking, Question, Running, Done, Partly, Failed, Canceled }
 
 /// <summary>One Mod a plugin works on. Changed on the UI thread only.</summary>
 internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string modPath, string character, WorkspaceRepository target, string gameFolder)
@@ -31,7 +31,7 @@ internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string m
 }
 
 /// <summary>
-/// The optional plugins: installs them from the project's plugin repository and lets them work on one Mod at a time. A
+/// The optional plugins: installs them from the project's plugin repository and lets them work on Mods, one at a time. A
 /// plugin is a program of its own; what it makes gets into a library only once it is whole, and is not enabled.
 /// </summary>
 internal sealed class PluginService(AppServices services)
@@ -43,6 +43,10 @@ internal sealed class PluginService(AppServices services)
     private HttpClient _http = null!;
     private CancellationTokenSource? _stop;
     private Task _current = Task.CompletedTask;
+    // Those that wait for their turn, and all since there was last nothing to do: several end with one summary.
+    private readonly List<PluginJob> _waiting = [], _round = [];
+    // Whether the waiting ones are among the downloads: not before the user agreed to what has to be downloaded first.
+    private bool _listed;
 
     public void Attach(DispatcherQueue ui, HttpClient http) => (_ui, _http) = (ui, http);
 
@@ -75,6 +79,11 @@ internal sealed class PluginService(AppServices services)
 
     public bool IsRunning => Job is { IsOver: false };
 
+    public int WaitingCount => _waiting.Count;
+
+    /// <summary>The job for this Mod that is not over yet.</summary>
+    public PluginJob? Find(string modPath) => _waiting.Prepend(Job).FirstOrDefault(job => job is { IsOver: false } && string.Equals(job.ModPath, modPath, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Raised on the UI thread when the job changed.</summary>
     public event EventHandler? Changed;
 
@@ -89,23 +98,72 @@ internal sealed class PluginService(AppServices services)
         => repository is { IsEff: false } && EffService.IsEndfield(repository)
             ? Installed().SelectMany(plugin => plugin.Actions.Where(action => action is { From: "efmi", To: "eff" }).Select(action => (plugin, action))) : [];
 
-    /// <summary>Asks the plugin whether it can start, and starts it unless the user has to agree to a download first.</summary>
-    public void Begin(PluginJob job)
+    /// <summary>Lets plugins work on these Mods, one after another; the first one starts at once when nothing runs.</summary>
+    public void Add(params PluginJob[] jobs)
     {
-        if (IsRunning) return;
+        PluginJob[] added = [.. jobs.DistinctBy(job => job.ModPath, StringComparer.OrdinalIgnoreCase).Where(job => Find(job.ModPath) is null)];
+        if (added.Length == 0) return;
+        foreach (PluginJob job in added) job.Text = T("Plugins.Waiting");
+        _waiting.AddRange(added);
+        _round.AddRange(added);
+        if (!IsRunning) Next();
+        else if (_listed || Job is { State: PluginJobState.Running }) ShowWaiting(added.Length);
+    }
+
+    // Asks the plugin whether it can start, and starts it unless the user has to agree to a download first.
+    private void Next()
+    {
+        if (_waiting.Count == 0)
+        {
+            EndRound();
+            return;
+        }
+        PluginJob job = _waiting[0];
+        _waiting.RemoveAt(0);
         Job = job;
         _stop?.Dispose();
         _stop = new CancellationTokenSource();
         Set(job, PluginJobState.Asking, T("Plugins.Preparing"));
         CancellationToken stop = _stop.Token;
-        _current = Task.Run(() => GuardAsync(job, async () =>
+        // The one before may still be putting its working files away.
+        Task before = _current;
+        _current = Task.Run(async () =>
         {
-            PluginAnswer answer = await CallAsync(job.Plugin, ["ask"], null, stop);
-            if (answer.Ready == true) await WorkAsync(job, prepare: false, stop);
-            else if (answer.Question.Length > 0) Tell(job, PluginJobState.Question, answer.Question);
-            else Fail(job, answer);
-        }), CancellationToken.None);
+            await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await GuardAsync(job, async () =>
+            {
+                PluginAnswer answer = await CallAsync(job.Plugin, ["ask"], null, stop);
+                if (answer.Ready == true) await WorkAsync(job, prepare: false, stop);
+                else if (answer.Question.Length > 0) Tell(job, PluginJobState.Question, answer.Question);
+                else Fail(job, answer);
+            });
+        }, CancellationToken.None);
     }
+
+    // One notification for several Mods, however they ended.
+    private void EndRound()
+    {
+        int Count(PluginJobState state) => _round.Count(job => job.State == state);
+        (int done, int partly, int failed, int canceled, int all) = (Count(PluginJobState.Done), Count(PluginJobState.Partly), Count(PluginJobState.Failed), Count(PluginJobState.Canceled), _round.Count);
+        _round.Clear();
+        _listed = false;
+        if (all < 2 || canceled == all) return;
+        string text = string.Join(T("Common.ListSeparator"), new[]
+        {
+            done > 0 ? T("Plugins.RoundDone", done) : null, partly > 0 ? T("Plugins.RoundPartly", partly) : null,
+            failed > 0 ? T("Plugins.RoundFailed", failed) : null, canceled > 0 ? T("Plugins.RoundCanceled", canceled) : null
+        }.Where(part => part is not null));
+        services.Status.Notify(T("Plugins.RoundOver", text), done == all ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+    }
+
+    private void ShowWaiting(int added)
+    {
+        _listed = true;
+        foreach (PluginJob job in _waiting) Show(job);
+        services.Status.Notify(T("Plugins.Queued", added), InfoBarSeverity.Informational);
+    }
+
+    private void Show(PluginJob job) => services.Downloads.ShowPluginJob(job, Text(job.Action.Label) + " · " + job.ModName);
 
     /// <summary>The user agreed to what the plugin has to download.</summary>
     public void Agree()
@@ -116,15 +174,35 @@ internal sealed class PluginService(AppServices services)
         _current = Task.Run(() => GuardAsync(job, () => WorkAsync(job, prepare: true, stop)), CancellationToken.None);
     }
 
-    public void Cancel()
+    public void Cancel(PluginJob job)
     {
-        _stop?.Cancel();
-        if (Job is { State: PluginJobState.Question } job) Set(job, PluginJobState.Canceled, T("Plugins.Canceled"));
+        if (_waiting.Remove(job)) Set(job, PluginJobState.Canceled, T("Plugins.Canceled"));
+        else if (job == Job)
+        {
+            _stop?.Cancel();
+            // The answer may already be waiting on the dispatcher. Dismiss it before it can ask again.
+            if (job.State is PluginJobState.Asking or PluginJobState.Question) Set(job, PluginJobState.Canceled, T("Plugins.Canceled"));
+        }
+    }
+
+    public void CancelAll()
+    {
+        DropWaiting(PluginJobState.Canceled, T("Plugins.Canceled"));
+        if (Job is { IsOver: false } job) Cancel(job);
+    }
+
+    private void DropWaiting(PluginJobState state, string text, string? pluginId = null)
+    {
+        bool Matches(PluginJob job) => pluginId is null || job.Plugin.Id == pluginId;
+        PluginJob[] dropped = [.. _waiting.Where(Matches)];
+        _waiting.RemoveAll(Matches);
+        foreach (PluginJob job in dropped) Set(job, state, text);
     }
 
     /// <summary>The window closes: the plugin and what it started end with it.</summary>
     public void Shutdown()
     {
+        _waiting.Clear();
         _stop?.Cancel();
         try { _current.Wait(TimeSpan.FromSeconds(5)); }
         catch (AggregateException) { }
@@ -150,6 +228,9 @@ internal sealed class PluginService(AppServices services)
         }
         if (prepare && await CallAsync(job.Plugin, ["prepare"], Show, stop) is { Result: not PluginAnswer.Done } unprepared)
         {
+            // The same missing tool blocks this plugin, but other plugins can still run.
+            string reason = FailureOf(unprepared);
+            _ui.TryEnqueue(() => DropWaiting(PluginJobState.Failed, reason, job.Plugin.Id));
             Fail(job, unprepared);
             return;
         }
@@ -173,6 +254,7 @@ internal sealed class PluginService(AppServices services)
             }
             string target = Path.Combine(character, job.ModName);
             for (int number = 2; Directory.Exists(target) || File.Exists(target); number++) target = Path.Combine(character, $"{job.ModName} ({number})");
+            stop.ThrowIfCancellationRequested();
             Directory.Move(folder, target);
             _ui.TryEnqueue(() => job.Folder = target);
             Tell(job, made.Result == PluginAnswer.Done ? PluginJobState.Done : PluginJobState.Partly, made.Text);
@@ -201,8 +283,10 @@ internal sealed class PluginService(AppServices services)
     private void Fail(PluginJob job, PluginAnswer answer)
     {
         if (answer.Detail.Length > 0) AppLog.LogApplicationIssue("Plugin " + job.Plugin.Id, new InvalidOperationException(answer.Detail));
-        Tell(job, PluginJobState.Failed, answer.Text.Length > 0 ? answer.Text : T("Plugins.Failed", answer.Detail));
+        Tell(job, PluginJobState.Failed, FailureOf(answer));
     }
+
+    private string FailureOf(PluginAnswer answer) => answer.Text.Length > 0 ? answer.Text : T("Plugins.Failed", answer.Detail);
 
     private void Tell(PluginJob job, PluginJobState state, string text, int? percent = null) => _ui.TryEnqueue(() => Set(job, state, text, percent));
 
@@ -211,9 +295,13 @@ internal sealed class PluginService(AppServices services)
         if (job.IsOver || services.IsClosing) return;
         (job.State, job.Text, job.Percent) = (state, text.Length > 0 ? text : job.Text, percent);
         Changed?.Invoke(this, EventArgs.Empty);
-        services.Downloads.ShowPluginJob(job, Text(job.Action.Label) + " · " + job.ModName);
-        if (state is not (PluginJobState.Done or PluginJobState.Partly or PluginJobState.Failed)) return;
-        if (!IsShown) services.Status.Notify(T("Plugins.Finished", job.ModName, job.Text), state == PluginJobState.Done ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
-        if (state != PluginJobState.Failed && services.Repositories.Selected?.Id == job.Target.Id) _ = services.Workspace.RefreshListsAsync();
+        Show(job);
+        if (state == PluginJobState.Running && !_listed && _waiting.Count > 0) ShowWaiting(_waiting.Count + 1);
+        // Several Mods start without a dialog; the question needs one.
+        if (state == PluginJobState.Question && !IsShown) _ = PluginJobDialog.ShowAsync(services);
+        if (!job.IsOver) return;
+        if (!IsShown && _round.Count == 1 && state != PluginJobState.Canceled) services.Status.Notify(T("Plugins.Finished", job.ModName, job.Text), state == PluginJobState.Done ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+        if (state is PluginJobState.Done or PluginJobState.Partly && services.Repositories.Selected?.Id == job.Target.Id) _ = services.Workspace.RefreshListsAsync();
+        if (job == Job) Next();
     }
 }

@@ -138,6 +138,15 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task AStoppedQueueDoesNotStartTheNextProgram()
+    {
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PluginProgram.CallAsync(Path.Combine(_root, "not-installed.exe"), ["ask"], null, null, stop.Token));
+    }
+
+    [Fact]
     public async Task ItsProgramIsAskedLineByLine()
     {
         string program = Path.Combine(_root, "plugin.cmd");

@@ -354,7 +354,8 @@ public sealed partial class MainWindow
             case "Shortcuts": OnShortcutsNavClicked(item, routed); break;
             case "Plugins": NavigateToPrimarySection(PrimarySection.Plugins); break;
             case "Settings": OnSettingsNavClicked(item, routed); break;
-            case "Downloads": FlyoutBase.ShowAttachedFlyout(item); break;
+            // Later: after this event the navigation takes the focus back to the item, which would close the list at once.
+            case "Downloads": DispatcherQueue.TryEnqueue(() => FlyoutBase.ShowAttachedFlyout(item)); break;
         }
     }
 

@@ -122,17 +122,13 @@ public sealed class PluginTests
         app.InvokeByName("Convert for the test");
     }
 
-    // The dialog before it takes the first click while it closes.
+    // One click opens the list: the navigation took the focus back at once, which closed it again.
     private static void OpenDownloads(AppSession app)
     {
         WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("PluginJobText")) is null, "the dialog closes");
-        WaitUntil(() =>
-        {
-            if (app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("NavTasksTitleTextBlock")) is not null) return true;
-            app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("NavTasksButton"))?.Click();
-            Thread.Sleep(1200);
-            return false;
-        }, "the list of downloads opens");
+        Thread.Sleep(500);
+        app.Find("NavTasksButton").Click();
+        app.Find("NavTasksTitleTextBlock", TimeSpan.FromSeconds(3));
     }
 
     private static string Shown(AppSession app) => app.Find("PluginJobText", TimeSpan.FromSeconds(10)).Name;
@@ -240,6 +236,63 @@ public sealed class PluginTests
         // The journal is for downloads.
         string journal = Path.Combine(app.AppFolder, "backups", "download-queue", "tasks.json");
         Assert.True(!File.Exists(journal) || !File.ReadAllText(journal).Contains("TestModB", StringComparison.Ordinal));
+    }
+
+    private static void ConvertBatch(AppSession app, bool onlyB = false)
+    {
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("BatchModsButton")), "the batch button");
+        app.Find("BatchActionBox", TimeSpan.FromSeconds(10)).AsComboBox().Select("Convert for the test");
+        // Only a real click selects all: the pattern does not raise the event.
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("LocalTags.SelectAllListedMods"))), "the box for all");
+        if (onlyB)
+            AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.CheckBox).And(cf.ByName("TestModA"))), "uncheck A");
+        else app.Capture("plugin-batch");
+        app.InvokeByName(app.Text("BatchMods.Run"));
+    }
+
+    [Fact]
+    public void SeveralModsAreConvertedOneAfterAnother()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        string hold = Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "hold");
+        File.WriteAllText(hold, "x");
+        Start(app);
+        string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, app.Text(key), values);
+        AppSession.Invoke(app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20)));
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestCharacter")), "the character");
+
+        // One question for both; then one works and the other waits.
+        ConvertBatch(app);
+        WaitUntil(() => Shown(app) == "May the test tool be downloaded?", "the question");
+        app.FindByName(Format("BatchMods.BundleName", 2));
+        app.Capture("plugin-batch-question");
+        app.InvokeByName(app.Text("Plugins.Start"));
+        OpenDownloads(app);
+        app.FindByName("Convert for the test · TestModA", TimeSpan.FromSeconds(10));
+        app.FindByName("Convert for the test · TestModB");
+        app.FindByName("Working on it · 40%", TimeSpan.FromSeconds(10));
+        app.FindByName(app.Text("Plugins.Waiting"));
+        app.Capture("plugin-batch-in-downloads");
+        app.InvokeByName(app.Text("Plugins.StopAll"));
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByName(app.Text("Plugins.Canceled"))).Length == 2, "both stop");
+        Assert.False(Directory.EnumerateFileSystemEntries(library).Any());
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+
+        // One that cannot be converted does not keep the next from its turn, and one sentence sums them up.
+        File.Delete(hold);
+        ConvertBatch(app);
+        app.FindByName(Format("Plugins.RoundOver", Format("Plugins.RoundPartly", 1) + app.Text("Common.ListSeparator") + Format("Plugins.RoundFailed", 1)), TimeSpan.FromSeconds(20));
+        app.Capture("plugin-batch-over");
+        Assert.True(File.Exists(Path.Combine(library, "TestCharacter", "TestModB", "mod.ini")));
+
+        // What is there already is left alone.
+        ConvertBatch(app);
+        app.FindByName(Format("Plugins.Finished", "TestModA", "This one cannot be converted"), TimeSpan.FromSeconds(20));
+        ConvertBatch(app, onlyB: true);
+        app.FindByName(app.Text("Plugins.AllThere"));
+        Assert.Equal(["TestModB"], Directory.GetFileSystemEntries(Path.Combine(library, "TestCharacter")).Select(Path.GetFileName));
     }
 
     [Fact]

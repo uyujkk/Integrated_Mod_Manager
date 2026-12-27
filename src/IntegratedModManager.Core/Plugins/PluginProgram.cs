@@ -38,6 +38,7 @@ public static class PluginProgram
     /// <param name="proxy">The proxy the user set in the app, for what the plugin downloads.</param>
     public static async Task<PluginAnswer> CallAsync(string program, IEnumerable<string> arguments, Uri? proxy, Action<PluginAnswer>? progress, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(program)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,

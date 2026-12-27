@@ -27,8 +27,12 @@ internal static class PluginJobDialog
         bool open = false;
         PluginJobState? shown = null;
 
+        // One question for all of them; what they come to is shown among the downloads.
+        bool Several() => job.State is PluginJobState.Asking or PluginJobState.Question && plugins.WaitingCount > 0;
+
         void Refresh(object? sender, EventArgs args)
         {
+            name.Text = Several() ? T("BatchMods.BundleName", plugins.WaitingCount + 1) : job.ModName;
             text.Text = job.Text;
             bar.Visibility = job.State is PluginJobState.Asking or PluginJobState.Running ? Visibility.Visible : Visibility.Collapsed;
             (bar.IsIndeterminate, bar.Value) = (job.Percent is null, job.Percent ?? 0);
@@ -57,9 +61,9 @@ internal static class PluginJobDialog
         dialog.PrimaryButtonClick += (_, args) =>
         {
             open = job.State is PluginJobState.Done or PluginJobState.Partly;
-            args.Cancel = !open;
+            args.Cancel = !open && !Several();
             if (job.State == PluginJobState.Question) plugins.Agree();
-            else if (job.State == PluginJobState.Running) plugins.Cancel();
+            else if (job.State == PluginJobState.Running) plugins.Cancel(job);
         };
         Refresh(null, EventArgs.Empty);
         plugins.Changed += Refresh;
@@ -71,7 +75,7 @@ internal static class PluginJobDialog
             plugins.IsShown = false;
         }
         // Closed before it began: nothing was agreed to.
-        if (job.State is PluginJobState.Asking or PluginJobState.Question) plugins.Cancel();
+        if (job.State is PluginJobState.Asking or PluginJobState.Question) plugins.CancelAll();
         if (open) plugins.OpenRepository(job.Target.Id);
     }
 

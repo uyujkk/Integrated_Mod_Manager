@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Plugins;
 using IntegratedModManager.Core.Presets;
 using Microsoft.UI.Xaml.Controls;
 
@@ -18,7 +19,9 @@ public sealed partial class WorkspacePage
         SecondLevelFolderItem[] items = _modList.VisibleMods.Where(mod => IsInRepository(mod.Path, repository)).ToArray();
         if (items.Length == 0) { await ShowMessageAsync(T("LocalTags.NoModsInTheCurrentFilter"), T("BatchMods.Title")); return; }
 
-        if (await BatchModActionsDialog.ShowAsync(_services, items, _modList.SelectedMod, [.. _services.Combinations.CurrentRepositoryProfiles()], _services.Combinations.SelectedId, _host.Root.ActualHeight)
+        (PluginInfo Plugin, PluginAction Action)[] pluginActions = [.. _services.Plugins.ActionsFor(repository)];
+        if (await BatchModActionsDialog.ShowAsync(_services, items, _modList.SelectedMod, [.. _services.Combinations.CurrentRepositoryProfiles()], _services.Combinations.SelectedId,
+                pluginActions.Select(item => _services.Plugins.Text(item.Action.Label)), _host.Root.ActualHeight)
             is not { } choice || !ReferenceEquals(_services.Repositories.Selected, repository)) return;
         SecondLevelFolderItem[] chosen = [.. choice.Mods];
         switch (choice.Action)
@@ -31,6 +34,9 @@ public sealed partial class WorkspacePage
                 break;
             case 2:
                 await DeleteModsAsync(repository, chosen);
+                break;
+            case >= 4:
+                await RunPluginAsync(pluginActions[choice.Action - 4].Plugin, pluginActions[choice.Action - 4].Action, chosen, batch: true);
                 break;
             default:
                 // Files only: loader values belong to presets and are exported from there.
