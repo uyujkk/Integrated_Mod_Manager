@@ -173,7 +173,7 @@ EFF and EFMI use different Mod formats. Keep your EFMI repository and choose **E
 To convert older EFMI Mods, follow these steps.
 
 1. Install **EFMI Mods to EFF** on the **Plugins** page. Return to your Endfield **EFMI repository**.
-2. Right-click a Mod and select **Convert to EFF**. For several Mods, choose **Batch**, select **Convert to EFF** and check the Mods you want. The first conversion asks before downloading Endfield Studio and its tools. Allow about 700 MB for the download and 3 GB on disk.
+2. Right-click a Mod and select **Convert to EFF**. For several Mods, choose **Batch**, select **Convert to EFF** and check the Mods you want. The first conversion asks before downloading Endfield Studio and its tools. Allow about 330 MB for the download, or 100 MB when Blender 5.2 is installed already, and 2 to 3 GB on disk.
 3. Open **Downloads** at the bottom left to follow progress. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
 4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. Use the right-click action to make another copy.
 
