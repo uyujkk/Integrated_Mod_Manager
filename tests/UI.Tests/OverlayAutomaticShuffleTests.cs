@@ -205,7 +205,7 @@ public sealed class OverlayAutomaticShuffleTests
             TestTargetWindow.BringToFront(panel.Left > 700 ? panel.Left - 660 : panel.Right + 40, panel.Top + 60);
             WaitUntil(() => TestTargetWindow.IsInFront, "the target in front");
         }
-        string Title() => Find(overlay, "OverlayTitleText")!.Name;
+        string Title() => Find(overlay, "OverlayTitleText")?.Name ?? string.Empty;
         int Refreshes() => TestTargetWindow.KeysIn(keyLog).Count(key => key == "F10");
         string State() => $"title {Title()}; loaded {Loaded(app)}; refreshes {Refreshes()}; status {Find(overlay, "OverlayFollowStatus")?.Name}; in front {TestTargetWindow.InFront()}; errors {string.Join(" / ", app.Errors())}";
         // The character is in the field for long enough to count, and the loader folder is as before.
