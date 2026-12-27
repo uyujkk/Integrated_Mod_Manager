@@ -1024,18 +1024,8 @@ public sealed partial class WorkspacePage
     {
         try
         {
-            long bytes = await Task.Run(() => mod.Files.Sum(file =>
-            {
-                try
-                {
-                    var info = new FileInfo(Path.IsPathRooted(file) ? file : Path.Combine(mod.Path, file));
-                    return info.Exists ? info.Length : 0L;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    return 0L;
-                }
-            }));
+            (int files, long bytes) = await Task.Run(() => ModFolderSize.Of(mod.Path));
+            mod.FilesCount = files;
             mod.SizeBytes = bytes;
             mod.SizeText = OnlineDownloadService.FormatFileSize(bytes);
             return bytes;
@@ -1704,7 +1694,7 @@ public sealed partial class WorkspacePage
         _repositoryInfoSize.Text = "…";
         long? bytes = mod.SizeBytes ?? await EnsureModSizeAsync(mod);
         if (bytes is long size && revision == _repositorySizeRevision && !_services.IsClosing)
-            _repositoryInfoSize.Text = T("RepositoryWorkspace.SizeAndFiles", OnlineDownloadService.FormatFileSize(size), mod.Files.Count);
+            _repositoryInfoSize.Text = T("RepositoryWorkspace.SizeAndFiles", OnlineDownloadService.FormatFileSize(size), mod.FilesCount);
     }
 
     private void CopySelectedModPath()

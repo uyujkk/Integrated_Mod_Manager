@@ -78,7 +78,6 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
 
     private void Changed(string name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
 
-    public int FilesCount => Files.Count;
 
     // Set by the window from the localized state text; the list colours its state pill from it.
     public ModStateTone Tone
@@ -130,6 +129,8 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
 
     /// <summary>Size on disk, summed once in the background; null until then.</summary>
     public long? SizeBytes { get; set; }
+    /// <summary>The files the size is made of, those in inner folders included; known with <see cref="SizeBytes"/>.</summary>
+    public int FilesCount { get; set; }
 
     public string SizeText
     {
