@@ -170,12 +170,23 @@ public sealed class EffInstallerTests : IDisposable
         Assert.Null(EffTools.FindLibrary(tools));
         Directory.CreateDirectory(tools);
         Assert.Contains("tools-v2.0.9", EffTools.Unpack(package, new(2, 0, 9), tools), StringComparison.Ordinal);
-        Assert.ThrowsAny<Exception>(() => EffTools.Unpack(bad, new(2, 0, 10), tools));
-        Assert.False(File.Exists(Path.Combine(_root, "outside.dll")));
+        Assert.Throws<InvalidDataException>(() => EffTools.Unpack(bad, new(2, 0, 10), tools));
+        Assert.False(File.Exists(Path.Combine(tools, "outside.dll")));
+        Assert.Empty(Directory.GetDirectories(tools, "unpacking-*"));
         Assert.Contains("tools-v2.0.9", EffTools.FindLibrary(tools)!, StringComparison.Ordinal);
         Assert.Contains("tools-v2.0.40", EffTools.Unpack(package, new(2, 0, 40), tools), StringComparison.Ordinal);
         Assert.Contains("tools-v2.0.40", EffTools.FindLibrary(tools)!, StringComparison.Ordinal);
         Assert.Equal(["tools-v2.0.40"], Directory.GetDirectories(tools).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void AToolPackageCannotInstallALinkAsItsLibrary()
+    {
+        string tools = Path.Combine(_root, "tools"), package = Path.Combine(_root, "link.zip");
+        using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
+            zip.CreateEntry("EFF_Native_Tools/nativepack/eff_author_assets.dll").ExternalAttributes = unchecked((int)0xA0000000);
+        Assert.Throws<InvalidDataException>(() => EffTools.Unpack(package, new(2, 0, 10), tools));
+        Assert.Null(EffTools.FindLibrary(tools));
     }
 
     [Fact]

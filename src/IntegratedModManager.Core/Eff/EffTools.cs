@@ -1,8 +1,7 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
-using IntegratedModManager.Core.Infrastructure;
+using IntegratedModManager.Core.Archives;
 
 namespace IntegratedModManager.Core.Eff;
 
@@ -33,17 +32,7 @@ public static class EffTools
         string target = Path.Combine(folder, FolderPrefix + version), fresh = Path.Combine(folder, "unpacking-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using (ZipArchive zip = ZipFile.OpenRead(package))
-            {
-                long total = 0;
-                foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => !Path.EndsInDirectorySeparator(entry.FullName)))
-                {
-                    if ((total += entry.Length) > MaxUnpackedBytes) throw new InvalidDataException("EFF's tools are too large.");
-                    string path = PathSafety.ResolveInsideDirectory(fresh, entry.FullName.Replace('/', '\\'));
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    entry.ExtractToFile(path);
-                }
-            }
+            ArchiveExtractor.ExtractPackageZip(package, fresh, MaxUnpackedBytes, "EFF's tools are too large.");
             if (!File.Exists(Path.Combine(fresh, Library))) throw new InvalidDataException("EFF's tools have no checking library.");
             if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
             Directory.Move(fresh, target);

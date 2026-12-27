@@ -1,7 +1,6 @@
-using System.IO.Compression;
 using System.Text.Json;
 using IntegratedModManager.Core.Eff;
-using IntegratedModManager.Core.Infrastructure;
+using IntegratedModManager.Core.Archives;
 
 namespace IntegratedModManager.Core.Plugins;
 
@@ -105,17 +104,7 @@ public sealed class PluginStore(string folder, IReadOnlyList<string> dataRoots)
         string target = ProgramFolder(expected.Id), fresh = Path.Combine(folder, "downloads", Guid.NewGuid().ToString("N"), expected.Id), old = Path.Combine(Path.GetDirectoryName(fresh)!, "old");
         try
         {
-            using (ZipArchive zip = ZipFile.OpenRead(package))
-            {
-                long total = 0;
-                foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => !Path.EndsInDirectorySeparator(entry.FullName)))
-                {
-                    if ((total += entry.Length) > MaxUnpackedBytes) throw new InvalidDataException("The plugin is too large.");
-                    string path = PathSafety.ResolveInsideDirectory(fresh, entry.FullName.Replace('/', '\\'));
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    entry.ExtractToFile(path);
-                }
-            }
+            ArchiveExtractor.ExtractPackageZip(package, fresh, MaxUnpackedBytes, "The plugin is too large.");
             if (Read(fresh) is not { } plugin || plugin.Version != expected.Version) throw new InvalidDataException("The downloaded file is not the plugin the list names.");
             Directory.CreateDirectory(Programs);
             if (Directory.Exists(target)) Directory.Move(target, old);

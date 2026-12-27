@@ -84,6 +84,27 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task ARejectedUpdateKeepsTheInstalledPluginAndCleansUp()
+    {
+        var store = new PluginStore(Path.Combine(_root, "plugins"), [Path.Combine(_root, "data")]);
+        async Task Install(string version, string extra)
+        {
+            string manifest = Manifest(version: version);
+            byte[] bytes = Package(manifest, "test.exe", extra);
+            using var client = new HttpClient(new Sends(bytes));
+            await store.InstallAsync(client, Offer(bytes, manifest), null);
+        }
+        await Install("1.0.0", "extra/keep.txt");
+        foreach (string entry in new[] { "../outside.txt", @"sub\..\..\outside.txt", "sub/../alias.txt", "file.txt:stream", "C:relative.txt" })
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => Install("1.1.0", entry));
+            Assert.Equal(new Version(1, 0, 0), Assert.Single(store.Installed()).Version);
+            Assert.True(File.Exists(Path.Combine(store.ProgramFolder("test-plugin"), "extra", "keep.txt")));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(_root, "plugins", "downloads")));
+        }
+    }
+
+    [Fact]
     public async Task APluginIsInstalledUpdatedAndRemovedWhole()
     {
         var store = new PluginStore(Path.Combine(_root, "plugins"), [Path.Combine(_root, "data")]);
