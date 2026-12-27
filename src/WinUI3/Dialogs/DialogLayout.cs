@@ -68,7 +68,7 @@ internal static class DialogLayout
         var source = new CollectionViewSource { IsSourceGrouped = true, Source = groups.Where(group => group.Count > 0).ToList() };
         var list = new ListView
         {
-            ItemsSource = source.View, SelectionMode = ListViewSelectionMode.None,
+            ItemsSource = source.View, SelectionMode = ListViewSelectionMode.None, Padding = ScrollGutter.Right,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, ItemTemplate = itemTemplate
         };
         list.GroupStyle.Add(new GroupStyle

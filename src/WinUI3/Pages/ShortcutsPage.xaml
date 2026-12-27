@@ -23,7 +23,7 @@
     </UserControl.Resources>
 
     <ScrollViewer x:Name="ShortcutsScrollViewer" VerticalScrollBarVisibility="Auto">
-        <StackPanel x:Name="ShortcutPaneContent" Margin="6" Spacing="12">
+        <StackPanel x:Name="ShortcutPaneContent" Margin="6,6,14,6" Spacing="12">
             <local:PageHeader x:Name="ShortcutsPageHeader">
                 <local:PageHeader.Actions>
                     <StackPanel Orientation="Horizontal" Spacing="8">

@@ -16,7 +16,7 @@ internal static class DownloadFilePickerDialog
         DialogViewport viewport = services.Dialogs.Viewport;
         var fileList = new ListView
         {
-            SelectionMode = ListViewSelectionMode.Single,
+            SelectionMode = ListViewSelectionMode.Single, Padding = ScrollGutter.Right,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
 

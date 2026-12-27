@@ -293,7 +293,8 @@ internal sealed partial class ShortcutOverlayController
         words.Children.Add(title);
         if (step.Picture is { } picture) words.Children.Add(picture());
         words.Children.Add(text);
-        _guideText = new ScrollViewer { Content = words };
+        // The scroll bar runs in the card's padding.
+        _guideText = new ScrollViewer { Content = words, Margin = new Thickness(0, 0, -12, 0), Padding = new Thickness(0, 0, 12, 0) };
         var body = new Grid { RowSpacing = 8, RowDefinitions = { new(), new() { Height = GridLength.Auto } }, Children = { _guideText, buttons } };
         Grid.SetRow(buttons, 1);
         // Opaque in the app's theme: the panel itself may be almost transparent over a bright game.

@@ -116,7 +116,7 @@
                                         <Button x:Name="NavTasksAllButton" Grid.Column="2" Click="OnNavTasksAllClicked" Style="{StaticResource SecondaryButtonStyle}" />
                                     </Grid>
                                     <ScrollViewer Grid.Row="1" MaxHeight="420" VerticalScrollBarVisibility="Auto">
-                                        <StackPanel x:Name="NavTasksPanel" Spacing="8" />
+                                        <StackPanel x:Name="NavTasksPanel" Margin="0,0,14,0" Spacing="8" />
                                     </ScrollViewer>
                                 </Grid>
                             </Flyout>

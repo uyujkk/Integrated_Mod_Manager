@@ -434,6 +434,11 @@
                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
                                     ScrollViewer.VerticalScrollMode="Enabled"
                                     SelectionMode="None">
+                                    <!-- The page brings new results in itself (Motion.Enter). The control's own add and delete
+                                         animations left the list empty for about a second when the category or sort changed. -->
+                                    <ListView.ItemContainerTransitions>
+                                        <TransitionCollection />
+                                    </ListView.ItemContainerTransitions>
                                     <ListView.ItemContainerStyle>
                                         <Style TargetType="ListViewItem">
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -471,6 +476,9 @@
                                     ScrollViewer.VerticalScrollMode="Enabled"
                                     SelectionMode="None"
                                     Visibility="Collapsed">
+                                    <GridView.ItemContainerTransitions>
+                                        <TransitionCollection />
+                                    </GridView.ItemContainerTransitions>
                                     <GridView.ItemContainerStyle>
                                         <Style TargetType="GridViewItem">
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />

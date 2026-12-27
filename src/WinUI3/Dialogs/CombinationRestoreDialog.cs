@@ -137,7 +137,7 @@ internal static class CombinationRestoreDialog
             var items = rows.ToArray();
             if (items.Length == 0) items = [new(T("CombinationPresets.NoItems"), "", "")];
             // ListView virtualizes rows; long presets scroll here, not the whole page.
-            var list = new ListView { ItemsSource = items, SelectionMode = ListViewSelectionMode.None,
+            var list = new ListView { ItemsSource = items, SelectionMode = ListViewSelectionMode.None, Padding = ScrollGutter.Right,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 ItemTemplate = (DataTemplate)XamlReader.Load("""
                 <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">

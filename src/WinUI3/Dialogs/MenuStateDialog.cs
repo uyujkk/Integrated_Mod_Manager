@@ -16,7 +16,7 @@ internal static class MenuStateDialog
         foreach (CheckBox check in checks) list.Children.Add(check);
         var content = new StackPanel { Spacing = 10, MaxWidth = 560 };
         content.Children.Add(new TextBlock { Text = T("SlotCapture.MenuStateFound", transient.Count, keptCount), TextWrapping = TextWrapping.Wrap });
-        content.Children.Add(new ScrollViewer { Content = list, MaxHeight = listMaxHeight });
+        content.Children.Add(new ScrollViewer { Content = list, Padding = ScrollGutter.Right, MaxHeight = listMaxHeight });
         var dialog = new ContentDialog
         {
             Title = T("SlotCapture.MenuStateTitle"), Content = content,

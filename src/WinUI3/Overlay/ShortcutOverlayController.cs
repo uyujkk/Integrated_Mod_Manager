@@ -88,6 +88,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     // Slots of the overlay's Mod, switched in game when hot switching is on.
     private StackPanel? _slotList;
     private ScrollViewer? _slotScroll;
+    // Left and right of the content; the scroll bar has the right one.
+    private double PanelMargin => Look.Style is OverlayStyle.Heavy ? 14 : 12;
     private TextBlock? _slotHeader;
     private Grid? _slotHeaderRow;
     private Button? _frameButton, _galleryButton, _slotSwitchOnButton;
@@ -662,7 +664,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         // The overlay window draws the (translucent) background; this content stays transparent.
         // Spacing on the 4/8/12 grid of the J1T tokens (docs/development/UI-Fluent-Design-Plan.md).
         // The heavy look has a line under its title and a scale along the bottom.
-        var root = new Grid { Padding = Look.Style is OverlayStyle.Heavy ? new Thickness(14, 13, 14, 25) : new Thickness(12, 0, 12, 12), RowSpacing = 12, RequestedTheme = Theme };
+        var root = new Grid { Padding = Look.Style is OverlayStyle.Heavy ? new Thickness(PanelMargin, 13, PanelMargin, 25) : new Thickness(PanelMargin, 0, PanelMargin, 12), RowSpacing = 12, RequestedTheme = Theme };
         _contentRoot = root;
         ApplyElementResources(root);
         ApplyElementResources(_titleBar!);
@@ -1414,6 +1416,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Content = _unnamedLikely, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
+        ScrollGutter.AttachRow(_unnamedLikelyRow);
         panel.Children.Add(_unnamedLikelyRow);
 
         ComboBox others = _unnamedOthers = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1476,7 +1479,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotList = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         _slotScroll = new ScrollViewer
         {
-            Content = _slotList, Height = 40,
+            Content = _slotList, MinHeight = 40,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled
         };
@@ -1504,6 +1507,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotSwitchOnButton.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetAutomationId(_slotSwitchOnButton, "OverlaySlotSwitchOnButton");
         panel.Children.Add(_slotSwitchOnButton);
+        ScrollGutter.AttachRow(_slotScroll);
         panel.Children.Add(_slotScroll);
         _galleryButton = ActionButton(T("PresetPreview.PickByPicture"), () => _ = _actions.RunAsync("Overlay slot gallery", _actions.ShowSlotGalleryAsync));
         _frameButton = ActionButton(T("PresetPreview.FrameCharacter"), () => _ = _actions.RunAsync("Frame slot preview", _actions.FrameCurrentSlotPictureAsync));
@@ -1586,7 +1590,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             button.Click += async (_, _) => await _actions.RunAsync("Overlay slot switch", () => _actions.SwitchSlotAsync(slot.Id, modPath!));
             _slotList.Children.Add(button);
         }
-        _slotScroll.Height = anyPreview ? SlotPictureHeight + 60 : 40;
+        _slotScroll.MinHeight = anyPreview ? SlotPictureHeight + 60 : 40;
         _slotPicturesShown = anyPreview;
         ApplyPictureWidth();
     }

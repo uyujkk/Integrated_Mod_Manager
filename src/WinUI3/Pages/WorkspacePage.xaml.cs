@@ -19,6 +19,7 @@ public sealed partial class WorkspacePage : UserControl, IModToggleView
         _host = host;
         InitializeComponent();
         EdgeFade.Attach(WorkspaceScrollViewer, FirstLevelListView, SecondLevelListView, ShortcutRowsScrollViewer, PersistentSlotsScrollViewer);
+        ScrollGutter.Attach(FirstLevelListView, SecondLevelListView);
         // A detail tab's content comes in instead of being swapped in.
         WorkspaceDetailTabs.SelectionChanged += (_, _) =>
         {

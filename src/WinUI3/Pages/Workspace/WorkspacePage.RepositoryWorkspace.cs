@@ -454,7 +454,7 @@ public sealed partial class WorkspacePage
             PreviewTab.Content = null;
             PreviewTab.Content = new ScrollViewer
             {
-                Content = previewContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = previewContent, Padding = ScrollGutter.Right, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
             EdgeFade.Attach((ScrollViewer)PreviewTab.Content);
@@ -558,6 +558,7 @@ public sealed partial class WorkspacePage
         _combinationWorkspace = new Grid { ColumnSpacing = 12, RowSpacing = 12, Visibility = Visibility.Collapsed };
         _combinationPresetList = new ListView { SelectionMode = ListViewSelectionMode.Single, SingleSelectionFollowsFocus = false, MinHeight = 0 };
         AutomationProperties.SetAutomationId(_combinationPresetList, "CombinationPresetList");
+        ScrollGutter.Attach(_combinationPresetList);
         _combinationPresetList.SelectionChanged += (_, _) =>
         {
             if (_refreshingCombinationWorkspace || _repositoryWorkspaceBusy) return;
@@ -586,7 +587,7 @@ public sealed partial class WorkspacePage
         _combinationMemberPanel = new StackPanel { Spacing = 8 };
         var members = new ScrollViewer
         {
-            Content = _combinationMemberPanel, HorizontalScrollMode = ScrollMode.Disabled,
+            Content = _combinationMemberPanel, Padding = ScrollGutter.Right, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         Grid.SetRow(members, 2); member.Children.Add(members);
@@ -614,7 +615,7 @@ public sealed partial class WorkspacePage
         recoveryBody.Children.Add(_combinationNoProfiles);
         var recoveryScroll = new ScrollViewer
         {
-            Content = recoveryBody, HorizontalScrollMode = ScrollMode.Disabled,
+            Content = recoveryBody, Padding = ScrollGutter.Right, HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
@@ -1886,6 +1887,7 @@ public sealed partial class WorkspacePage
         _detailDrawerPreviewScroll = new ScrollViewer
         {
             Content = _detailDrawerPreviewContent,
+            Padding = ScrollGutter.Right,
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto

@@ -33,7 +33,7 @@ internal static class DownloadLocationDialog
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Content = new StackPanel
                 {
-                    Width = Math.Min(620, viewport.MaxWidth - 48),
+                    Width = Math.Min(620, viewport.MaxWidth - 48 - ScrollGutter.Width),
                     Spacing = 10,
                     Children =
                     {

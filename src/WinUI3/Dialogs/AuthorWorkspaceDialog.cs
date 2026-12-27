@@ -27,8 +27,8 @@ internal static class AuthorWorkspaceDialog
         dialog.Resources["ContentDialogMaxWidth"] = Math.Min(740, Math.Max(400, windowWidth - 80));
         Func<Task>? next = null;
         double height = Math.Max(180, windowHeight - 330);
-        pivot.Items.Add(new PivotItem { Header = T("AuthorWorkspace.Authors"), Content = new ScrollViewer { Content = authors, MaxHeight = height } });
-        pivot.Items.Add(new PivotItem { Header = T("AuthorWorkspace.SavedMods"), Content = new ScrollViewer { Content = savedMods, MaxHeight = height } });
+        pivot.Items.Add(new PivotItem { Header = T("AuthorWorkspace.Authors"), Content = new ScrollViewer { Content = authors, Padding = ScrollGutter.Right, MaxHeight = height } });
+        pivot.Items.Add(new PivotItem { Header = T("AuthorWorkspace.SavedMods"), Content = new ScrollViewer { Content = savedMods, Padding = ScrollGutter.Right, MaxHeight = height } });
 
         var search = new TextBox { PlaceholderText = T("AuthorWorkspace.SearchSavedOrRecentAuthors"), MaxLength = 256 };
         AutomationProperties.SetName(search, search.PlaceholderText);
