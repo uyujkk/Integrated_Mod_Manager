@@ -64,6 +64,16 @@ public sealed record EffInstallation(EffInstallState State, string GameFolder, s
         return mods.Exists ? found with { ModsFolder = found.ModsPath } : found with { State = EffInstallState.NoModsFolder, ModsFolder = found.ModsPath };
     }
 
+    /// <summary>Where plugin\mods leads when it is a link to a folder that is gone, whether or not EFF is there yet.</summary>
+    public string? DeadLink
+    {
+        get
+        {
+            if (State == EffInstallState.NoGame || new DirectoryInfo(ModsPath) is not { LinkTarget: { } target } link) return null;
+            return Directory.Exists(link.ResolveLinkTarget(returnFinalTarget: true)?.FullName) ? null : target;
+        }
+    }
+
     /// <summary>EFF is there but not for a game started with Direct3D 11, which is how EFMI needs it started.</summary>
     public bool MissesDirect3D11 => State != EffInstallState.NotInstalled && Missing.Contains("d3dcompiler_47.dll");
 

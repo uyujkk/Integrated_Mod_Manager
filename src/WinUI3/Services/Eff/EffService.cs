@@ -29,12 +29,42 @@ internal sealed class EffService
     /// <summary>EFF's latest release, asked for once while the app runs.</summary>
     public async Task<EffRelease> LatestAsync(CancellationToken cancellationToken) => _latest ??= await EffReleases.LatestAsync(_http, cancellationToken);
 
+    /// <summary>A newer EFF than the one in the game folder, found by the last check.</summary>
+    public Version? Newer { get; private set; }
+
+    /// <summary>Raised on the UI thread after a check for a newer EFF.</summary>
+    public event EventHandler? NewerChecked;
+
+    /// <summary>Looks for a newer EFF, along with the app's own update check. The EFF repository shows it.</summary>
+    public async Task LookForUpdateAsync()
+    {
+        if (Repository is not { } repository || EffInstaller.InstalledVersion(Inspect(repository).GameFolder) is not { } here) return;
+        try
+        {
+            _latest = await EffReleases.LatestAsync(_http);
+            Newer = _latest.Version > here ? _latest.Version : null;
+            NewerChecked?.Invoke(this, EventArgs.Empty);
+            // The EFF repository itself shows it above its Mods.
+            if (Newer is not null && _services.Repositories.Selected?.IsEff != true) _services.Status.Notify(T("Eff.NewVersion", Newer), Microsoft.UI.Xaml.Controls.InfoBarSeverity.Informational);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidDataException or IOException)
+        {
+            AppLog.LogApplicationIssue("Look for a newer EFF", ex);
+        }
+    }
+
+    public void ForgetNewer() => Newer = null;
+
     /// <summary>Downloads EFF from its own release, checks it, and puts it beside the game. Only on the user's click.</summary>
     public async Task<EffInstallResult> InstallAsync(EffRelease release, string gameFolder, Action<long, long?> progress, CancellationToken cancellationToken)
     {
         string package = await EffReleases.DownloadAsync(_http, release.Loader, DownloadFolder, progress, cancellationToken);
         try { return await Task.Run(() => EffInstaller.Install(package, gameFolder, Path.Combine(AppContext.BaseDirectory, "backups", "eff-install")), CancellationToken.None); }
-        finally { File.Delete(package); }
+        finally
+        {
+            File.Delete(package);
+            Newer = null;
+        }
     }
 
     /// <summary>The author's checking library, once its tools have been downloaded.</summary>

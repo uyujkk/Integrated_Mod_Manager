@@ -113,9 +113,35 @@ public sealed class AppSession : IDisposable
             Dispose();
             throw;
         }
+        BringForward();
         // Startup work (scans, the shell rendering) finishes after the window appears.
         Thread.Sleep(3000);
         return this;
+    }
+
+    // Another program's window can lie over the app's. While one that runs as administrator is the active window, Windows
+    // drops every key press of the tests, and may refuse to make another window the active one. A click still does that, so
+    // the window is put above the others, not kept there, and clicked on its empty title bar if asking was not enough.
+    private void BringForward()
+    {
+        nint window = MainWindow.Properties.NativeWindowHandle.ValueOrDefault;
+        if (window == 0 || !IsWindowVisible(window) || IsIconic(window)) return;
+        const uint KeepPlaceAndSize = 0x0013;
+        SetWindowPos(window, -1, 0, 0, 0, 0, KeepPlaceAndSize);
+        SetWindowPos(window, -2, 0, 0, 0, 0, KeepPlaceAndSize);
+        for (int attempt = 0; attempt < 5 && GetForegroundWindow() != window; attempt++)
+        {
+            MainWindow.Focus();
+            Thread.Sleep(200);
+        }
+        if (GetForegroundWindow() == window) return;
+        System.Drawing.Rectangle bounds = MainWindow.BoundingRectangle;
+        var titleBar = new System.Drawing.Point(bounds.Left + bounds.Width / 4, bounds.Top + (int)(14 * GetDpiForWindow(window) / 96.0));
+        // Only ever this window: what lies there may be another program's.
+        const uint RootWindow = 2;
+        if (GetAncestor(WindowFromPoint(titleBar), RootWindow) != window) return;
+        Mouse.Click(titleBar);
+        Thread.Sleep(300);
     }
 
     /// <summary>
@@ -198,7 +224,7 @@ public sealed class AppSession : IDisposable
             }
             catch (InvalidOperationException) when (_searchPresses < 4)
             {
-                MainWindow.Focus();
+                BringForward();
                 Thread.Sleep(300);
             }
         }
@@ -227,6 +253,24 @@ public sealed class AppSession : IDisposable
     }
 
     private struct WorkArea { public int Left, Top, Right, Bottom; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(nint window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(System.Drawing.Point point);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);

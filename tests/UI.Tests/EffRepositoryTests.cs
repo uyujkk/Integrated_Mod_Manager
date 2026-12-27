@@ -158,42 +158,77 @@ public sealed class EffRepositoryTests
             AddRelease(session);
         });
         string mods = Path.Combine(game, "plugin", "mods"), gone = Directory.CreateDirectory(Path.Combine(app.TestData, "gone")).FullName;
+        Link(mods, gone);
+        Directory.Delete(gone);
         Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", Path.Combine(app.TestData, "OnlineFixtures"));
         try { app.Start(); }
         finally { Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", null); }
 
         app.Find("AddRepositoryButton").Patterns.ExpandCollapse.Pattern.Expand();
         app.InvokeByName(app.Text("Eff.RepositoryName"));
-        Assert.Equal(game, app.Find("EffGameFolderBox", TimeSpan.FromSeconds(10)).AsTextBox().Text);
-        app.FindByName(app.Text("Eff.StateNotInstalled"));
-        AutomationElement install = app.Find("EffInstallButton", TimeSpan.FromSeconds(10));
-        Assert.Contains("9.8.7", install.Name, StringComparison.Ordinal);
+        app.FindByName(app.Text("Eff.StateNotInstalled"), TimeSpan.FromSeconds(10));
+        AutomationElement start = app.FindByName(app.Text("Eff.InstallAndUse"));
+        WaitUntil(() => start.IsEnabled, "the release is found");
         app.Capture("eff-setup-not-installed");
-
-        // Over a mods link another tool left behind.
-        Link(mods, gone);
-        Directory.Delete(gone);
-        AppSession.Invoke(install);
-        app.FindByName(app.Text("Eff.StateLinkBroken"), TimeSpan.FromSeconds(20));
-        Assert.Equal("not a library", File.ReadAllText(Path.Combine(game, "d3dcompiler_47.dll")));
-        string backup = Assert.Single(Directory.GetDirectories(Path.Combine(app.AppFolder, "backups", "eff-install")));
-        Assert.Equal("the game's own", File.ReadAllText(Path.Combine(backup, "d3dcompiler_47.dll")));
-        app.Capture("eff-setup-installed");
-        app.InvokeByName(app.Text("Eff.MakeModsFolder"));
-        app.FindByName(app.Text("Eff.StateReady"));
-        Assert.True(Directory.Exists(mods) && new DirectoryInfo(mods).LinkTarget is null, "a folder instead of the broken link");
-        app.Capture("eff-setup-ready");
-
+        // Where things are is there for who looks for it.
+        app.Expand("EffMoreOptions");
+        Assert.Equal(game, app.Find("EffGameFolderBox").AsTextBox().Text);
         string source = app.Find("EffSourceBox").AsTextBox().Text;
         Assert.Equal(Path.Combine(app.TestData, "ModRepository-EFF"), source);
-        app.InvokeByName(app.Text("Eff.CreateRepository"));
+        app.Capture("eff-setup-more");
+        app.Collapse("EffMoreOptions");
+        Assert.False(File.Exists(Path.Combine(game, "plugin", "eff.dll")), "nothing is installed before the click");
+
+        // One click does the rest, also over a mods link another tool left behind.
+        AppSession.Invoke(start);
         JsonNode saved = app.WaitForSaved(node => node["Repositories"]!.AsArray().Count == 2, "the EFF repository is saved")["Repositories"]![1]!;
         Assert.Equal(("eff", source, mods, Path.Combine(game, "plugin", "eff.ini")),
             ((string)saved["ModLoader"]!, (string)saved["SourcePath"]!, (string)saved["TargetPath"]!, (string)saved["PersistentUserIniPath"]!));
         Assert.True(Directory.Exists(source));
+        Assert.True(Directory.Exists(mods) && new DirectoryInfo(mods).LinkTarget is null, "a folder instead of the broken link");
+        Assert.Equal("not a library", File.ReadAllText(Path.Combine(game, "d3dcompiler_47.dll")));
+        string backup = Assert.Single(Directory.GetDirectories(Path.Combine(app.AppFolder, "backups", "eff-install")));
+        Assert.Equal("the game's own", File.ReadAllText(Path.Combine(backup, "d3dcompiler_47.dll")));
+        app.Capture("eff-setup-done");
         Assert.Equal("ui-repository", (string)app.ReadSaved()["Repositories"]![0]!["Id"]!);
         // The samples have no answer for the rest of what the app asks at its start, which it notes.
         Assert.DoesNotContain(File.ReadAllLines(Path.Combine(app.AppFolder, "app-errors.log")), line => line.Contains("EFF", StringComparison.Ordinal));
+    }
+
+    // Found along with the app's own update check, shown above the Mods, and done with one click there and one in the dialog.
+    [Fact]
+    public void ANewerEffIsOfferedAndInstalled()
+    {
+        string game = string.Empty;
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            game = Game(session, installed: true);
+            Directory.CreateDirectory(Path.Combine(game, "plugin", "mods"));
+            string source = Path.Combine(session.TestData, "eff.cs"), dll = Path.Combine(game, "plugin", "eff.dll");
+            File.WriteAllText(source, "[assembly: System.Reflection.AssemblyInformationalVersion(\"1.2.3\")]");
+            string compiler = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+            using Process process = Process.Start(new ProcessStartInfo(compiler, $"/nologo /target:library /out:\"{dll}\" \"{source}\"") { CreateNoWindow = true, UseShellExecute = false })!;
+            process.WaitForExit();
+            AddRelease(session);
+            shell["Repositories"]!.AsArray().Add(new JsonObject
+            {
+                ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = Directory.CreateDirectory(Path.Combine(session.TestData, "EffRepository")).FullName,
+                ["TargetPath"] = Path.Combine(game, "plugin", "mods"), ["PersistentUserIniPath"] = Path.Combine(game, "plugin", "eff.ini"), ["EndfieldGamePath"] = Path.Combine(game, "Endfield.exe"),
+                ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield", ["OnlineCategoryId"] = "42770"
+            });
+            (shell["SelectedRepositoryId"], shell["CurrentPrimarySection"], shell["CheckAppUpdatesOnStartup"]) = ("ui-eff", "repository", true);
+        });
+        Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", Path.Combine(app.TestData, "OnlineFixtures"));
+        try { app.Start(); }
+        finally { Environment.SetEnvironmentVariable("IMM_ONLINE_FIXTURES", null); }
+        string offer = string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("Eff.NewVersion"), "9.8.7");
+        app.FindByName(offer, TimeSpan.FromSeconds(20));
+        app.Capture("eff-update-offered");
+        AppSession.Invoke(app.Find("LoaderNoticeButton", TimeSpan.FromSeconds(10)));
+        app.InvokeByName(string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("Eff.UpdateTo"), "9.8.7"));
+        WaitUntil(() => File.ReadAllText(Path.Combine(game, "plugin", "eff.dll")) == "not a library", "the new EFF");
+        WaitUntil(() => !app.Shows("LoaderNoticeButton"), "the notice goes");
+        Assert.True(Directory.Exists(Path.Combine(game, "plugin", "mods")));
     }
 
     [Fact]

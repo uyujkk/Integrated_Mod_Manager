@@ -62,7 +62,7 @@ internal sealed partial class OnlineDownloadService
         {
             Title = T(toEff ? "Eff.DownloadTitleEff" : "Eff.DownloadTitleEfmi"),
             Content = new TextBlock { Text = text, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap },
-            PrimaryButtonText = other is not null ? T("Eff.DownloadTo", other.Name) : toEff ? T("Eff.SetupTitle") : string.Empty,
+            PrimaryButtonText = other is not null ? T("Eff.DownloadTo", other.Name) : toEff ? T("Eff.NoticeSetUp") : string.Empty,
             // Only a guess: the user may know better.
             SecondaryButtonText = kind == ModLoaderKind.MaybeEff ? T("Eff.DownloadTo", repository.Name) : string.Empty,
             CloseButtonText = T("Common.Cancel"),

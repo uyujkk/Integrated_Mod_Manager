@@ -20,13 +20,13 @@ public sealed partial class WorkspacePage
         CaptureCombinationStateCheckBox.Content = T(repository?.IsEff == true ? "Eff.IncludeValues" : "Updates.IncludeD3dxUserIniParametersWhen");
         if (repository is { IsEff: true } && EffService.Inspect(repository) is { State: not EffInstallState.Ready } found)
         {
-            Show(InfoBarSeverity.Warning, T(found.State switch
+            Show(InfoBarSeverity.Warning, found.State switch
             {
-                EffInstallState.NotInstalled => "Eff.StateNotInstalled",
-                EffInstallState.ModsLinkBroken => "Eff.StateLinkBroken",
-                EffInstallState.NoModsFolder => "Eff.StateNoMods",
-                _ => "Eff.StateNoGame"
-            }), T("Eff.NoticeNotReady"), T("Eff.NoticeSetUp"), () => _services.Eff.SetUpAsync(repository), null);
+                EffInstallState.NotInstalled => T("Eff.StateNotInstalled"),
+                EffInstallState.ModsLinkBroken => T("Eff.StateLinkBroken"),
+                EffInstallState.NoModsFolder => T("Eff.StateNoMods"),
+                _ => T("Eff.StateNoGame")
+            }, T("Eff.NoticeNotReady"), T("Eff.NoticeSetUp"), () => _services.Eff.SetUpAsync(repository), null);
             return;
         }
         if (repository?.PausedMods is { Count: > 0 } paused)
@@ -34,6 +34,11 @@ public sealed partial class WorkspacePage
             string other = repository.IsEff ? "EFMI" : "EFF";
             Show(InfoBarSeverity.Informational, T("Eff.NoticePausedTitle", EffService.LoaderName(repository)), T("Eff.NoticePaused", other, paused.Count),
                 T("Eff.NoticeResume", EffService.LoaderName(repository)), () => _services.Eff.ResumeAsync(repository), () => _services.Eff.ForgetPaused(repository));
+            return;
+        }
+        if (repository?.IsEff == true && _services.Eff.Newer is { } newer)
+        {
+            Show(InfoBarSeverity.Informational, T("Eff.NewVersion", newer), string.Empty, T("Eff.NoticeUpdate"), () => _services.Eff.SetUpAsync(repository), _services.Eff.ForgetNewer);
             return;
         }
         LoaderNoticeInfoBar.IsOpen = false;
