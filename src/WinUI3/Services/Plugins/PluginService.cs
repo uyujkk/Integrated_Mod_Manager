@@ -23,6 +23,10 @@ internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string m
     /// <summary>The step, the question, or what became of the Mod.</summary>
     public string Text { get; set; } = string.Empty;
     public int? Percent { get; set; }
+    /// <summary>The Mod it made.</summary>
+    public string Folder { get; set; } = string.Empty;
+    /// <summary>The same work once more.</summary>
+    public PluginJob Again() => new(Plugin, Action, ModPath, Character, Target, GameFolder);
     public bool IsOver => State >= PluginJobState.Done;
 }
 
@@ -170,6 +174,7 @@ internal sealed class PluginService(AppServices services)
             string target = Path.Combine(character, job.ModName);
             for (int number = 2; Directory.Exists(target) || File.Exists(target); number++) target = Path.Combine(character, $"{job.ModName} ({number})");
             Directory.Move(folder, target);
+            _ui.TryEnqueue(() => job.Folder = target);
             Tell(job, made.Result == PluginAnswer.Done ? PluginJobState.Done : PluginJobState.Partly, made.Text);
         }
         finally
@@ -206,6 +211,7 @@ internal sealed class PluginService(AppServices services)
         if (job.IsOver || services.IsClosing) return;
         (job.State, job.Text, job.Percent) = (state, text.Length > 0 ? text : job.Text, percent);
         Changed?.Invoke(this, EventArgs.Empty);
+        services.Downloads.ShowPluginJob(job, Text(job.Action.Label) + " · " + job.ModName);
         if (state is not (PluginJobState.Done or PluginJobState.Partly or PluginJobState.Failed)) return;
         if (!IsShown) services.Status.Notify(T("Plugins.Finished", job.ModName, job.Text), state == PluginJobState.Done ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
         if (state != PluginJobState.Failed && services.Repositories.Selected?.Id == job.Target.Id) _ = services.Workspace.RefreshListsAsync();

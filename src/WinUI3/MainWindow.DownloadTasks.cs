@@ -42,12 +42,20 @@ public sealed partial class MainWindow
             if (DownloadProgressPolicy.IsActive(task.State))
             {
                 if (task.Session?.CanCancel == false || task.ReplacementCommitting) return;
-                task.Cancellation.Cancel();
+                if (task.Plugin is not null) _services.Plugins.Cancel();
+                else task.Cancellation.Cancel();
                 UpdateDownloadTask(task, DownloadTaskState.Canceling, task.Progress, M("DownloadTasks.Canceling"), forceRefresh: true);
                 return;
             }
 
-            if (task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.RetryRequest is not null)
+            if (task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.Plugin is { } job)
+            {
+                NavTasksFlyout.Hide();
+                // One at a time: while another runs, that one is shown.
+                if (!_services.Plugins.IsRunning) _services.Plugins.Begin(job.Again());
+                await PluginJobDialog.ShowAsync(_services);
+            }
+            else if (task.State is DownloadTaskState.Failed or DownloadTaskState.Canceled && task.RetryRequest is not null)
                 await _services.OnlineDownloads.RetryOnlineDownloadAsync(task);
             else OpenDirectory(task.DestinationPath, T("DownloadTasks.DownloadFolder"));
         }

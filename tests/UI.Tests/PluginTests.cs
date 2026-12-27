@@ -28,6 +28,7 @@ public sealed class PluginTests
                 if (a[0] != "run") return 0;
                 Console.WriteLine("{\"progress\": 40, \"text\": \"Working on it\"}");
                 Thread.Sleep(1500);
+                while (File.Exists(Path.Combine(value("--data"), "hold"))) Thread.Sleep(50);
                 if (value("--mod").EndsWith("TestModA")) { Console.WriteLine("{\"result\": \"failed\", \"text\": \"This one cannot be converted\", \"detail\": \"made up\"}"); return 1; }
                 string made = Path.Combine(value("--out"), "made"); Directory.CreateDirectory(made);
                 File.WriteAllText(Path.Combine(made, "mod.ini"), "[Mod]\nformat=3\nid=made\ncontrols=ini\n\n[ReplaceMade]\ntarget.path=assets/a.prefab\ntarget.asset=Made\n");
@@ -121,6 +122,19 @@ public sealed class PluginTests
         app.InvokeByName("Convert for the test");
     }
 
+    // The dialog before it takes the first click while it closes.
+    private static void OpenDownloads(AppSession app)
+    {
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("PluginJobText")) is null, "the dialog closes");
+        WaitUntil(() =>
+        {
+            if (app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("NavTasksTitleTextBlock")) is not null) return true;
+            app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("NavTasksButton"))?.Click();
+            Thread.Sleep(1200);
+            return false;
+        }, "the list of downloads opens");
+    }
+
     private static string Shown(AppSession app) => app.Find("PluginJobText", TimeSpan.FromSeconds(10)).Name;
 
     [Fact]
@@ -188,6 +202,44 @@ public sealed class PluginTests
         WaitUntil(() => Shown(app) == app.Text("Plugins.Canceled"), "it stops");
         app.InvokeByName(app.Text("Common.Close"));
         WaitUntil(() => !Directory.EnumerateFileSystemEntries(library).Any(), "nothing is left in the library");
+    }
+
+    [Fact]
+    public void WorkInTheBackgroundIsFollowedAmongTheDownloads()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        // It needs no download, and works until the test lets it end.
+        string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold");
+        File.WriteAllText(Path.Combine(data, "tool"), "x");
+        File.WriteAllText(hold, "x");
+        Start(app);
+        AppSession.Invoke(app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20)));
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        ConvertMod(app, "TestModB");
+        WaitUntil(() => Shown(app) == "Working on it", "the progress");
+        app.InvokeByName(app.Text("Plugins.InBackground"));
+
+        OpenDownloads(app);
+        app.FindByName("Convert for the test · TestModB", TimeSpan.FromSeconds(10));
+        app.FindByName("Working on it · 40%");
+        app.Capture("plugin-in-downloads");
+        app.InvokeByName(app.Text("Common.Cancel"));
+        app.FindByName(app.Text("Plugins.Canceled"), TimeSpan.FromSeconds(10));
+
+        // Started again from the list, it leads to the folder of what it made.
+        File.Delete(hold);
+        app.InvokeByName(app.Text("DownloadTasks.Retry"));
+        WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result");
+        app.InvokeByName(app.Text("Common.Close"));
+        OpenDownloads(app);
+        app.FindByName("Converted, but without 1 switch", TimeSpan.FromSeconds(10));
+        Assert.True(app.FindByName(app.Text("DownloadTasks.OpenFolder")).IsEnabled);
+        app.Capture("plugin-done-in-downloads");
+        Assert.True(File.Exists(Path.Combine(library, "TestCharacter", "TestModB", "mod.ini")));
+        // The journal is for downloads.
+        string journal = Path.Combine(app.AppFolder, "backups", "download-queue", "tasks.json");
+        Assert.True(!File.Exists(journal) || !File.ReadAllText(journal).Contains("TestModB", StringComparison.Ordinal));
     }
 
     [Fact]

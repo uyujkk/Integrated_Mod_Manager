@@ -84,7 +84,7 @@ internal sealed class DownloadService(string baseDirectory)
 
     /// <summary>Writes the tasks to the journal; the caller checks <see cref="JournalAvailable"/> first.</summary>
     public void Save()
-        => Journal.Save(Tasks.Select(task => ModUpdateRecoveryPolicy.ForSnapshot(new DownloadTaskRecord<OnlineDownloadRetryRequest>(
+        => Journal.Save(Tasks.Where(task => task.Plugin is null).Select(task => ModUpdateRecoveryPolicy.ForSnapshot(new DownloadTaskRecord<OnlineDownloadRetryRequest>(
             task.Id, task.Title, task.SourceIdentity, task.DestinationPath, task.State, task.Progress,
             task.StatusZh, task.StatusEn, task.RetryRequest, task.ArchivePath, task.Interrupted))));
 
@@ -154,6 +154,12 @@ internal sealed class DownloadService(string baseDirectory)
             StatusZh = UiText.Chinese("DownloadTasks.WaitingToStart"),
             StatusEn = UiText.English("DownloadTasks.WaitingToStart")
         };
+        Add(task);
+        return task;
+    }
+
+    private void Add(DownloadTaskItem task)
+    {
         Tasks.Insert(0, task);
         while (Tasks.Count > 30)
         {
@@ -167,7 +173,34 @@ internal sealed class DownloadService(string baseDirectory)
             oldestFinished.Cancellation.Dispose();
         }
         NotifyChanged();
-        return task;
+    }
+
+    /// <summary>
+    /// Shows a plugin's work on a Mod among the downloads: its step while it runs, then what became of it. Only until the app
+    /// closes; the journal keeps what can be downloaded again.
+    /// </summary>
+    public void ShowPluginJob(PluginJob job, string title)
+    {
+        DownloadTaskItem? known = Tasks.FirstOrDefault(item => item.Plugin == job);
+        // There is nothing to follow before the user agreed to what it downloads, and a canceled one only ends.
+        if (known is null ? job.State != PluginJobState.Running : known.State == DownloadTaskState.Canceling && !job.IsOver) return;
+        DownloadTaskItem task = known ?? new DownloadTaskItem { Plugin = job, Title = title };
+        task.State = job.State switch
+        {
+            PluginJobState.Done or PluginJobState.Partly => DownloadTaskState.Completed,
+            PluginJobState.Failed => DownloadTaskState.Failed,
+            PluginJobState.Canceled => DownloadTaskState.Canceled,
+            _ => DownloadTaskState.Downloading
+        };
+        // Every step counts from the start, so its percentage may go back.
+        task.HasKnownTotalLength = job.Percent is not null;
+        task.Progress = task.State == DownloadTaskState.Completed ? 100 : job.Percent ?? 0;
+        task.DestinationPath = job.Folder;
+        // The plugin's sentences are in the app's language already.
+        task.Status = null;
+        task.StatusZh = task.StatusEn = job.Percent is { } percent && !job.IsOver ? $"{job.Text} · {percent}%" : job.Text;
+        if (known is null) Add(task);
+        TaskRefreshRequested?.Invoke(this, (task, DownloadProgressPolicy.IsTerminal(task.State)));
     }
 
     public void UpdateTask(
