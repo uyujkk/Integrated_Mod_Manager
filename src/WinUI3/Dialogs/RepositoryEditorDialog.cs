@@ -35,7 +35,8 @@ internal static class RepositoryEditorDialog
         CheckBox linkDeploymentBox = new()
         {
             IsChecked = initial.UseDirectoryLinks,
-            Content = T("Dialogs.DeployWithDirectoryJunctionsRepositoryAnd")
+            IsEnabled = !initial.IsEff,
+            Content = T(initial.IsEff ? "Eff.CopiesOnly" : "Dialogs.DeployWithDirectoryJunctionsRepositoryAnd")
         };
 
         CheckBox multipleModsBox = new()
@@ -102,7 +103,7 @@ internal static class RepositoryEditorDialog
         panel.Children.Add(linkDeploymentBox);
         panel.Children.Add(multipleModsBox);
         panel.Children.Add(DialogLayout.LabeledEditor(T("Dialogs.LauncherPath"), launcherBox));
-        panel.Children.Add(DialogLayout.LabeledEditor(T("XxmiLaunch.Importer"), importerBox));
+        if (!initial.IsEff) panel.Children.Add(DialogLayout.LabeledEditor(T("XxmiLaunch.Importer"), importerBox));
         panel.Children.Add(DialogLayout.LabeledEditor(T("Common.OnlineSource"), siteBox));
         panel.Children.Add(DialogLayout.LabeledEditor(T("Dialogs.TargetGame"), gameBox));
         panel.Children.Add(DialogLayout.LabeledEditor(T("Dialogs.CategoryID"), categoryBox));

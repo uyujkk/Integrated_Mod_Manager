@@ -18,5 +18,9 @@ internal sealed partial class InstallService
 
     /// <summary>The copy records of the renamed character name its new source path and, inside its folder, its new place.</summary>
     public void RenameCharacter(WorkspaceRepository repository, CharacterRenamePlan plan, ReferenceUndoLog log)
-        => IntegratedModManager.Core.Deployment.CopyDeploymentLedger.RenameCharacter(CopyDeployments, repository.Id, plan, log);
+    {
+        IntegratedModManager.Core.Deployment.CopyDeploymentLedger.RenameCharacter(CopyDeployments, repository.Id, plan, log);
+        CopiedSettings.RenameCharacter(repository.Id, plan.OldName, plan.NewName);
+        log.Add(() => CopiedSettings.RenameCharacter(repository.Id, plan.NewName, plan.OldName));
+    }
 }

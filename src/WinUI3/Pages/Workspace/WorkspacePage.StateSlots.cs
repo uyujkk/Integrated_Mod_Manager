@@ -32,7 +32,7 @@ public sealed partial class WorkspacePage
         string? modPath = _services.Workspace.CurrentModPath;
         string? relative = SlotService.TryGetCurrentModRelativePath(repository, modPath);
         PersistentSlotTitleTextBlock.Text = T("PersistentSlots.ModStateSlots");
-        PersistentSlotHintTextBlock.Text = T("PersistentSlots.SaveAfterF10ToRestoreClose");
+        PersistentSlotHintTextBlock.Text = T(repository?.IsEff == true ? "Eff.SlotHint" : "PersistentSlots.SaveAfterF10ToRestoreClose");
         BrowsePersistentUserIniButton.Content = T("Common.Browse");
         CapturePersistentSlotButton.Content = T("PersistentSlots.SaveSlot");
         RestorePersistentRuntimeButton.Content = T("PersistentSlots.RestoreLoaderState");
@@ -119,9 +119,9 @@ public sealed partial class WorkspacePage
             if (_services.Slots.IsRestoring || _services.Combinations.IsApplying) return;
             string? path = await _services.Dialogs.PickFileAsync([".ini"]);
             if (path is null) return;
-            if (!string.Equals(Path.GetFileName(path), "d3dx_user.ini", StringComparison.OrdinalIgnoreCase))
+            if (!SlotService.IsStateFileOf(_services.Repositories.Selected, path))
             {
-                await ShowMessageAsync(T("PersistentSlots.SelectD3dxUserIni"),
+                await ShowMessageAsync(T(_services.Repositories.Selected?.IsEff == true ? "Eff.SelectEffIni" : "PersistentSlots.SelectD3dxUserIni"),
                     T("PersistentSlots.WrongFile"));
                 return;
             }
@@ -152,9 +152,9 @@ public sealed partial class WorkspacePage
             if (repository is null || modPath is null || relative is null) return;
 
             string userIni = PersistentUserIniTextBox.Text.Trim();
-            if (!string.Equals(Path.GetFileName(userIni), "d3dx_user.ini", StringComparison.OrdinalIgnoreCase))
+            if (!SlotService.IsStateFileOf(repository, userIni))
             {
-                await ShowMessageAsync(T("PersistentSlots.SelectTheLoaderSD3dxUser"),
+                await ShowMessageAsync(T(repository.IsEff ? "Eff.SelectEffIni" : "PersistentSlots.SelectTheLoaderSD3dxUser"),
                     T("PersistentSlots.CannotCapture"));
                 return;
             }
@@ -277,7 +277,7 @@ public sealed partial class WorkspacePage
                 bool active = true;
                 if (hotReload)
                 {
-                    (string reloadText, bool applied) = await _services.Slots.HotReloadLoaderWithResultAsync(userIni, null, plan.Edit.UpdatedBytes);
+                    (string reloadText, bool applied) = await _services.Slots.HotReloadLoaderWithResultAsync(userIni, null, plan.Written);
                     resultText += "\n" + reloadText;
                     active = applied;
                 }
@@ -376,6 +376,13 @@ public sealed partial class WorkspacePage
             ToolTipService.SetToolTip(button, label);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
         }
+        // The rest edits a 3DMigoto Mod's INIs or its loader's one file; EFF has neither.
+        if (repository?.IsEff == true)
+        {
+            PersistentSlotMoreButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        PersistentSlotMoreButton.Visibility = Visibility.Visible;
         menu.Items.Add(Item(T("PersistentVariants.WriteSlotAsModDefaults"), hasSlot, WriteSelectedSlotAsModDefaultsAsync));
         menu.Items.Add(Item(T("PersistentVariants.ImportVariantFile"), relative is not null, ImportVariantFileAsync));
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -441,7 +448,7 @@ public sealed partial class WorkspacePage
         }
         if (await ChooseSlotValuesAsync(values) is not { } chosen) return;
         values = chosen;
-        if (!await ShowDangerConfirmAsync(T("PersistentVariants.ReplaceSlotValues", context.Slot.Name, context.Slot.Values.Count, values.Count),
+        if (!await ShowDangerConfirmAsync(T(_services.Repositories.Selected?.IsEff == true ? "Eff.ReplaceSlotValues" : "PersistentVariants.ReplaceSlotValues", context.Slot.Name, context.Slot.Values.Count, values.Count),
                 T("PersistentVariants.UpdateSelectedSlot"), T("Dialogs.Replace")))
         {
             return;
@@ -689,7 +696,7 @@ public sealed partial class WorkspacePage
             PersistentSlotStatusTextBlock.Text = T("PersistentVariants.SnapshotRestored", chosen.Name, restored.BackupPath);
             // Compared with the bytes written, not with what the file holds when the reload starts (PR #200 re-check).
             if (hotReload)
-                PersistentSlotStatusTextBlock.Text += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni, expected: restored.Written);
+                PersistentSlotStatusTextBlock.Text += "\n" + await _services.Slots.HotReloadLoaderAsync(userIni, written: new(restored.Written, []));
         }
         catch (UserIniChangedAfterRestoreException ex)
         {

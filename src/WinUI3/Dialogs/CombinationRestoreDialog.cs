@@ -101,7 +101,7 @@ internal static class CombinationRestoreDialog
         checks.Add(new(T("CombinationPresets.ProtectionScope"), T("CombinationPresets.OnlyRecognizedDeploymentsAreManagedExternal"), ""));
         // OV-28: the manager writes no value, but the loader keeps its own; OV-27: no Mod is added, removed or relinked.
         if (mode == CombinationRestoreMode.ModsOnly)
-            checks.Add(new(T("CombinationPresets.ModsOnlyCheck"), T("CombinationPresets.ModsOnlyLoaderNote"), ""));
+            checks.Add(new(T("CombinationPresets.ModsOnlyCheck"), T(services.Repositories.Selected?.IsEff == true ? "Eff.ModsOnlyNote" : "CombinationPresets.ModsOnlyLoaderNote"), ""));
         else if (mode == CombinationRestoreMode.ValuesOnly)
             checks.Add(new(T("CombinationPresets.ValuesOnlyCheck"), T("CombinationPresets.ValuesOnlyDeploymentKept"),
                 skipped > 0 ? T("CombinationPresets.ValuesOnlySkipped", skipped) : ""));

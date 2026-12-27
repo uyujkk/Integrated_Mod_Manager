@@ -155,6 +155,9 @@ public sealed class BetaShellConfig
 
     public bool? EnableConflictDetection { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AllowBothEndfieldLoaders { get; set; }
+
     public string? LastInstallTransactionPath { get; set; }
 
     public List<ModConfigurationProfile> ConfigurationProfiles { get; set; } = [];

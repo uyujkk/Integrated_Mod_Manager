@@ -1,3 +1,4 @@
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.Core.Repository;
 using Microsoft.UI.Xaml;
@@ -27,7 +28,7 @@ public sealed partial class WorkspacePage
     private void RefreshEndfieldCompatibilityCommand()
     {
         if (_endfieldCompatibilityButton is not { } button) return;
-        string label = T("EndfieldCompatibility.Check");
+        string label = T(_services.Repositories.Selected?.IsEff == true ? "Eff.Check" : "EndfieldCompatibility.Check");
         ToolTipService.SetToolTip(button, label);
         AutomationProperties.SetName(button, label);
         button.Visibility = _services.OnlineSource.IsEndfield(_services.Repositories.Selected) ? Visibility.Visible : Visibility.Collapsed;
@@ -52,6 +53,12 @@ public sealed partial class WorkspacePage
         RefreshEndfieldCompatibilityCommand();
         try
         {
+            if (repository.IsEff)
+            {
+                await CheckEffModsAsync(repository, [.. mods.Select(entry => (entry.Character + " · " + entry.Mod.Name, entry.Mod.Path,
+                    deployed.Contains(entry.Mod.Path) ? Path.Combine(loaderMods, Path.GetFileName(entry.Mod.Path)) : null))]);
+                return;
+            }
             (EndfieldLoaderState loader, IReadOnlyList<EndfieldModReport> reports) = await Task.Run(() =>
             {
                 EndfieldLoaderState state = EndfieldModCompatibility.ReadLoader(loaderMods, HasIntelGraphicsAdapter());
@@ -65,6 +72,23 @@ public sealed partial class WorkspacePage
             _endfieldCompatibilityBusy = false;
             RefreshEndfieldCompatibilityCommand();
         }
+    }
+
+    // The same button for an EFF repository: format, needed Mods, those turned off elsewhere, and what EFF's log says.
+    private async Task CheckEffModsAsync(WorkspaceRepository repository, IReadOnlyList<(string Name, string Source, string? Deployed)> mods)
+    {
+        IReadOnlyList<EffModProblem> problems = await Task.Run(() =>
+            EffModCheck.Check(mods, repository.TargetPath, EffReload.LogBeside(repository.PersistentUserIniPath)));
+        string text = problems.Count == 0 ? T("Eff.CheckFine", mods.Count)
+            : T("Eff.CheckFound", mods.Count, problems.Count) + "\n\n" + string.Join("\n", problems.Select(problem => "• " + problem.Mod + "\n   " + problem.Issue switch
+            {
+                EffModIssue.MadeForEfmi => T("Eff.IssueEfmi"),
+                EffModIssue.OldFormat => T("Eff.IssueOldFormat", problem.Detail),
+                EffModIssue.MissingRequirement => T("Eff.IssueMissing", problem.Detail),
+                EffModIssue.TurnedOffElsewhere => T("Eff.IssueTurnedOff"),
+                _ => T("Eff.IssueLeftOut", problem.Detail)
+            }));
+        await ShowMessageAsync(text, T("Eff.Check"));
     }
 
     // Display adapters are listed under the display device class; Intel's PCI vendor id is 8086.

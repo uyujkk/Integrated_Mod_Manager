@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using IntegratedModManager.Core.Eff;
 
 namespace IntegratedModManager.Core.Presets;
 
@@ -36,6 +37,7 @@ public static partial class ModPersistentPresetEngine
     // loader has never written still gets one. Variables declared twice in one INI are left out, as in Capture.
     public static IReadOnlyList<ModPersistentValue> DeclaredDefaults(string modDirectory, string deployedRelativePath)
     {
+        if (EffStateEngine.IsEffMod(modDirectory)) return EffStateEngine.DeclaredDefaults(modDirectory, deployedRelativePath);
         string deployed = NormalizeRelative(deployedRelativePath);
         var values = new List<ModPersistentValue>();
         foreach (string ini in EnumerateSafeIniFiles(modDirectory))

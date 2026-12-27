@@ -21,7 +21,36 @@ public sealed class WorkspaceRepository
 
     public string TargetPath { get; set; } = string.Empty;
 
-    public bool UseDirectoryLinks { get; set; }
+    private bool _useDirectoryLinks;
+
+    /// <summary>Mods are linked into the loader's folder instead of copied. Never for EFF, which passes over links.</summary>
+    public bool UseDirectoryLinks
+    {
+        get => _useDirectoryLinks && !IsEff;
+        set => _useDirectoryLinks = value;
+    }
+
+    /// <summary>
+    /// "eff" when EFF (Endfield Framework) loads this repository's Mods; not written for the 3DMigoto loaders. Everything
+    /// the app keeps is kept by repository, so the two of one game share nothing.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModLoader { get; set; }
+
+    [JsonIgnore]
+    public bool IsEff => string.Equals(ModLoader, EffLoader, StringComparison.OrdinalIgnoreCase);
+
+    public const string EffLoader = "eff";
+
+    /// <summary>Enabling a Mod takes out the character's other one, unless the character keeps several.</summary>
+    [JsonIgnore]
+    public bool ReplacesSameCharacter => UseDirectoryLinks || IsEff;
+
+    /// <summary>
+    /// The Mods that were enabled when Endfield's other loader took over, to enable them again; null when none wait.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? PausedMods { get; set; }
 
     public string LauncherPath { get; set; } = string.Empty;
 

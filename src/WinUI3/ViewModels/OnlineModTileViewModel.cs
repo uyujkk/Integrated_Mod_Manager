@@ -65,6 +65,16 @@ public sealed partial class OnlineModTileViewModel : ObservableObject
 
     public string StatusToolTip { get => _statusToolTip; set => SetProperty(ref _statusToolTip, value); }
 
+    /// <summary>The loader an Endfield Mod is for; empty elsewhere and until it is known.</summary>
+    public string LoaderText { get => _loaderText; set { if (SetProperty(ref _loaderText, value)) OnPropertyChanged(nameof(HasLoader)); } }
+
+    public bool HasLoader => _loaderText.Length > 0;
+
+    public string LoaderToolTip { get => _loaderToolTip; set => SetProperty(ref _loaderToolTip, value); }
+
+    private string _loaderText = string.Empty;
+    private string _loaderToolTip = string.Empty;
+
     public string LikesText { get => _likesText; set => SetProperty(ref _likesText, value); }
 
     public string ViewsText { get => _viewsText; set => SetProperty(ref _viewsText, value); }

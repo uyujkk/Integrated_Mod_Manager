@@ -53,6 +53,8 @@ public sealed partial class OnlinePage
     {
         1 => T("OnlineLibrary.InstalledOnPage"),
         2 => T("OnlineLibrary.SavedOnPage"),
+        EffOnlyFilter => T("Eff.FilterEff"),
+        EfmiOnlyFilter => T("Eff.FilterEfmi"),
         _ => T("OnlineLibrary.AllOnPage")
     };
 

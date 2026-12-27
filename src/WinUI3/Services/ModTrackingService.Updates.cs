@@ -51,7 +51,8 @@ internal sealed partial class ModTrackingService
 
     private static UiMessage M(string key, params object?[] values) => LanguageService.M(key, values);
 
-    private void ShowAppNotification(string message) => _services.Status.Notify(message);
+    private void ShowAppNotification(string message, Microsoft.UI.Xaml.Controls.InfoBarSeverity severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Success)
+        => _services.Status.Notify(message, severity);
 
     private void SaveShellConfig(bool throwOnError = false) => _saveShellConfig(throwOnError);
 
@@ -179,8 +180,11 @@ internal sealed partial class ModTrackingService
             await _services.ShortcutBindings.RebuildAutomaticAsync(result.Path);
             if (!_saveConfig()) throw new IOException(T("ModUpdates.UpdatedFilesWereReplacedButTracking"));
             SaveShellConfig(throwOnError: true);
+            // A link shows the new files at once; a copy is made again.
+            bool? copied = await _services.ModToggle.RenewCopyAsync(repository, result.Path);
             if (_services.Repositories.Selected?.Id == repositoryId) await _refreshWorkspaceListsAsync();
-            ShowAppNotification(T("ModUpdates.Updated", origin.Title));
+            ShowAppNotification(T("ModUpdates.Updated", origin.Title) + (copied is { } done ? "\n" + T(done ? "CopiedSettings.CopyRenewed" : "CopiedSettings.CopyNotRenewed") : string.Empty),
+                copied == false ? Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning : Microsoft.UI.Xaml.Controls.InfoBarSeverity.Success);
         }
         catch (OperationCanceledException) when (!committed)
         {

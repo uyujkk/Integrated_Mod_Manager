@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Shortcuts;
 
 namespace IntegratedModManager.Core.Deployment;
@@ -79,6 +80,9 @@ public static class ModIniConflictDetector
 
         (List<ModIniHashOverride> overrides, HashSet<string> conditionalKeys) =
             ParseSections(text, sourceFile, includeAuthorResolved: false);
+        // An EFF Mod names what it replaces instead of matching a hash; two that name the same are in each other's way alike.
+        if (EffModManifest.Parse(text) is { } eff)
+            overrides.AddRange(eff.Targets.Select(target => new ModIniHashOverride("Replace", target.Target, null, target.Section, sourceFile)));
         return new ModIniProfile(overrides, ModShortcutScanner.ParseText(text, sourceFile), conditionalKeys);
     }
 

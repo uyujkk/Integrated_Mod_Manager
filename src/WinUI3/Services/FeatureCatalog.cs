@@ -147,6 +147,8 @@ internal static class FeatureCatalog
             "BackupHistoryExpander", null, "", "updates:recovery"),
         new("Conflicts", 5, PrimarySection.Updates, "\uE7BA", T("Features.Conflicts"), T("Features.Conflicts.Where"), T("Features.Conflicts.Words"),
             "ConflictDetectionSettingsCard", null, "", "updates:recovery"),
+        new("BothLoaders", 5, PrimarySection.Updates, "\uE9F5", T("Eff.AllowBoth"), T("Features.BothLoaders.Where"), T("Features.BothLoaders.Words"),
+            "BothLoadersSettingsCard", null, "", "updates:recovery"),
         new("Overlay", 6, PrimarySection.Shortcuts, "\uE7F4", T("Features.Overlay"), T("Features.Overlay.Where"), T("Features.Overlay.Words"),
             "ShortcutsOpenOverlayButton", "ShortcutsOverlayExpander", "", null, Wide: true),
         new("OverlayHotkey", 6, PrimarySection.Shortcuts, "\uE765", T("Features.OverlayHotkey"), T("Features.OverlayHotkey.Where"), T("Features.OverlayHotkey.Words"),

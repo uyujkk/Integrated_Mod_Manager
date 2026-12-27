@@ -109,6 +109,10 @@ public sealed partial class UpdatesPage : UserControl
         _isApplyingConflictDetection = true;
         ConflictDetectionToggleSwitch.IsOn = ViewModel.ConflictDetection;
         _isApplyingConflictDetection = false;
+        SetCard(BothLoadersSettingsCard, T("Eff.AllowBoth"), T("Eff.AllowBothHint"));
+        BothLoadersToggleSwitch.OnContent = T("Common.On");
+        BothLoadersToggleSwitch.OffContent = T("Common.Off");
+        AutomationProperties.SetName(BothLoadersToggleSwitch, T("Eff.AllowBoth"));
         SetCard(OpenCombinationPresetsButton, T("Common.OpenCombinationWorkspace"), T("Updates.SaveEnabledModsAndPersistentState"));
         RenderRollback();
         BackupHistoryExpander.Header = T("ProductivityFeatures.InstallBackups");

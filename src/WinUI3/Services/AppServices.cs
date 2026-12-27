@@ -14,6 +14,7 @@ internal sealed class AppServices
         OnlineSource = new(Language);
         CharacterCatalog = new(OnlineSource);
         Install = new(this);
+        Eff = new(this);
         ModToggle = new(this);
         Tracking = new(Repositories);
         OnlineDownloads = new(this);
@@ -84,6 +85,9 @@ internal sealed class AppServices
 
     /// <summary>Enables and disables one Mod for the window, the overlay and shortcuts alike (OV-12).</summary>
     public ModToggleService ModToggle { get; }
+
+    /// <summary>EFF beside EFMI: which repository is whose, and one making way for the other.</summary>
+    public EffService Eff { get; }
 
     /// <summary>Restores a combination preset: preview, take-over, conflicts and the run, asking nothing (OV-25).</summary>
     public CombinationRestoreService CombinationRestore { get; }

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using IntegratedModManager.Core.Eff;
 
 namespace IntegratedModManager.Core.Shortcuts;
 
@@ -114,10 +115,13 @@ public static class ModShortcutScanner
 
         string[] lines = text.Split(["\r\n", "\n"], StringSplitOptions.None);
         var results = new List<DetectedModShortcut>();
+        // In an EFF Mod a shape animation may have its key in its own section.
+        bool eff = EffModManifest.Parse(text) is not null;
         for (int index = 0; index < lines.Length;)
         {
             Match sectionMatch = SectionPattern.Match(lines[index]);
-            if (!sectionMatch.Success || !sectionMatch.Groups["name"].Value.StartsWith("Key", StringComparison.OrdinalIgnoreCase))
+            if (!sectionMatch.Success || !(sectionMatch.Groups["name"].Value.StartsWith("Key", StringComparison.OrdinalIgnoreCase)
+                || (eff && sectionMatch.Groups["name"].Value.StartsWith("ShapeAnimation", StringComparison.Ordinal))))
             {
                 index++;
                 continue;

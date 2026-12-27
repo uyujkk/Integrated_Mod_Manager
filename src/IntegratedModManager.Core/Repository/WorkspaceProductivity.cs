@@ -21,7 +21,7 @@ public sealed class OnlineBrowseSession
         Page = Math.Clamp(Page, 1, 100000), Character = Limit(Character), AuthorId = Math.Max(0, AuthorId),
         AuthorName = Limit(AuthorName), Search = Limit(Search),
         Sort = Sort is "Downloads" or "Likes" or "Views" or "Updated" ? Sort : "Hotness",
-        Layout = Layout == "Grid" ? "Grid" : "List", WorkFilter = Math.Clamp(WorkFilter, 0, 2),
+        Layout = Layout == "Grid" ? "Grid" : "List", WorkFilter = Math.Clamp(WorkFilter, 0, 4),
         Offset = double.IsFinite(Offset) ? Math.Clamp(Offset, 0, 100000000) : 0,
         Anchor = Limit(Anchor), AnchorOffset = double.IsFinite(AnchorOffset) ? Math.Clamp(AnchorOffset, -100000, 100000) : 0
     };

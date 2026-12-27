@@ -1280,11 +1280,14 @@ public sealed partial class WorkspacePage
         // With links, deploying replaces the character's deployed Mod (unless it keeps several); say which one.
         WorkspaceRepository? repository = _services.Repositories.Selected;
         bool links = repository?.UseDirectoryLinks == true;
-        bool several = links && mod is not null && AllowsMultipleMods(repository!, mod.Path);
-        string? replaced = mod is null || !links || ModTone(mod) == ModStateTone.Deployed || several ? null
+        // EFF's copies take each other's place as links do.
+        bool replaces = repository?.ReplacesSameCharacter == true;
+        bool several = replaces && mod is not null && AllowsMultipleMods(repository!, mod.Path);
+        string? replaced = mod is null || !replaces || ModTone(mod) == ModStateTone.Deployed || several ? null
             : RepositoryWorkspacePolicy.ReplacedByDeploy(_services.Workspace.SecondLevelItems.Select(item => (item.Name, ModTone(item))), mod.Name);
         RepositoryDeploymentHintTextBlock.Text = replaced is not null
             ? T("RepositoryWorkspace.DeployReplaces", _services.Workspace.Characters.Selected?.Name ?? string.Empty, replaced)
+            : repository?.IsEff == true ? T(several ? "Eff.DeployHintSeveral" : "Eff.DeployHint")
             : several ? T("RepositoryWorkspace.LinkDeploymentKeepsOtherMods")
             : links ? T("RepositoryWorkspace.LinkDeploymentReplacesTheSameCharacter")
             : T("RepositoryWorkspace.CopyDeploymentKeepsARecoverableBackup");
@@ -1730,6 +1733,7 @@ public sealed partial class WorkspacePage
     private void RefreshRepositoryPickerV4()
     {
         RefreshEndfieldCompatibilityCommand();
+        RefreshLoaderNotice();
         if (RepositoryWorkspacePicker is null) return;
         _refreshingRepositoryPicker = true;
         try

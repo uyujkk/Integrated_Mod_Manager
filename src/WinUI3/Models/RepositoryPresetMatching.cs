@@ -9,6 +9,8 @@ public static class RepositoryPresetMatching
     /// </summary>
     public static bool IsForPreset(WorkspaceRepository repository, RepositoryPresetInfo preset)
     {
+        // An EFF repository is the same game's second one: the preset stands for the first, and XXMI does not start it.
+        if (repository.IsEff) return false;
         string categoryId = repository.OnlineCategoryId?.Trim() ?? string.Empty;
         string gameName = repository.OnlineGameName?.Trim() ?? string.Empty;
         return string.Equals(categoryId, preset.CategoryId, StringComparison.OrdinalIgnoreCase)

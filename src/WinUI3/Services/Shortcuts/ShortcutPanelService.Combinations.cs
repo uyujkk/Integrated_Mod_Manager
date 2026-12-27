@@ -18,7 +18,7 @@ internal sealed partial class ShortcutPanelService
     // Why the preset's values cannot be restored here now; null when they can.
     private string? CombinationValuesBlocked(string? userIni)
         => !_shortcuts.CanRefreshAfterSwitch ? T("Overlay.CombinationValuesUnchecked")
-            : userIni is null || !File.Exists(userIni) ? T("Overlay.CombinationValuesNoFile")
+            : userIni is null || !File.Exists(userIni) ? T(_services.Repositories.Selected?.IsEff == true ? "Eff.NotReady" : "Overlay.CombinationValuesNoFile")
             : !_services.Slots.CanHotReloadLoader ? T("Overlay.CombinationValuesNotArmed")
             : null;
 
@@ -50,7 +50,7 @@ internal sealed partial class ShortcutPanelService
 
         bool changesMods = deployment.InstallSources.Count > 0 || deployment.RemoveTargets.Count > 0;
         lines.Add(changesMods ? T("Overlay.CombinationWill", deployment.InstallSources.Count, deployment.RemoveTargets.Count) : T("Overlay.CombinationModsAlready"));
-        if (changesMods && repository.UseDirectoryLinks)
+        if (changesMods && repository.ReplacesSameCharacter)
         {
             IReadOnlyList<string> several = CharacterSelectionPolicy.SingleSelectionViolations(repository.SourcePath, deployment.DesiredSources,
                 repository.AllowMultipleModsPerCharacter, repository.CharacterSelectionOverrides);

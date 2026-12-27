@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     {
         Dashboard.ActionRequested += OnDashboardActionRequested;
         _services.EndfieldBridge.LogIssue = LogApplicationIssue;
+        _services.Eff.CreateRepositoryAsync = CreateEffRepositoryAsync;
         _services.EndfieldBridge.BusyChanged += (_, _) =>
         {
             if (!_services.IsClosing) _services.Launcher.RefreshBridgeControls();
@@ -35,6 +36,16 @@ public sealed partial class MainWindow
             return;
         }
 
+        // EFF passes over links: the switch goes back, and says why.
+        if (repository.IsEff)
+        {
+            if (!Paths.UseDirectoryLinks) return;
+            _isApplyingRepositoryDeploymentMode = true;
+            Paths.UseDirectoryLinks = false;
+            _isApplyingRepositoryDeploymentMode = false;
+            ShowAppNotification(T("Eff.CopiesOnly"), Microsoft.UI.Xaml.Controls.InfoBarSeverity.Informational);
+            return;
+        }
         repository.UseDirectoryLinks = Paths.UseDirectoryLinks;
         SaveShellConfig();
         _services.Workspace.RefreshCopyStates();
@@ -301,6 +312,7 @@ public sealed partial class MainWindow
                 existing is null ? "" : "",
                 $"GameBanana · {preset.CategoryId}"));
         }
+        if (_services.Eff.Repository is null) choices.Add(new NewRepositoryChoice(EffRepositoryChoice, T("Eff.RepositoryName"), "\uE710", T("Eff.NewRepositoryHint")));
         Dashboard.SetNewRepositoryChoices(choices);
     }
 

@@ -9,6 +9,7 @@ public sealed partial class OnlinePage
     {
         var menu = new MenuFlyout();
         string[] names = [T("AuthorWorkspace.AllOnThisPage"), T("AuthorWorkspace.InstalledOnThisPage"), T("AuthorWorkspace.SavedOnThisPage")];
+        if (ShowsOnlineLoaders) names = [.. names, OnlineWorkFilterName(EffOnlyFilter), OnlineWorkFilterName(EfmiOnlyFilter)];
         for (int i = 0; i < names.Length; i++)
         {
             int value = i;

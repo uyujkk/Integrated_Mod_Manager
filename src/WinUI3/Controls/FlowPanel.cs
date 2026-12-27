@@ -36,8 +36,9 @@ public sealed class FlowPanel : Panel
         double x = 0, y = 0, lineHeight = 0, widest = 0;
         foreach (UIElement child in Children)
         {
-            if (child.Visibility == Visibility.Collapsed) continue;
+            // A hidden child is measured too: WinUI tells the panel that it was shown again only if it had been measured.
             child.Measure(new Size(maxWidth, double.PositiveInfinity));
+            if (child.Visibility == Visibility.Collapsed) continue;
             Size size = child.DesiredSize;
             if (x > 0 && x + size.Width > maxWidth)
             {

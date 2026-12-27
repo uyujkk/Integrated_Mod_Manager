@@ -58,6 +58,8 @@ internal sealed class ShellSettings
 
     public double InstallBackupLimitGb { get; set; } = DefaultInstallBackupLimitGb;
     public bool EnableConflictDetection { get; set; } = true;
+    /// <summary>Endfield Mods of EFMI and of EFF may be on at once. Off: enabling those of one takes out the other's.</summary>
+    public bool AllowBothEndfieldLoaders { get; set; }
     public bool ReduceMotion { get; set; }
     public ThemePreference ThemePreference { get; set; } = ThemePreference.System;
     /// <summary>The theme as read from beta-shell.json, before the window resolves it.</summary>

@@ -1,0 +1,244 @@
+using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Eff;
+using IntegratedModManager.Core.Endfield;
+using IntegratedModManager.Core.Presets;
+
+namespace ModFolderCopier.WinUI;
+
+/// <summary>
+/// Endfield's two loaders side by side. EFMI and EFF each have a repository of their own, so nothing one has is read or
+/// written for the other; this service says which is which, and lets one make way for the other: unless the user allows
+/// both, enabling a Mod of one first takes out the other's, and remembers them.
+/// </summary>
+internal sealed class EffService
+{
+    private readonly AppServices _services;
+
+    public EffService(AppServices services)
+    {
+        _services = services;
+        EffStateEngine.BackupRoot = Path.Combine(AppContext.BaseDirectory, "backups", "eff-state");
+    }
+
+    private string T(string key, params object?[] values) => _services.Language.T(key, values);
+
+    public static bool IsEndfield(WorkspaceRepository? repository)
+        => repository is not null && (repository.IsEff || EndfieldBridgeIntegration.IsEndfield(repository.OnlineCategoryId, repository.OnlineGameName));
+
+    /// <summary>Makes an EFF repository after the setup dialog; the window, which selects it, provides this.</summary>
+    public Func<Task<WorkspaceRepository?>> CreateRepositoryAsync { get; set; } = () => Task.FromResult<WorkspaceRepository?>(null);
+
+    /// <summary>The repository of EFF's Mods, if there is one.</summary>
+    public WorkspaceRepository? Repository => _services.Repositories.Items.FirstOrDefault(item => item.IsEff);
+
+    /// <summary>The setup dialog again for a repository that is there: EFF was installed, moved or repaired since.</summary>
+    public async Task SetUpAsync(WorkspaceRepository repository)
+    {
+        if (await EffSetupDialog.ShowAsync(_services, repository) is not { } setup) return;
+        Apply(repository, setup);
+        if (_services.Repositories.Selected?.Id == repository.Id) (_services.Paths.Source, _services.Paths.Target) = (repository.SourcePath, repository.TargetPath);
+        _services.Configuration.SaveShell(throwOnError: true);
+    }
+
+    public static void Apply(WorkspaceRepository repository, EffSetupResult setup)
+    {
+        Directory.CreateDirectory(setup.SourcePath);
+        repository.SourcePath = setup.SourcePath;
+        // Where plugin\mods leads, when it is a link: the app does not work through one.
+        repository.TargetPath = setup.Found.ModsFolder.Length > 0 ? setup.Found.ModsFolder : setup.Found.ModsPath;
+        repository.PersistentUserIniPath = setup.Found.SettingsFile;
+        repository.EndfieldGamePath = Path.Combine(setup.Found.GameFolder, EffInstallation.GameExecutable);
+    }
+
+    /// <summary>The game's folder, from a repository that knows it or the launcher's usual places; null when neither has it.</summary>
+    public string? FindGameFolder()
+    {
+        IEnumerable<string> known = _services.Repositories.Items.Where(IsEndfield).Select(item => item.EndfieldGamePath);
+        IEnumerable<string> usual = DriveInfo.GetDrives().Where(drive => drive.DriveType == DriveType.Fixed && drive.IsReady)
+            .SelectMany(drive => new[] { @"Hypergryph Launcher\games\Endfield Game", @"Program Files\Hypergryph Launcher\games\Endfield Game",
+                @"GRYPHLINK\games\EndField Game", @"Program Files\GRYPHLINK\games\EndField Game", @"Games\Endfield Game" }
+                .Select(place => Path.Combine(drive.RootDirectory.FullName, place)));
+        return known.Concat(usual).Select(EffInstallation.FindGameFolder).FirstOrDefault(folder => folder is not null);
+    }
+
+    /// <summary>
+    /// Once at the start, before anything reads the folders: puts back a Mod that a reload had taken out when the app was
+    /// closed or stopped in between.
+    /// </summary>
+    public void RecoverInterruptedReloads()
+    {
+        foreach (WorkspaceRepository repository in _services.Repositories.Items.Where(item => item.IsEff && item.TargetPath.Length > 0))
+        {
+            try
+            {
+                int recovered = EffReload.Recover(repository.TargetPath);
+                if (recovered > 0) AppLog.LogApplicationIssue("EFF reload", new IOException($"{recovered} Mod folder(s) of an interrupted reload were put back."));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.LogApplicationIssue("Put back the Mods of an interrupted EFF reload", ex); }
+        }
+    }
+
+    /// <summary>What the loader is called in texts.</summary>
+    public static string LoaderName(WorkspaceRepository repository) => repository.IsEff ? "EFF" : "EFMI";
+
+    /// <summary>EFF as it is in the game folder now. The eff.ini a repository names says where that is.</summary>
+    public static EffInstallation Inspect(WorkspaceRepository repository)
+        => EffInstallation.Inspect(EffStateEngine.Handles(repository.PersistentUserIniPath) ? Path.GetDirectoryName(repository.PersistentUserIniPath)
+            : repository.TargetPath);
+
+    /// <summary>
+    /// The Endfield repositories of the other loader with Mods enabled now, and those Mods. Reads folders only; throws
+    /// when a loader folder cannot be read, since guessing would leave both on.
+    /// </summary>
+    public async Task<IReadOnlyList<(WorkspaceRepository Repository, IReadOnlyList<string> Enabled)>> OtherLoaderInUseAsync(WorkspaceRepository repository)
+    {
+        if (!IsEndfield(repository)) return [];
+        var found = new List<(WorkspaceRepository, IReadOnlyList<string>)>();
+        foreach (WorkspaceRepository other in _services.Repositories.Items.Where(item => item.Id != repository.Id && item.IsEff != repository.IsEff && IsEndfield(item)).ToArray())
+        {
+            if (string.IsNullOrWhiteSpace(other.SourcePath) || string.IsNullOrWhiteSpace(other.TargetPath)
+                || !Directory.Exists(other.SourcePath) || !Directory.Exists(other.TargetPath)) continue;
+            Func<string, string, bool> owns = _services.Install.OwnsCopy(other);
+            IReadOnlyList<string> enabled = await Task.Run(() => ModCombinationDeploymentPolicy.Capture(other.SourcePath, other.TargetPath, owns));
+            _services.Install.SaveCopyRecordsIfChanged();
+            if (enabled.Count > 0) found.Add((other, enabled));
+        }
+        return found;
+    }
+
+    /// <summary>For the overlay, which cannot ask: why Mods of this repository cannot be enabled now; null when they can.</summary>
+    public async Task<string?> BlockedByOtherLoaderAsync(WorkspaceRepository repository)
+    {
+        if (_services.ShellSettings.AllowBothEndfieldLoaders || !IsEndfield(repository)) return null;
+        try
+        {
+            return await OtherLoaderInUseAsync(repository) is [var other, ..]
+                ? T("Eff.OverlayBlocked", LoaderName(other.Repository), LoaderName(repository)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return T("Eff.OtherLoaderUnreadable", ex.Message); }
+    }
+
+    /// <summary>
+    /// Before Mods of <paramref name="repository"/> are enabled: asks, and takes out the other loader's. With both allowed
+    /// it only warns when the other one has a Mod of the same character on. False when the user does not want it, or when
+    /// something could not be taken out: then nothing is to be enabled.
+    /// </summary>
+    public async Task<bool> MakeWayAsync(WorkspaceRepository repository, string? character)
+    {
+        IReadOnlyList<(WorkspaceRepository Repository, IReadOnlyList<string> Enabled)> others;
+        try { others = await OtherLoaderInUseAsync(repository); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            AppLog.LogApplicationIssue("Read the other Endfield loader", ex);
+            await _services.Dialogs.MessageAsync(T("Eff.SwitchTitle", LoaderName(repository)), T("Eff.OtherLoaderUnreadable", ex.Message));
+            return false;
+        }
+        if (others.Count == 0) return true;
+        string otherLoader = LoaderName(others[0].Repository);
+        if (_services.ShellSettings.AllowBothEndfieldLoaders)
+        {
+            string[] same = character is null ? [] : others.SelectMany(other => other.Enabled)
+                .Where(mod => string.Equals(mod.Split('\\', '/')[0], character, StringComparison.OrdinalIgnoreCase)).Select(mod => Path.GetFileName(mod)).ToArray();
+            return same.Length == 0 || await _services.Dialogs.ConfirmAsync(T("Eff.SameCharacterTitle"),
+                T("Eff.SameCharacter", character, otherLoader, string.Join(T("Common.ListSeparator"), same)), T("Eff.EnableAnyway"));
+        }
+        int count = others.Sum(other => other.Enabled.Count);
+        if (!await _services.Dialogs.ConfirmAsync(T("Eff.SwitchTitle", LoaderName(repository)),
+                T("Eff.SwitchBody", LoaderName(repository), string.Join(T("Common.ListSeparator"), others.Select(other => other.Repository.Name)), count, otherLoader),
+                T("Eff.SwitchConfirm", otherLoader))) return false;
+        foreach ((WorkspaceRepository other, IReadOnlyList<string> enabled) in others)
+        {
+            if (await PauseAsync(other, enabled) is not { } problem) continue;
+            await _services.Dialogs.MessageAsync(T("Eff.SwitchTitle", LoaderName(repository)), T("Eff.SwitchFailed", other.Name, problem));
+            return false;
+        }
+        _services.Status.Notify(T("Eff.Paused", otherLoader, count));
+        return true;
+    }
+
+    // The list reaches the settings before the first folder goes, so it is never lost with them. Null when done.
+    private async Task<string?> PauseAsync(WorkspaceRepository repository, IReadOnlyList<string> enabled)
+    {
+        if (_services.DeploymentGate.TryEnter(new DeploymentContext("loader switch", repository.Id, repository.TargetPath)) is not { } lease) return T("Overlay.ToggleBusy");
+        using (lease)
+        {
+            List<string>? before = repository.PausedMods;
+            repository.PausedMods = [.. enabled];
+            try { _services.Configuration.SaveShell(throwOnError: true); }
+            catch (Exception ex)
+            {
+                repository.PausedMods = before;
+                return ex.Message;
+            }
+            CombinationRestoreOutcome outcome = await ApplyAsync(repository, []);
+            if (outcome.Errors.Count == 0) return null;
+            repository.PausedMods = before;
+            _services.Configuration.SaveShell();
+            return string.Join("\n", outcome.Errors);
+        }
+    }
+
+    /// <summary>
+    /// Enables the Mods again that were on when the other loader took over, beside what was enabled since, after the other
+    /// one has made way. A Mod that is gone from the library is left out and named.
+    /// </summary>
+    public async Task ResumeAsync(WorkspaceRepository repository)
+    {
+        if (repository.PausedMods is not { Count: > 0 } paused) return;
+        if (_services.DeploymentGate.TryEnter(new DeploymentContext("loader switch", repository.Id, repository.TargetPath)) is not { } lease)
+        {
+            await _services.Dialogs.MessageAsync(T("Eff.ResumeTitle", LoaderName(repository)), T("Overlay.ToggleBusy"));
+            return;
+        }
+        using (lease)
+        {
+            if (!await MakeWayAsync(repository, null)) return;
+            Func<string, string, bool> owns = _services.Install.OwnsCopy(repository);
+            IReadOnlyList<string> now = await Task.Run(() => ModCombinationDeploymentPolicy.Capture(repository.SourcePath, repository.TargetPath, owns));
+            string[] missing = [.. paused.Where(mod => !Directory.Exists(Path.Combine(repository.SourcePath, mod)))];
+            var wanted = new List<string>(now);
+            foreach (string mod in paused.Except(missing).Except(now, StringComparer.OrdinalIgnoreCase))
+            {
+                string character = mod.Split('\\', '/')[0];
+                bool taken = now.Any(other => string.Equals(other.Split('\\', '/')[0], character, StringComparison.OrdinalIgnoreCase));
+                if (!taken || CharacterSelectionPolicy.AllowsMultiple(character, repository.AllowMultipleModsPerCharacter, repository.CharacterSelectionOverrides)) wanted.Add(mod);
+            }
+            CombinationRestoreOutcome outcome = await ApplyAsync(repository, wanted);
+            if (outcome.Errors.Count > 0)
+            {
+                await _services.Dialogs.MessageAsync(T("Eff.ResumeTitle", LoaderName(repository)), string.Join("\n", outcome.Errors));
+                return;
+            }
+            ForgetPaused(repository);
+            _services.Status.Notify(T("Eff.Resumed", wanted.Count) + (missing.Length > 0
+                ? "\n" + T("Eff.ResumedWithout", string.Join(T("Common.ListSeparator"), missing.Select(Path.GetFileName))) : string.Empty));
+        }
+    }
+
+    public void ForgetPaused(WorkspaceRepository repository)
+    {
+        repository.PausedMods = null;
+        _services.Configuration.SaveShell();
+    }
+
+    // The Mods alone, by the flow presets use: one backup, each folder removed only as backed up, all put back on a failure.
+    private async Task<CombinationRestoreOutcome> ApplyAsync(WorkspaceRepository repository, IReadOnlyList<string> mods)
+    {
+        var profile = new ModConfigurationProfile { RepositoryId = repository.Id, Name = T("Eff.SwitchTitle", LoaderName(repository)), ModRelativePaths = [.. mods] };
+        CombinationRestorePlan plan = await _services.CombinationRestore.PrepareAsync(profile, repository, string.Empty, CombinationRestoreMode.ModsOnly) with { IsSaved = false };
+        if (plan.Preview.CanRestore) return await _services.CombinationRestore.RunAsync(plan);
+        return new(false, false, 0, 0, null, string.Empty,
+            [.. plan.Preview.Issues.Select(issue => CombinationRestoreDialog.IssueText(_services, issue.Code) + (issue.Subject.Length > 0 ? " · " + issue.Subject : string.Empty))]);
+    }
+
+    /// <summary>Why a Mod cannot go into this repository's loader; null when it can or when nothing tells.</summary>
+    public string? DoesNotFit(WorkspaceRepository repository, string modPath)
+    {
+        if (!IsEndfield(repository)) return null;
+        if (!ModLoaderDetection.Fits(ModLoaderDetection.OfFolder(modPath), repository.IsEff))
+            return T(repository.IsEff ? "Eff.EfmiModInEff" : "Eff.EffModInEfmi", Path.GetFileName(modPath));
+        if (!repository.IsEff) return null;
+        EffModManifest[] old = [.. EffModManifest.FindRoots(modPath).Select(EffModManifest.Read).OfType<EffModManifest>().Where(mod => mod.NeedsConversion)];
+        return old.Length > 0 ? T("Eff.OldFormat", Path.GetFileName(modPath), old[0].Format) : null;
+    }
+}

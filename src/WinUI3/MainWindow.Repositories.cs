@@ -105,6 +105,11 @@ public sealed partial class MainWindow
     {
         try
         {
+            if (presetId == EffRepositoryChoice)
+            {
+                await CreateEffRepositoryAsync();
+                return;
+            }
             RepositoryPresetInfo? preset = BuiltInRepositories.Presets.FirstOrDefault(item =>
                 string.Equals(item.Id, presetId, StringComparison.OrdinalIgnoreCase));
             if (preset is null)
@@ -155,6 +160,32 @@ public sealed partial class MainWindow
         {
             ReportUiActionFailure("OnRepositoryPresetClicked", ex);
         }
+    }
+
+    private const string EffRepositoryChoice = "endfield-eff";
+
+    // EFF's Mods in a repository of their own, after the dialog that also helps to install EFF.
+    private async Task<WorkspaceRepository?> CreateEffRepositoryAsync()
+    {
+        if (await EffSetupDialog.ShowAsync(_services, null) is not { } setup) return null;
+        SaveSelectedRepositoryFromInputs();
+        RepositoryPresetInfo game = BuiltInRepositories.Presets.First(item => item.Id == "endfield");
+        var repository = new WorkspaceRepository
+        {
+            Name = T("Eff.RepositoryName"), ModLoader = WorkspaceRepository.EffLoader,
+            OnlineSourceSite = DefaultOnlineSourceSite, OnlineGameName = game.DisplayNameEn, OnlineCategoryId = game.CategoryId, WikiUrl = game.WikiUrl
+        };
+        EffService.Apply(repository, setup);
+        _services.Repositories.Items.Add(repository);
+        SelectRepository(repository.Id);
+        ResetOnlineRepositoryContext();
+        ApplySelectedRepositoryToInputs();
+        SaveConfig();
+        SaveShellConfig();
+        RefreshDashboard();
+        RefreshRepositoryActionButtons();
+        ShowAppNotification(T("Repositories.Created", repository.Name));
+        return repository;
     }
 
     private void OpenRepositoryWiki(WorkspaceRepository repository)

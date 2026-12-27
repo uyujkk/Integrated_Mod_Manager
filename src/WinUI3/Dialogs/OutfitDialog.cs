@@ -58,7 +58,9 @@ internal sealed class OutfitDialog
         _values = new CheckBox { Content = T("Outfits.IncludeValues"), IsEnabled = hasUserIni, IsChecked = hasUserIni && (existing?.IncludesPersistentState ?? true), Margin = new Thickness(0, 8, 0, 0) };
         AutomationProperties.SetAutomationId(_values, "OutfitIncludeValuesCheckBox");
         content.Children.Add(_values);
-        content.Children.Add(new TextBlock { Text = hasUserIni ? T("Outfits.ValuesHint") : T("Outfits.NoUserIni"), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .7 });
+        bool eff = services.Repositories.Selected?.IsEff == true;
+        string valuesHint = hasUserIni ? T(eff ? "Eff.ValuesHint" : "Outfits.ValuesHint") : T(eff ? "Eff.NoValues" : "Outfits.NoUserIni");
+        content.Children.Add(new TextBlock { Text = valuesHint, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .7 });
 
         Dialog = new ContentDialog
         {

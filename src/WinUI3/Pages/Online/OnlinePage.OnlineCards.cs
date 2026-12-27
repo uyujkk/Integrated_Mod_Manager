@@ -582,7 +582,11 @@ public sealed partial class OnlinePage
         view.Author.Content = CreateOnlineAuthorLink(mod);
         view.PointerEntered += (_, _) => AnimateOnlineModCardHover(view.Card, true);
         view.PointerExited += (_, _) => AnimateOnlineModCardHover(view.Card, false);
-        TrackOnlineCardMetrics(view, () => UpdateOnlineTileMetrics(model));
+        TrackOnlineCardMetrics(view, () =>
+        {
+            UpdateOnlineTileMetrics(model);
+            ApplyOnlineLoader(model);
+        });
         TrackOnlineTileState(view, $"{T("OnlineCards.Updated")} {mod.UpdatedAt:yyyy-MM-dd}");
         return view;
     }

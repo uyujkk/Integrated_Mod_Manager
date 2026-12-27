@@ -37,7 +37,11 @@ public sealed partial class OnlinePage
                     if (item.Mod.ItemId <= 0)
                         throw new InvalidDataException(T("BatchDownloads.TheSiteEntryIDIsMissing"));
                     var mod = await _services.OnlineDownloads.RefreshOnlineModDownloadInfoAsync(item.Mod, endfield, cancellation.Token, requireDownloadInfo: true);
-                    rows.Add(new(mod, _services.OnlineDownloads.GetCharacterFolderAliases(mod).ToArray(), null));
+                    // A batch has one destination; what is for the other loader is downloaded on its own, where it can be asked.
+                    bool fits = !endfield || IntegratedModManager.Core.Eff.ModLoaderDetection.Fits(
+                        _services.OnlineDownloads.Loaders.KindOf(mod.ItemId) ?? IntegratedModManager.Core.Eff.ModLoaderKind.Unknown, repository.IsEff);
+                    rows.Add(new(mod, _services.OnlineDownloads.GetCharacterFolderAliases(mod).ToArray(),
+                        fits ? null : T(repository.IsEff ? "Eff.BatchIsEfmi" : "Eff.BatchIsEff")));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { rows.Add(new(item.Mod, [], ex.Message)); }
