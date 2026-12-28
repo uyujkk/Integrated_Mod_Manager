@@ -518,11 +518,7 @@ public sealed class ShortcutActionTests
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);
 
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
-    private static extern bool SystemParametersInfo(uint action, uint parameter, out uint value, uint change);
-
-    // One turn right after the pointer came can be lost on a busy computer; a user would turn the wheel again. When no turn
-    // helps, the message says where Windows sends the wheel (2: to the window under the pointer).
+    // One turn right after the pointer came can be lost on a busy computer; a user would turn the wheel again.
     private static void TurnWheel(System.Drawing.Point place, int lines, Func<bool> done, string what, Func<string> state)
     {
         for (int turn = 0; turn < 8; turn++)
@@ -536,9 +532,7 @@ public sealed class ShortcutActionTests
                 Thread.Sleep(100);
             }
         }
-        const uint GetWheelRouting = 0x201C;
-        string routing = SystemParametersInfo(GetWheelRouting, 0, out uint value, 0) ? value.ToString() : "unknown";
-        throw new TimeoutException($"{what}: {state()}, pointer {Mouse.Position}, wheel routing {routing}");
+        throw new TimeoutException($"{what}: {state()}, pointer {Mouse.Position}");
     }
 
     // Picture mode (slots not shown as text only): the overlay's slots are portrait cards of 150 x 200 DIP. Asked for by a
@@ -578,7 +572,11 @@ public sealed class ShortcutActionTests
         Assert.Contains(overlay.FindAllDescendants(cf => cf.ByName("● Everyday").And(cf.ByControlType(ControlType.Button))),
             button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is null);
 
-        double Left() => battle!.Properties.BoundingRectangle.Value.X;
+        // Watched on the second card. The slots are sorted as the system's language does, so on an English system Battle comes
+        // first, and UI Automation gives only the visible part of a card: at the row's edge its left side never moves.
+        AutomationElement casual = overlay.FindAllDescendants(cf => cf.ByName("Casual").And(cf.ByControlType(ControlType.Button)))
+            .First(button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is not null);
+        double Left() => casual.Properties.BoundingRectangle.Value.X;
         double left = Left();
         var middle = new System.Drawing.Point((int)(image.X + image.Width / 2), (int)(image.Y + image.Height / 2));
         TurnWheel(middle, -1, () => Left() < left - 20, "the cards slid with the wheel", () => $"left {left} -> {Left()}");
