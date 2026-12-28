@@ -19,11 +19,15 @@ internal sealed class TestTargetWindow : IDisposable
     /// shown over it, as in a game that turns the view with the mouse. <paramref name="program"/> is a copy of PowerShell with a
     /// game's name, for what looks at the game's process.
     /// </summary>
-    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null, System.Drawing.Size? client = null)
+    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null, System.Drawing.Size? client = null, bool chords = false)
     {
         string logKeys = keyLog is null ? string.Empty
             : $"$k = New-Object IO.StreamWriter (New-Object IO.FileStream ('{keyLog}', [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite, Delete')); "
             + "$k.AutoFlush = $true; $f.KeyPreview = $true; $f.Add_KeyDown({ $k.WriteLine([string]$_.KeyCode) }); ";
+        if (chords) logKeys = logKeys.Replace("[string]$_.KeyCode", "([string]$_.Modifiers + '/' + [string]$_.KeyCode)");
+        // The synthetic Form has a system menu that eats the next chord after an Alt tap.
+        // Leave the KeyDown log intact and suppress only the Forms menu on this game stand-in.
+        if (chords) logKeys += "$f.Add_KeyDown({ if ($_.KeyCode -eq 'Menu') { $_.Handled = $true } }); $f.Add_KeyUp({ if ($_.KeyCode -eq 'Menu') { $_.Handled = $true } }); ";
         // F10 opens a plain window's menu, which then takes the next F10 for itself; a game has none.
         logKeys += "$f.KeyPreview = $true; $f.Add_KeyDown({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); $f.Add_KeyUp({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); ";
         string paint = picture is null ? string.Empty

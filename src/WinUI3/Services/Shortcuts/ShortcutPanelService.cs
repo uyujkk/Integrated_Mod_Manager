@@ -69,6 +69,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         _overlay = new ShortcutOverlayController(_shortcuts, _services.Language, _services.Appearance, this, dispatcher);
         _services.Overlay = _overlay;
         _shortcuts.ActionRequested += OnShortcutPageRequested;
+        _shortcutInput.WaitingForRelease += () => _shortcuts.StatusText = T("ShortcutInput.SendsOnRelease");
     }
 
     /// <summary>The overlay's controller, for the slot and picture services.</summary>
@@ -399,11 +400,22 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             if (!Directory.Exists(_shortcuts.LoadedPath) || Path.GetFileName(_shortcuts.LoadedPath).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(T("ShortcutPanel.TheModFolderChangedReloadIt"));
             if (!ShortcutKeyPlan.TryCreate(shortcut.RawKey, out var plan)) return true;
+            string? warning = null;
+            if (_services.Repositories.Selected is { IsEff: true } repository)
+            {
+                string path = _shortcuts.LoadedPath;
+                string mods = repository.TargetPath;
+                var shared = await Task.Run(() => ModShortcutScanner.SharedEffBindings(mods, plan!));
+                if (_services.IsClosing || !_shortcuts.InputEnabled || target != _shortcuts.SelectedTarget
+                    || repository != _services.Repositories.Selected || path != _shortcuts.LoadedPath || mods != repository.TargetPath) return false;
+                if (shared.Count > 0)
+                    warning = T("Eff.SharedBinding", shortcut.Shortcut, string.Join(", ", shared));
+            }
             int hold = shortcut.Behavior.Equals("hold", StringComparison.OrdinalIgnoreCase)
                 ? _shortcuts.HoldMilliseconds
                 : _shortcuts.TapMilliseconds;
-            string report = await _shortcutInput.SendAsync(target, plan!, hold, _shortcuts.InputMode, _services.Language.Current);
-            if (!_services.IsClosing) _shortcuts.StatusText = shortcut.Shortcut + " · " + report;
+            string report = await _shortcutInput.SendAsync(target, plan!, hold, _shortcuts.InputMode, _services.Language.Current, _windowHandle);
+            if (!_services.IsClosing) _shortcuts.StatusText = warning is null ? shortcut.Shortcut + " · " + report : warning + " · " + report;
             return true;
         }
         catch (Exception ex)

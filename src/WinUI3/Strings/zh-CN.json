@@ -2322,6 +2322,8 @@
   "ShortcutInput.TargetUnreadable": "目标以管理员权限运行（终末地需要管理员权限），普通权限的管理器发送的按键会被 Windows 静默丢弃。请点击“以管理员身份重启管理器”。",
   "ShortcutInput.CannotFocusTarget": "无法激活目标窗口，请先切换到游戏。",
   "ShortcutInput.ReleaseKeysFirst": "请先松开键盘上的按键。",
+  "Eff.SharedBinding": "{0} 由多个已启用的 Mod 共用（{1}），可能同时触发。",
+  "ShortcutInput.SendsOnRelease": "松开 Alt 等按键就会发送。",
   "ShortcutInput.NumLockNeeded": "扫描码小键盘数字需要 Num Lock 开启，请点击“切换 Num Lock”或改用虚拟键模式。",
   "ShortcutInput.FocusChanged": "焦点发生变化，已释放按键。",
   "ShortcutInput.AcceptedObserved": "Windows 已接收，已观察到按下状态；游戏响应待确认。",

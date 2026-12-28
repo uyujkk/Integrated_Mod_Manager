@@ -2322,6 +2322,8 @@
   "ShortcutInput.TargetUnreadable": "The target runs as administrator (Endfield requires it); input from a non-elevated manager is silently dropped. Click \"Restart manager as administrator\".",
   "ShortcutInput.CannotFocusTarget": "Cannot focus the target window; switch to the game first.",
   "ShortcutInput.ReleaseKeysFirst": "Release the keyboard keys first.",
+  "Eff.SharedBinding": "Enabled Mods share {0} ({1}) and may respond together.",
+  "ShortcutInput.SendsOnRelease": "Goes out as soon as you let go of Alt or the other keys.",
   "ShortcutInput.NumLockNeeded": "Scan-code numpad digits need Num Lock on. Click \"Toggle Num Lock\" or use virtual keys.",
   "ShortcutInput.FocusChanged": "Focus changed; keys released.",
   "ShortcutInput.AcceptedObserved": "Windows accepted the input and the key-down state was observed; the game response is unverified.",

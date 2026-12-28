@@ -134,6 +134,50 @@ public sealed class ShortcutActionTests
         finally { File.Delete(log); }
     }
 
+    // Keep the pointer gesture held until both clicks have actually arrived with exactly the requested modifiers.
+    [Theory]
+    [InlineData("h", "None/H")]
+    [InlineData("ctrl l", "Control/L")]
+    [InlineData("alt 5", "Alt/D5")]
+    public void Overlay_ClicksWorkBeforeAltIsReleased(string binding, string expected)
+    {
+        string log = Path.Combine(Path.GetTempPath(), "imm-ui-keys-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            using var target = TestTargetWindow.Start(keyLog: log, chords: true);
+            using AppSession app = AppSession.Configured((shell, session) =>
+            {
+                OverlaySamples.Apply(shell, session);
+                foreach (string root in new[] { @"ModRepository\TestCharacter", @"Loader\Mods" })
+                {
+                    string ini = Path.Combine(session.TestData, root, "TestModA", "mod.ini");
+                    File.WriteAllText(ini, File.ReadAllText(ini).Replace("key = h", "key = " + binding));
+                }
+            }).Start();
+            Window overlay = OpenOverlay(app);
+            ArmOnTestWindow(overlay);
+            string key = binding.Split(' ')[^1].ToUpperInvariant();
+            AutomationElement hair = AppSession.FindIn(overlay, cf => cf.ByControlType(ControlType.Button).And(cf.ByName(key + " · ", FlaUI.Core.Definitions.PropertyConditionFlags.MatchSubstring)), "the binding");
+            Keyboard.Press(VirtualKeyShort.ALT);
+            try
+            {
+                hair.Patterns.Invoke.Pattern.Invoke();
+                hair.Patterns.Invoke.Pattern.Invoke();
+                Assert.True(SpinWait.SpinUntil(() => TestTargetWindow.KeysIn(log).Count(line => line == expected) >= 2, 5000), "Received " + string.Join(", ", TestTargetWindow.KeysIn(log)) + " " + StatusText(overlay));
+                Thread.Sleep(500);
+                Assert.True((GetAsyncKeyState(0x12) & 0x8000) != 0, "Alt must still be down");
+                Assert.DoesNotContain("error:", StatusText(overlay), StringComparison.Ordinal);
+            }
+            finally { Keyboard.Release(VirtualKeyShort.ALT); }
+            Thread.Sleep(400);
+            Assert.Equal([expected, expected], TestTargetWindow.KeysIn(log).Where(line => line.EndsWith(expected[expected.IndexOf('/')..], StringComparison.Ordinal)));
+            app.AssertNoErrors();
+        }
+        finally { File.Delete(log); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
     // OV-03: the Mods, Presets and Keys pages share the Mod, the window and sending at the top. Switching pages, also in
     // the compact view, changes none of them, choosing a Mod on the Mods page deploys nothing, and the keys still send.
     [Fact]

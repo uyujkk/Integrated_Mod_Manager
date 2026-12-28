@@ -141,7 +141,8 @@ public static class ModShortcutScanner
             {
                 behavior = InferBehavior(body, section);
             }
-            string target = InferTarget(body, section);
+            // An EFF Mod may name the switch; its variable is often only a number.
+            string target = eff && ReadSetting(body, "label") is { Length: > 0 } label ? label : InferTarget(body, section);
             foreach (string rawKey in ReadSettings(body, "key"))
             {
                 string shortcut = NormalizeKeyExpression(rawKey);
@@ -159,6 +160,21 @@ public static class ModShortcutScanner
         }
 
         return results;
+    }
+
+    /// <summary>EFF receives one global chord. List the loaded manifests sharing it, ignoring modifier order.</summary>
+    public static IReadOnlyList<string> SharedEffBindings(string modsFolder, ShortcutKeyPlan requested)
+    {
+        var matches = new List<string>();
+        foreach (string root in EffModManifest.FindLoaded(modsFolder))
+        {
+            string path = Path.Combine(root, EffModManifest.FileName);
+            if (new FileInfo(path).Length > 4L * 1024 * 1024) continue;
+            if (ParseFile(path).Any(binding => ShortcutKeyPlan.TryCreate(binding.RawKey, out var other)
+                && other!.Keys[^1] == requested.Keys[^1] && other.Keys.Order().SequenceEqual(requested.Keys.Order())))
+                matches.Add(Path.GetRelativePath(modsFolder, root));
+        }
+        return matches.Count > 1 ? matches : [];
     }
 
     private static IReadOnlyList<DetectedModShortcut> ParseFile(string iniPath)

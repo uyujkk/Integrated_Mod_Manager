@@ -267,6 +267,9 @@ internal sealed partial class SlotService(AppServices services)
             string reason = T("Eff.ReloadKeyUnsupported", key.Expression ?? string.Empty);
             return (new(HotApplyStage.Failed, subject, HotApplyFailure.Error, reason), reason);
         }
+        // Before the Mod is taken out: it should not be missing for as long as the user holds Alt.
+        try { await _shortcutInput.WaitForReleaseAsync(target, plan, _services.Language.Current); }
+        catch (InvalidOperationException ex) { return (new(HotApplyStage.Failed, subject, HotApplyFailure.KeyNotSent, ex.Message), T("HotReload.KeyNotSent", ex.Message)); }
         EffReloadResult answer = await EffReload.ReadValuesAgainAsync(settings, files, async _ =>
         {
             await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);

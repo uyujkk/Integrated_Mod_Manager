@@ -57,6 +57,19 @@ public sealed class EffTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
+    [Fact]
+    public void SharedBindingsCheckOnlyLoadedEffModsAndRespectTheWholeChord()
+    {
+        string mods = Path.GetDirectoryName(Deployed())!;
+        Mod(Deployed(), Ini.Replace("Ctrl+1", "CTRL+SHIFT+1"));
+        Mod(Deployed(".hidden"), Ini.Replace("Ctrl+1", "CTRL+SHIFT+1"));
+        Mod(Deployed("Other"));
+        Assert.True(ShortcutKeyPlan.TryCreate("CTRL+SHIFT+1", out var keys));
+        Assert.Empty(ModShortcutScanner.SharedEffBindings(mods, keys!));
+        Mod(Deployed("Hat"), Ini.Replace("Ctrl+1", "Shift+Ctrl+1").Replace("Test_Coat", "Test_Hat"));
+        Assert.Equal(["Coat", "Hat"], ModShortcutScanner.SharedEffBindings(mods, keys!).Order());
+    }
+
     private string Anchor => Path.Combine(_root, "plugin", "eff.ini");
 
     private string Deployed(string name = "Coat") => Path.Combine(_root, "plugin", "mods", name);
@@ -444,6 +457,14 @@ public sealed class EffTests : IDisposable
         TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(backup, Deployed(), _ => throw new IOException("in use"));
         Assert.True(removal.Removed && Directory.Exists(removal.LeftAt));
         Assert.Empty(EffModManifest.FindLoaded(mods));
+    }
+
+    [Fact]
+    public void ASwitchIsCalledWhatTheModCallsIt()
+    {
+        string ini = Ini.Replace("type=cycle\n", "type=cycle\nlabel=skirt\n").Replace("type=cycle\r\n", "type=cycle\r\nlabel=skirt\r\n");
+        Assert.Equal("skirt", ModShortcutScanner.ParseText(ini).Single(item => item.Section == "KeyStyle").Target);
+        Assert.Equal("style", ModShortcutScanner.ParseText(Ini).Single(item => item.Section == "KeyStyle").Target);
     }
 
     [Theory]
