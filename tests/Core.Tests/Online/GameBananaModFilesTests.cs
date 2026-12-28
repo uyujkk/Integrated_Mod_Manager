@@ -68,7 +68,9 @@ public sealed class GameBananaModFilesTests
         Assert.Null(files.KindOf(1));
         Assert.Equal((ModLoaderKind.Eff, ModLoaderKind.Eff), (files.KindOf(2)!.Value, files.KindOf(3)!.Value));
         Assert.Equal((4, 4), (site.Asked.Count, files.Asked));
-        await files.LookAsync(client, mods);
+        // Without the day it is looked at, and it alone is still unknown.
+        using var again = new HttpClient(new Site(url => url.Contains("Core/Item/Data") ? "[" + Mod(Dated("11", start.AddDays(-1))) + "]" : "A/meshes/Body.effres"));
+        await files.LookAsync(again, mods);
         Assert.Equal(ModLoaderKind.Eff, files.KindOf(1));
     }
 

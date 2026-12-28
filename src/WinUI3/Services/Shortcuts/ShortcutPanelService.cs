@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Shortcuts;
