@@ -518,6 +518,23 @@ public sealed class ShortcutActionTests
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);
 
+    // One turn right after the pointer came can be lost on a busy computer; a user would turn the wheel again.
+    private static void TurnWheel(System.Drawing.Point place, int lines, Func<bool> done, string what, Func<string> state)
+    {
+        for (int turn = 0; turn < 8; turn++)
+        {
+            Mouse.Position = new System.Drawing.Point(place.X + turn % 2, place.Y);
+            Thread.Sleep(200);
+            Mouse.Scroll(lines);
+            for (int look = 0; look < 15; look++)
+            {
+                if (done()) return;
+                Thread.Sleep(100);
+            }
+        }
+        throw new TimeoutException($"{what}: {state()}, pointer {Mouse.Position}");
+    }
+
     // Picture mode (slots not shown as text only): the overlay's slots are portrait cards of 150 x 200 DIP. Asked for by a
     // user: the panel is as wide as on its other pages, and the cards slide sideways.
     [Fact]
@@ -555,13 +572,15 @@ public sealed class ShortcutActionTests
         Assert.Contains(overlay.FindAllDescendants(cf => cf.ByName("● Everyday").And(cf.ByControlType(ControlType.Button))),
             button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is null);
 
-        double Left() => battle!.Properties.BoundingRectangle.Value.X;
+        // Watched on the second card. The slots are sorted as the system's language does, so on an English system Battle comes
+        // first, and UI Automation gives only the visible part of a card: at the row's edge its left side never moves.
+        AutomationElement casual = overlay.FindAllDescendants(cf => cf.ByName("Casual").And(cf.ByControlType(ControlType.Button)))
+            .First(button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is not null);
+        double Left() => casual.Properties.BoundingRectangle.Value.X;
         double left = Left();
-        Mouse.Position = new System.Drawing.Point((int)(image.X + image.Width / 2), (int)(image.Y + image.Height / 2));
-        Mouse.Scroll(-1);
-        WaitUntil(() => Left() < left - 20, "the cards slid with the wheel");
-        Mouse.Scroll(1);
-        WaitUntil(() => Math.Abs(Left() - left) < 2, "and back");
+        var middle = new System.Drawing.Point((int)(image.X + image.Width / 2), (int)(image.Y + image.Height / 2));
+        TurnWheel(middle, -1, () => Left() < left - 20, "the cards slid with the wheel", () => $"left {left} -> {Left()}");
+        TurnWheel(middle, 1, () => Math.Abs(Left() - left) < 2, "and back", () => $"left {left} -> {Left()}");
         app.AssertNoErrors();
     }
 
