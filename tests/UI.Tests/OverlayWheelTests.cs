@@ -317,8 +317,9 @@ public sealed class OverlayWheelTests
             MoveMouse(1, 3, 3, 0, 0);
             WaitUntil(() => CursorFlags() == 0, "the pointer is hidden", () => State(app));
             AutomationElement wheel = Hold(app);
-            Rectangle box = wheel.BoundingRectangle;
-            Assert.InRange(box.X + box.Width / 2, 600, 760);
+            Rectangle box = wheel.BoundingRectangle, game = TestTargetWindow.Bounds;
+            int middle = game.X + game.Width / 2;
+            Assert.InRange(box.X + box.Width / 2, middle - 20, middle + 20);
             void Move(int y)
             {
                 for (int step = 0; step < 10; step++)

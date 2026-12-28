@@ -366,7 +366,9 @@ public sealed class PluginTests
         });
         InstallFiles(app);
         Start(app);
-        app.Find("LoaderMenuButton", TimeSpan.FromSeconds(20));
+        // The Repositories page opens instead, without the menu of Endfield's loaders.
+        app.Find("AllCharactersButton", TimeSpan.FromSeconds(20));
+        Assert.False(app.Shows("LoaderMenuButton"));
         Assert.False(app.Shows("ConvertNavButton"));
         Assert.False(app.Shows("ConvertStartButton"));
     }

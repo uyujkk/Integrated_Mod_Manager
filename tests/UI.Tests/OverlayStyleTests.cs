@@ -44,9 +44,13 @@ public sealed class OverlayStyleTests
         foreach (int x in left ? new[] { corner.X, corner.X + size.Width - 1 } : [corner.X + size.Width - 1])
         {
             Color seen = now.GetPixel(x, corner.Y), behind = before.GetPixel(x, corner.Y);
-            Assert.True(seen == behind, $"{style}: {seen} instead of {behind} at {x}, {corner.Y}");
+            Assert.True(seen == behind || style == "glass" && InShadow(seen, behind), $"{style}: {seen} instead of {behind} at {x}, {corner.Y}");
         }
     }
+
+    // Windows rounds the glass and lays its own faint shadow around it: a little darker than before, never lighter.
+    private static bool InShadow(Color seen, Color behind)
+        => new[] { behind.R - seen.R, behind.G - seen.G, behind.B - seen.B }.All(darker => darker is >= 0 and <= 10);
 
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Rectangle box);
@@ -62,7 +66,7 @@ public sealed class OverlayStyleTests
             (new Point(x, ball.Bottom + 2), new Point(x, ball.Bottom + 14)) })
         {
             Color seen = screen.GetPixel(near.X, near.Y), behind = screen.GetPixel(far.X, far.Y);
-            Assert.True(Math.Abs(seen.R - behind.R) + Math.Abs(seen.G - behind.G) + Math.Abs(seen.B - behind.B) < 90, $"{seen} at {near} beside the ball at {ball}, {behind} further out");
+            Assert.True(Math.Abs(seen.R - behind.R) + Math.Abs(seen.G - behind.G) + Math.Abs(seen.B - behind.B) < 45, $"{seen} at {near} beside the ball at {ball}, {behind} further out");
         }
     }
 

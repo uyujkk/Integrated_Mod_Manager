@@ -75,6 +75,10 @@ internal sealed class TestTargetWindow : IDisposable
         SetWindowPos(window, -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
 
+    /// <summary>Where it is on the screen. It opens larger where Windows scales the display.</summary>
+    public static System.Drawing.Rectangle Bounds
+        => GetWindowRect(FindWindowW(null, Title), out System.Drawing.Rectangle box) ? System.Drawing.Rectangle.FromLTRB(box.X, box.Y, box.Width, box.Height) : default;
+
     public static bool IsInFront => GetForegroundWindow() == FindWindowW(null, Title);
 
     /// <summary>The window in front: its title, class and process, for a failed test's message.</summary>
@@ -101,6 +105,8 @@ internal sealed class TestTargetWindow : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string? className, string title);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    // Gives left, top, right and bottom, in this order.
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out System.Drawing.Rectangle box);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint window, System.Text.StringBuilder text, int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint window, System.Text.StringBuilder text, int length);

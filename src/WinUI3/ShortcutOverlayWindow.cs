@@ -145,8 +145,9 @@ internal sealed class ShortcutOverlayWindow : Window
     }
 
     // The frame around the content is not drawn by the system, and shows what is behind the window. Only glass needs the
-    // system's, which rounds what is blurred behind it, as long as there is a blur.
-    private bool OwnFrame => skin is not null && (glass is not { Blurs: true } || !RoundsWindows);
+    // system's, which rounds what is blurred behind it, as long as there is a blur and the panel is shown: around the ball the
+    // system would draw the panel's shadow.
+    private bool OwnFrame => skin is not null && (glass is not { Blurs: true } || !RoundsWindows || skin.Root.Visibility == Visibility.Collapsed);
 
     // A style draws its own edge, so the system draws none. In the system's frame the window's first line has a title bar's
     // colour, even with nothing left of the title bar: it takes the panel's.
@@ -818,7 +819,9 @@ internal sealed class ShortcutOverlayWindow : Window
     {
         if (skin is null || skin.Root.Visibility == (on ? Visibility.Visible : Visibility.Collapsed)) return;
         skin.Root.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        if (glass is not null) SystemBackdrop = on ? glass : new TransparentBackdrop();
+        if (glass is null) return;
+        SystemBackdrop = on ? glass : new TransparentBackdrop();
+        PaintFrame();
     }
 
     /// <summary>The app's theme changed: the controls follow it and the panel takes the theme's base colour.</summary>
