@@ -36,9 +36,9 @@ public sealed class PluginTests
                 Console.WriteLine("{\"progress\": 40, \"text\": \"Working on it\"}");
                 Thread.Sleep(1500);
                 while (File.Exists(Path.Combine(value("--data"), "hold"))) Thread.Sleep(50);
-                if (value("--mod").EndsWith("TestModA")) { Console.WriteLine("{\"result\": \"failed\", \"text\": \"This one cannot be converted\", \"detail\": \"made up\"}"); return 1; }
+                if (value("--mod").EndsWith("TestModA") && Array.IndexOf(a, "care=careful") < 0) { Console.WriteLine("{\"result\": \"failed\", \"text\": \"This one cannot be converted\", \"detail\": \"made up\", \"hints\": \"care=careful other=x\"}"); return 1; }
                 string made = Path.Combine(value("--out"), "made"); Directory.CreateDirectory(made);
-                File.WriteAllText(Path.Combine(made, "mod.ini"), "[Mod]\nformat=3\nid=made\ncontrols=ini\n\n[ReplaceMade]\ntarget.path=assets/a.prefab\ntarget.asset=Made\n");
+                File.WriteAllText(Path.Combine(made, "mod.ini"), "[Mod]\nformat=3\nid=made\ncontrols=ini\n\n[ReplaceMade]\ntarget.path=assets/a.prefab\ntarget.asset=Made\n\n[KeySwitch1]\nkey=ALT+1\ntype=cycle\n$coat=0,1\nlabel=toggle_1\n\n[Parameter_coat]\nvariable=$coat\ndefault=0\npersist=true\n");
                 Console.WriteLine("{\"result\": \"partly\", \"text\": \"Converted, but without 1 switch\", \"folder\": \"" + made.Replace("\\", "/") + "\"}");
                 return 0;
             }
@@ -68,7 +68,12 @@ public sealed class PluginTests
             ["protocol"] = 1, ["id"] = Id, ["version"] = "1.0.0", ["program"] = "test-plugin.exe",
             ["name"] = new JsonObject { ["en-US"] = "Test plugin" }, ["text"] = new JsonObject { ["en-US"] = "Makes EFF Mods of EFMI Mods, for this test." },
             ["credits"] = new JsonArray(new JsonObject { ["name"] = "Test Studio", ["author"] = "Somebody", ["license"] = "AGPL-3.0", ["url"] = "https://github.com/somebody/test" }),
-            ["actions"] = new JsonArray(new JsonObject { ["id"] = "convert", ["on"] = "mod", ["from"] = "efmi", ["to"] = "eff", ["label"] = new JsonObject { ["en-US"] = "Convert for the test" } })
+            ["actions"] = new JsonArray(new JsonObject { ["id"] = "convert", ["on"] = "mod", ["from"] = "efmi", ["to"] = "eff", ["label"] = new JsonObject { ["en-US"] = "Convert for the test" },
+                ["options"] = new JsonArray(new JsonObject
+                {
+                    ["id"] = "care", ["name"] = new JsonObject { ["en-US"] = "Care" }, ["text"] = new JsonObject { ["en-US"] = "How careful it is." },
+                    ["choices"] = new JsonArray(new JsonObject { ["value"] = "usual", ["name"] = new JsonObject { ["en-US"] = "Usual" } }, new JsonObject { ["value"] = "careful", ["name"] = new JsonObject { ["en-US"] = "Careful" } })
+                }) })
         };
         using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
         {
@@ -85,8 +90,12 @@ public sealed class PluginTests
         File.WriteAllText(index, fixtures.ToJsonString());
     }
 
+    // The plugin as if it had been installed before.
+    private static void InstallFiles(AppSession app)
+        => ZipFile.ExtractToDirectory(Path.Combine(app.TestData, "OnlineFixtures", "plugin.zip"), Directory.CreateDirectory(Path.Combine(app.AppFolder, "cache", "plugins", "installed", Id)).FullName);
+
     // An EFMI repository, which is shown, and one of EFF.
-    private static AppSession WithBothLoaders(out string library)
+    private static AppSession WithBothLoaders(out string library, Action<JsonObject>? more = null)
     {
         string eff = string.Empty;
         AppSession app = AppSession.Configured((shell, session) =>
@@ -105,6 +114,7 @@ public sealed class PluginTests
             });
             shell["CurrentPrimarySection"] = "plugins";
             AddPlugin(session);
+            more?.Invoke(shell);
         });
         library = eff;
         return app;
@@ -309,9 +319,11 @@ public sealed class PluginTests
         Start(app);
         string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, app.Text(key), values);
 
-        // The plugin is installed from here, and says what it still needs.
+        // The page is there once the plugin is, and says what that still needs.
+        AutomationElement install = app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20));
+        Assert.False(app.Shows("ConvertNavButton"));
+        AppSession.Invoke(install);
         AppSession.Invoke(app.Find("ConvertNavButton", TimeSpan.FromSeconds(20)));
-        AppSession.Invoke(app.Find("ConvertPluginInstall", TimeSpan.FromSeconds(20)));
         app.FindByName(Format("Convert.FirstTime", "2.0"), TimeSpan.FromSeconds(20));
         app.FindByName("OtherMod");
         app.FindByName("TestModA");
@@ -333,6 +345,118 @@ public sealed class PluginTests
         WaitUntil(() => File.Exists(Path.Combine(library, "OtherCharacter", "OtherMod", "mod.ini")), "the Mod");
         app.FindByName(app.Text("RepositoryWorkspace.NoMatchingModsTryAnotherSearch"), TimeSpan.FromSeconds(10));
         app.Capture("convert-done");
+
+        // Without the plugin the page goes again.
+        AppSession.Invoke(app.Find("PluginsNavButton"));
+        AppSession.Invoke(app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(10)));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
+        WaitUntil(() => !app.Shows("ConvertNavButton"), "the page is gone");
+    }
+
+    [Fact]
+    public void AnotherGameHasNoConvertPage()
+    {
+        using AppSession app = WithBothLoaders(out _, shell =>
+        {
+            JsonObject other = shell["Repositories"]![0]!.DeepClone().AsObject();
+            (other["Id"], other["Name"], other["OnlineGameName"], other["OnlineCategoryId"]) = ("ui-other", "Another game", "Another Game", "1");
+            other.Remove("EndfieldGamePath");
+            shell["Repositories"]!.AsArray().Add(other);
+            (shell["SelectedRepositoryId"], shell["CurrentPrimarySection"]) = ("ui-other", "convert");
+        });
+        InstallFiles(app);
+        Start(app);
+        app.Find("LoaderMenuButton", TimeSpan.FromSeconds(20));
+        Assert.False(app.Shows("ConvertNavButton"));
+        Assert.False(app.Shows("ConvertStartButton"));
+    }
+
+    [Fact]
+    public void AnAssistantReadsTheFailureAndConvertsAgainOnceTheUserAgreed()
+    {
+        using AppSession app = WithBothLoaders(out string library, shell => shell["CurrentPrimarySection"] = "convert");
+        InstallFiles(app);
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "tool"), "x");
+        Start(app);
+        using var assistant = new Assistant(app);
+        Assert.Contains("Convert page", assistant.Call("conversion_status", new()), StringComparison.Ordinal);
+        AppSession.ScrollIntoView(app.Find("ConvertAiSwitch", TimeSpan.FromSeconds(20)));
+        app.Find("ConvertAiSwitch").AsToggleButton().Toggle();
+        app.Find("ConvertAiCopyButton", TimeSpan.FromSeconds(5));
+        app.Capture("convert-ai");
+
+        Assert.Contains("\"careful\"", assistant.Call("conversion_status", new()), StringComparison.Ordinal);
+        JsonObject Convert(string value) => new() { ["mod"] = "TestCharacter/TestModA", ["reason"] = "Try it", ["options"] = new JsonObject { ["care"] = value } };
+        Assert.Contains("must be one of", assistant.Call("convert_mod", Convert("--other")), StringComparison.Ordinal);
+        Assert.Contains("no such Mod", assistant.Call("convert_mod", new() { ["mod"] = "../TestModA", ["reason"] = "x" }), StringComparison.Ordinal);
+
+        // Declined, nothing is made.
+        Task<string> asked = Task.Run(() => assistant.Call("convert_mod", Convert("usual")));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("CloseButton")), "decline");
+        Assert.Contains("declined", asked.Result, StringComparison.Ordinal);
+
+        // Agreed, it fails, the plugin suggests an option, and with that it works without another question.
+        asked = Task.Run(() => assistant.Call("convert_mod", Convert("usual")));
+        app.FindByName(app.Text("Ai.ConvertTitle"), TimeSpan.FromSeconds(10));
+        app.Capture("convert-ai-question");
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("PrimaryButton")), "agree");
+        Assert.Contains("carried out", asked.Result, StringComparison.Ordinal);
+        string failed = assistant.Call("read_conversion", new() { ["job"] = 1 });
+        Assert.Contains("made up", failed, StringComparison.Ordinal);
+        Assert.Contains("care=careful", failed, StringComparison.Ordinal);
+        app.Find("ConvertHint_care", TimeSpan.FromSeconds(10));
+        assistant.Call("convert_mod", Convert("careful"));
+        Assert.Contains("\"finished\":true", assistant.Call("read_conversion", new() { ["job"] = 2 }), StringComparison.Ordinal);
+        string made = Path.Combine(library, "TestCharacter", "TestModA", "mod.ini");
+        Assert.True(File.Exists(made));
+
+        // The switches of what it made: shown before they are changed, and put back.
+        string before = File.ReadAllText(made);
+        var change = new JsonObject { ["mod"] = "TestCharacter/TestModA", ["reason"] = "Clearer", ["changes"] = new JsonArray(new JsonObject { ["switch"] = "KeySwitch1", ["name"] = "Coat", ["key"] = "CTRL+J" }) };
+        asked = Task.Run(() => assistant.Call("change_mod_settings", change));
+        app.FindByName(app.Text("Ai.ChangeTitle"), TimeSpan.FromSeconds(10));
+        app.Capture("convert-ai-change");
+        Assert.Equal(before, File.ReadAllText(made));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("PrimaryButton")), "apply");
+        Assert.Contains("carried out", asked.Result, StringComparison.Ordinal);
+        Assert.Contains("key=CTRL+J", File.ReadAllText(made), StringComparison.Ordinal);
+        asked = Task.Run(() => assistant.Call("restore_mod_settings", new() { ["mod"] = "TestCharacter/TestModA" }));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("PrimaryButton")), "restore");
+        Assert.Contains("carried out", asked.Result, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllText(made));
+    }
+
+    // An assistant's program: starts the app's tools and speaks with them.
+    private sealed class Assistant : IDisposable
+    {
+        private readonly Process _process;
+        private int _id;
+
+        public Assistant(AppSession app)
+        {
+            var utf8 = new System.Text.UTF8Encoding(false);
+            _process = Process.Start(new ProcessStartInfo(Path.Combine(app.AppFolder, "ModFolderCopier.WinUI.exe"), "--ai-tools")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardInputEncoding = utf8, StandardOutputEncoding = utf8
+            })!;
+        }
+
+        public string Call(string tool, JsonObject arguments)
+        {
+            int id = ++_id;
+            _process.StandardInput.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = arguments.DeepClone() } }.ToJsonString());
+            _process.StandardInput.Flush();
+            JsonNode answer = JsonNode.Parse(_process.StandardOutput.ReadLine() ?? throw new InvalidOperationException("no answer"))!;
+            Assert.Equal(id, answer["id"]!.GetValue<int>());
+            return answer["result"]!["content"]![0]!["text"]!.GetValue<string>();
+        }
+
+        public void Dispose()
+        {
+            _process.StandardInput.Close();
+            if (!_process.WaitForExit(5000)) _process.Kill();
+            _process.Dispose();
+        }
     }
 
     [Fact]

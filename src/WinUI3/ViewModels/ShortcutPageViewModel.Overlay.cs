@@ -14,7 +14,8 @@ internal enum OverlayPage
 {
     Mods,
     Presets,
-    Keys
+    Keys,
+    Performance
 }
 
 /// <summary>A portrait in the game's squad bar that has no name yet, and its picture to ask with.</summary>

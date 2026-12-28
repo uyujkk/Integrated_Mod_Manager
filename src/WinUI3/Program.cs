@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using IntegratedModManager.Core.Ai;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
 using IntegratedModManager.EndfieldLaunch;
@@ -30,6 +31,9 @@ public static class Program
         // The check of EFF Mods in a process of its own; like a launch request it shows no window.
         if (args.Length > 0 && args[0] == EffTools.CheckVerb) return EffTools.RunCheck(args);
 
+        // The tools for an AI assistant: started by its program, without a window, and answered by the app that runs.
+        if (args.Length > 0 && args[0] == AiToolServer.Verb) return RunAiTools();
+
         XamlCheckProcessRequirements();
         WinRT.ComWrappersSupport.InitializeComWrappers();
         WaitForRestartedInstance(args);
@@ -45,6 +49,17 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(context);
             new App();
         });
+        return 0;
+    }
+
+    private static int RunAiTools()
+    {
+        var encoding = new System.Text.UTF8Encoding(false);
+        using var input = new StreamReader(Console.OpenStandardInput(), encoding);
+        using var output = new StreamWriter(Console.OpenStandardOutput(), encoding);
+        string pipe = AiToolPipe.NameFor(AppContext.BaseDirectory);
+        using IDisposable ending = AiToolPipe.WhenAskedToEnd(pipe, () => Environment.Exit(0));
+        AiToolServer.RunAsync(input, output, typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0", (tool, arguments, stop) => AiToolPipe.CallAsync(pipe, tool, arguments, stop)).GetAwaiter().GetResult();
         return 0;
     }
 

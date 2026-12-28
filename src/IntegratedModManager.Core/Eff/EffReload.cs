@@ -206,7 +206,7 @@ public static partial class EffReload
 
     private static long LengthOf(string path) => new FileInfo(path) is { Exists: true } file ? file.Length : 0;
 
-    private static string ReadFrom(string path, long from)
+    internal static string ReadFrom(string path, long from)
     {
         try
         {

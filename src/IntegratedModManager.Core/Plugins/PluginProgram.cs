@@ -27,6 +27,12 @@ public sealed record PluginAnswer(int? Progress, string Text, string Result, str
     /// <summary>A line for the log the user can watch.</summary>
     public string Log { get; init; } = string.Empty;
 
+    /// <summary>The last lines of the program it works with, when that failed.</summary>
+    public string Output { get; init; } = string.Empty;
+
+    /// <summary>Choices ("option=value") that may help, when it failed.</summary>
+    public IReadOnlyList<string> Hints { get; init; } = [];
+
     /// <summary>The answer to "state": the programs it works with. Null when the plugin does not know the question.</summary>
     public IReadOnlyList<PluginModule>? Modules { get; init; }
 
@@ -45,7 +51,8 @@ public sealed record PluginAnswer(int? Progress, string Text, string Result, str
             (int step, int steps) = (Number("step"), Number("steps"));
             return new(progress, Value("text"), Value("result"), Value("detail"), Value("folder"), ready, Value("question"))
             {
-                Step = step <= steps ? step : 0, Steps = step <= steps ? steps : 0, Log = Value("log"),
+                Step = step <= steps ? step : 0, Steps = step <= steps ? steps : 0, Log = Value("log"), Output = Value("output"),
+                Hints = [.. Value("hints").Split(' ', StringSplitOptions.RemoveEmptyEntries)],
                 Modules = root.TryGetProperty("modules", out JsonElement modules) && modules.ValueKind == JsonValueKind.Array
                     ? [.. PluginInfo.Items(root, "modules").Select(module => new PluginModule(PluginInfo.String(module, "name"), PluginInfo.String(module, "version"), PluginInfo.String(module, "newest"))).Where(module => module.Name.Length > 0)] : null
             };

@@ -72,7 +72,7 @@
                     <NavigationViewItem x:Name="OnlineNavButton" Tag="Online">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE774;" /></NavigationViewItem.Icon>
                     </NavigationViewItem>
-                    <!-- Shown once there is an Arknights: Endfield repository, whose Mods come in two kinds. -->
+                    <!-- Shown while a repository of Arknights: Endfield is chosen, whose Mods come in two kinds, and the plugin is installed. -->
                     <NavigationViewItem x:Name="ConvertNavButton" Tag="Convert" Visibility="Collapsed">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE8AB;" /></NavigationViewItem.Icon>
                     </NavigationViewItem>

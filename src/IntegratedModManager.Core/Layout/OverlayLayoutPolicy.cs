@@ -121,6 +121,22 @@ public static class OverlayLayoutPolicy
         => game is { Width: > 0, Height: > 0 } window && displays.Count > 0 && DisplayOf(displays, window) is { } display ? display : primary;
 
     /// <summary>
+    /// Where the panel goes when it lies over another window it must not cover, moved as little as possible; null when it
+    /// does not touch it, or fits nowhere beside it.
+    /// </summary>
+    public static WindowRect? StayClear(WindowRect window, WindowRect other, WindowRect workArea, int gap)
+    {
+        if (window.X >= other.X + other.Width || other.X >= window.X + window.Width || window.Y >= other.Y + other.Height || other.Y >= window.Y + window.Height) return null;
+        WindowRect[] places =
+        [
+            window with { Y = other.Y + other.Height + gap }, window with { Y = other.Y - gap - window.Height },
+            window with { X = other.X - gap - window.Width }, window with { X = other.X + other.Width + gap }
+        ];
+        WindowRect[] free = [.. places.Where(place => Contains(workArea, place)).OrderBy(place => Math.Abs(place.X - window.X) + Math.Abs(place.Y - window.Y))];
+        return free.Length > 0 ? free[0] : null;
+    }
+
+    /// <summary>
     /// The panel moved back where it can be reached after the displays changed (one unplugged, a resolution or work
     /// area change), keeping its size where it fits: into the display it is mostly on, or, when it is on none, to the
     /// most recent placement on a connected display, else the default spot on <paramref name="fallback"/>. Null when

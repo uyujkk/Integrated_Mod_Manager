@@ -19,7 +19,7 @@ The left navigation contains, from top to bottom:
 | Search | Opens the search (`Ctrl+K`): in the detailed style it lists every feature and where it is, and takes you there; it also searches the pages and the current repository's characters and Mods, or runs Import Mod and Refresh repository. Core and common features carry a label, and **Close** beside the search box closes it without `Esc` |
 | Dashboard | The current repository's status and counts, paths, a character overview, repository cards and quick actions; create or switch repositories; Endfield launch method |
 | Repositories | Characters, the Mod list and details; Files, Covers and combination presets; deployment, previews, shortcut notes and state slots |
-| Convert | Turns EFMI Mods into EFF ones; shown once there is an Endfield repository |
+| Convert | Turns EFMI Mods into EFF ones; shown while an Endfield repository is chosen and the converter plugin is installed |
 | Online | Browse GameBanana by character; a details drawer shows images, requirements and installed status, then download |
 | Updates | Tracked Mods, download history, install safety and install backups; the entry shows how many updates there are |
 | Shortcuts | Click to send a Mod's keys, open the always-on-top overlay, follow the active character |
@@ -175,12 +175,18 @@ EFF and EFMI use different Mod formats. Keep your EFMI repository and choose **E
 
 To convert older EFMI Mods, follow these steps.
 
-1. Open **Convert** in the side bar and install **EFMI Mods to EFF** under **What the conversion uses**, on the right.
+1. Install **EFMI Mods to EFF** on the **Plugins** page. The side bar then shows **Convert** while an Endfield repository is chosen.
 2. The EFMI Mods of all characters are listed on the left. Tick the ones you want and press **Convert the … selected**. You can also right-click a Mod on **Repositories** and select **Convert to EFF**, or choose it under **Batch**. The first conversion asks before downloading Endfield Studio and its tools. Allow about 330 MB for the download, or 100 MB when Blender 5.2 is installed already, and 2 to 3 GB on disk.
 3. The right side shows which Mod is being converted, the step, the time spent and a running log. It goes on when you leave the page, and **Downloads** at the bottom left shows it too. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
 4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. Use the right-click action to make another copy.
 
 **Clashing keys**: some EFMI Mods are switched in a menu of their own. After a conversion each switch has a key, such as Ctrl+Shift+1 or Alt+5. In the open world most of these are the game's shortcuts too, so pressing them also dodges or uses a skill. Click the switch on the overlay with Alt held, which sends none of these keys; to use the keyboard, open a menu or the character page first.
+
+**Options**: *Highlights* and *Fade when switching* count for every later conversion, also from the right-click menu and in a batch. Use the *Options for problems* only when a conversion failed or a Mod looks wrong. When the error of a failed conversion points at an option, the page offers a button that changes it and tries again.
+
+**AI assistant**: off by default. Turn it on, press **Copy the connection settings**, and paste them into an AI program on this computer that supports MCP. The AI can read conversion errors, try again with other options, and change the names, keys and defaults of a converted Mod's switches. You confirm conversions and changes in a dialog. One approval covers up to three attempts for that Mod. The settings are backed up before a change and can be restored. The manager opens no network port, but the AI you connect sees Mod names, logs and switch settings, and a cloud AI uploads them. Without MCP, **Copy the diagnosis** gives you the error to paste into any AI.
+
+**The overlay's Performance page** is there while an EFF repository is chosen. From EFF's log, every 30 seconds, it shows the average FPS, the frame times and the time EFF itself takes. Export a report on the performance page of EFF's panel to see video memory, memory and what each Mod takes as well. For live figures use EFF's own small monitor window, which the overlay keeps clear of when it opens.
 
 **What the conversion uses** names the version of the plugin and of each tool. Newer ones can be fetched there; otherwise the tools update themselves with the next conversion.
 

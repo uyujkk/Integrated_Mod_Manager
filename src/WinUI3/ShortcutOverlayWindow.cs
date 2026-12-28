@@ -222,6 +222,17 @@ internal sealed class ShortcutOverlayWindow : Window
             AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, toolbar ? CurrentBounds().Height : moved.Height)); // One row stays one.
     }
 
+    /// <summary>Moves the panel off EFF's small performance window, which would cover it; where nothing else fits, it stays.</summary>
+    public void StayClearOfEffMonitor()
+    {
+        if (closed || ball is not null || toolbar) return;
+        nint monitor = FindWindowW("EFF_MiniPerfHud", null);
+        if (monitor == 0 || !IsWindowVisible(monitor) || !GetWindowRect(monitor, out Rect rect)) return;
+        WindowRect bounds = CurrentBounds();
+        if (OverlayLayoutPolicy.StayClear(bounds, new WindowRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top), CurrentDisplay(bounds).WorkArea, 8) is { } moved)
+            AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, moved.Height));
+    }
+
     /// <summary>The user moved or resized the panel: its place on that display, to remember (last used first).</summary>
     public event Action<WindowRect, OverlayDisplay, double>? PlacementChanged;
 
@@ -944,6 +955,8 @@ internal sealed class ShortcutOverlayWindow : Window
     private delegate nint SubclassProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string className, string? title);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }

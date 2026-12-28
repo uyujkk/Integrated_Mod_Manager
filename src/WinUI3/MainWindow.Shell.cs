@@ -49,6 +49,9 @@ public sealed partial class MainWindow
     {
         // What the click must show at once: the page and the navigation's selection, in this frame. The refreshes
         // below used to run first and held the selection back by 50-100 ms on every switch (J8 follow-up).
+        // The Convert page is there only for a game with both kinds of Mods, and with its plugin.
+        if (_shell.CurrentSection == PrimarySection.Convert && !_services.Plugins.CanConvertIn(_services.Repositories.Selected))
+            _shell.CurrentSection = EffService.IsEndfield(_services.Repositories.Selected) ? PrimarySection.Plugins : PrimarySection.Repository;
         ShowPage(GetPage(_shell.CurrentSection));
         RefreshPrimaryNavigationVisuals();
         RefreshPageHint();
@@ -148,7 +151,7 @@ public sealed partial class MainWindow
             PrimarySection.Shortcuts => _shortcutsPage = new ShortcutsPage(_services),
             PrimarySection.Settings => new SettingsPage(_services),
             PrimarySection.Plugins => new PluginsPage(_services),
-            PrimarySection.Convert => new ConvertPage(_services) { OpenPlugins = () => NavigateToPrimarySection(PrimarySection.Plugins) },
+            PrimarySection.Convert => new ConvertPage(_services) { OpenPlugins = () => NavigateToPrimarySection(PrimarySection.Plugins), SaveSettings = () => SaveShellConfig() },
             PrimarySection.Online => CreateOnlinePage(),
             PrimarySection.Repository => CreateWorkspacePage(),
             _ => throw new ArgumentOutOfRangeException(nameof(section), section, null)
@@ -327,6 +330,14 @@ public sealed partial class MainWindow
         UpdatesNavInfoBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // Another repository or plugin: the Convert page may come or go, and whoever is on it goes elsewhere.
+    private void OnConversionMayHaveChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_services.IsClosing) return;
+        if (_shell.CurrentSection == PrimarySection.Convert && !_services.Plugins.CanConvertIn(_services.Repositories.Selected)) ApplyShellState(refreshRepository: false);
+        else RefreshPrimaryNavigationVisuals();
+    });
+
     // The navigation view shows the current page as its selected item.
     private void RefreshPrimaryNavigationVisuals()
     {
@@ -341,7 +352,7 @@ public sealed partial class MainWindow
             PrimarySection.Settings => SettingsNavButton,
             _ => DashboardNavButton
         };
-        ConvertNavButton.Visibility = _shell.CurrentSection == PrimarySection.Convert || _services.Repositories.Items.Any(EffService.IsEndfield) ? Visibility.Visible : Visibility.Collapsed;
+        ConvertNavButton.Visibility = _services.Plugins.CanConvertIn(_services.Repositories.Selected) ? Visibility.Visible : Visibility.Collapsed;
         if (!ReferenceEquals(ShellNavigationView.SelectedItem, item)) ShellNavigationView.SelectedItem = item;
     }
 
@@ -515,6 +526,7 @@ public sealed partial class MainWindow
         _services.IsClosing = true;
         _onlineView?.FinishClosing();
         _services.OnlineDownloads.DownloadActions.CancelPreparation();
+        _services.AiTools.Shutdown();
         _services.Plugins.Shutdown();
         foreach (DownloadTaskItem task in _services.Downloads.Tasks.Where(task => DownloadProgressPolicy.IsActive(task.State)))
             if (task.Session?.CanCancel != false) task.Cancellation.Cancel();

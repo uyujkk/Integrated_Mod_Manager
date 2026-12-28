@@ -152,6 +152,9 @@ internal sealed class ConfigurationService(AppServices services)
                 "presets" => RepositoryWorkspaceView.Presets,
                 _ => RepositoryWorkspaceView.List
             };
+            _services.AiTools.Set(config?.AiTools == true);
+            _services.Plugins.Choices.Clear();
+            foreach ((string option, string value) in config?.PluginChoices ?? []) _services.Plugins.Choices[option] = value;
             _services.Workspace.ModList.CoverSize = config?.WorkspaceCoverSize switch
             {
                 "small" => RepositoryCoverSize.Small,
@@ -561,6 +564,8 @@ internal sealed class ConfigurationService(AppServices services)
                 InterfaceDensity = Settings.InterfaceDensity == InterfaceDensity.Compact ? "compact" : "comfortable",
                 OnlineCardLayout = _services.Online.Page.CardLayoutMode == OnlineCardLayoutMode.Grid ? "grid" : "list",
                 RepositoryWorkspaceView = _services.Workspace.ModList.View.ToString().ToLowerInvariant(),
+                AiTools = _services.AiTools.Enabled,
+                PluginChoices = _services.Plugins.Choices.Count == 0 ? null : new(_services.Plugins.Choices),
                 WorkspaceCoverSize = _services.Workspace.ModList.CoverSize.ToString().ToLowerInvariant(),
                 WorkspaceCharacterWidth = _services.Workspace.ModList.CharacterPaneWidth,
                 WorkspaceDetailWidth = _services.Workspace.ModList.DetailPaneWidth,

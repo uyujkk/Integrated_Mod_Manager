@@ -68,6 +68,7 @@ public sealed partial class WorkspacePage
         Add("Folder", "\uE838", T("LoaderMenu.Folder"), () => Show(() => _services.Dialogs.OpenDirectory(Paths.Target.Trim(), T("LoaderMenu.Folder")))).IsEnabled = Directory.Exists(Paths.Target.Trim());
         Add("Links", "\uE71B", T("LoaderMenu.Links"), () => Show(() => _host.ShowFeature("DeployMode")));
         menu.Items.Add(new MenuFlyoutSeparator());
+        // Without the plugin this leads to where it is installed.
         Add("Convert", "\uE8AB", T("LoaderMenu.Convert"), () => Show(() => _host.Open(PrimarySection.Convert)));
         if (repository.IsEff)
         {

@@ -55,7 +55,7 @@
                                     </Grid>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{x:Bind Character}" Style="{StaticResource CaptionTextStyle}" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{x:Bind Details, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" MaxLines="1" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                     <Border Grid.Column="2" Style="{StaticResource StatusBadgeBorderStyle}" VerticalAlignment="Center" Visibility="{x:Bind StateVisibility, Mode=OneWay}">
                                         <TextBlock Style="{StaticResource StatusBadgeTextStyle}" Text="{x:Bind State, Mode=OneWay}" />
@@ -92,7 +92,31 @@
                             </Grid>
                             <TextBlock x:Name="ConvertJobHint" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
                             <ContentControl x:Name="ConvertJobHost" HorizontalContentAlignment="Stretch" IsTabStop="False" />
+                            <StackPanel x:Name="ConvertHints" Spacing="6" />
                             <StackPanel x:Name="ConvertResults" Spacing="6" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="ConvertOptionsCard" Style="{StaticResource CardBorderStyle}" Padding="14">
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Name="ConvertOptionsTitle" Style="{StaticResource SectionTitleTextStyle}" />
+                            <StackPanel x:Name="ConvertOptions" Spacing="10" />
+                            <Expander x:Name="ConvertRepairs" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel x:Name="ConvertRepairOptions" Spacing="10" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="ConvertAiCard" Style="{StaticResource CardBorderStyle}" Padding="14">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ConvertAiTitle" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                                <ToggleSwitch x:Name="ConvertAiSwitch" Grid.Column="1" MinWidth="0" OnContent="" OffContent="" Toggled="OnAiToggled" />
+                            </Grid>
+                            <TextBlock x:Name="ConvertAiText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                            <Button x:Name="ConvertAiCopyButton" Click="OnAiCopyClicked" Style="{StaticResource SecondaryButtonStyle}" />
                         </StackPanel>
                     </Border>
                     <Border x:Name="ConvertModulesCard" Style="{StaticResource CardBorderStyle}" Padding="14">
@@ -110,6 +134,7 @@
                             <ProgressBar x:Name="ConvertModulesBar" Visibility="Collapsed" />
                             <TextBlock x:Name="ConvertModulesText" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                             <StackPanel x:Name="ConvertModules" Spacing="6" />
+                            <TextBlock x:Name="ConvertStorageText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

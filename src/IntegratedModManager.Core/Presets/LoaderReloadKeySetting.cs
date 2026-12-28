@@ -35,6 +35,13 @@ public sealed record LoaderReloadKeySetting(LoaderReloadKeyStatus Status, string
         return setting.Status == LoaderReloadKeyStatus.NotSet ? Parse("[Hotkeys]\nreload=F10", "[Hotkeys]", "reload") : setting;
     }
 
+    /// <summary>The key that opens EFF's own panel, in eff.ini [Hotkeys]; Insert when the file does not name one, as in EFF itself.</summary>
+    public static LoaderReloadKeySetting ParseEffPanel(string? effIni)
+    {
+        LoaderReloadKeySetting setting = Parse(effIni, "[Hotkeys]", "gui");
+        return string.IsNullOrEmpty(effIni) || setting.Status == LoaderReloadKeyStatus.NotSet ? Parse("[Hotkeys]\ngui=INSERT", "[Hotkeys]", "gui") : setting;
+    }
+
     private static LoaderReloadKeySetting Parse(string? d3dxIni, string wantedSection, string wantedKey)
     {
         if (d3dxIni is null) return new(LoaderReloadKeyStatus.NoFile, null, null);

@@ -7,7 +7,19 @@ namespace IntegratedModManager.Core.Plugins;
 public sealed record PluginCredit(string Name, string Author, string License, string Url);
 
 /// <summary>What a plugin does with a Mod: takes one of a loader and makes one of another.</summary>
-public sealed record PluginAction(string From, string To, IReadOnlyDictionary<string, string> Label);
+public sealed record PluginAction(string From, string To, IReadOnlyDictionary<string, string> Label)
+{
+    /// <summary>What the user can choose for it.</summary>
+    public IReadOnlyList<PluginOption> Options { get; init; } = [];
+}
+
+/// <summary>A choice of a plugin's action, one of a few values. The first one is used unless the user picks another.</summary>
+/// <param name="Text">What it does, in a sentence.</param>
+public sealed record PluginOption(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Text, IReadOnlyList<(string Value, IReadOnlyDictionary<string, string> Name)> Choices)
+{
+    /// <summary>Only for a Mod that failed or looks wrong; kept apart from the usual ones.</summary>
+    public bool Repair { get; init; }
+}
 
 /// <summary>What a plugin says of itself in its plugin.json, and the plugin list says of it before it is installed.</summary>
 /// <param name="Program">The program in the plugin's folder. It is started on its own and never loaded into this app.</param>
@@ -28,8 +40,13 @@ public sealed partial record PluginInfo(string Id, Version Version, string Progr
         return new(id, version, program, name, Texts(root, "text"),
             [.. Items(root, "credits").Select(item => new PluginCredit(String(item, "name"), String(item, "author"), String(item, "license"), String(item, "url")))
                 .Where(credit => credit.Name.Length > 0 && credit.Url.StartsWith("https://", StringComparison.Ordinal))],
-            [.. Items(root, "actions").Where(item => String(item, "on") == "mod").Select(item => new PluginAction(String(item, "from"), String(item, "to"), Texts(item, "label"))).Where(action => action.Label.Count > 0)]);
+            [.. Items(root, "actions").Where(item => String(item, "on") == "mod").Select(item => new PluginAction(String(item, "from"), String(item, "to"), Texts(item, "label")) { Options = Options(item) }).Where(action => action.Label.Count > 0)]);
     }
+
+    private static PluginOption[] Options(JsonElement action)
+        => [.. Items(action, "options").Select(item => new PluginOption(String(item, "id"), Texts(item, "name"), Texts(item, "text"),
+                [.. Items(item, "choices").Select(choice => (Value: String(choice, "value"), Name: Texts(choice, "name"))).Where(choice => ValuePattern().IsMatch(choice.Value) && choice.Name.Count > 0)]) { Repair = item.TryGetProperty("repair", out JsonElement repair) && repair.ValueKind == JsonValueKind.True })
+            .Where(option => ValuePattern().IsMatch(option.Id) && option.Name.Count > 0 && option.Choices.Count > 1)];
 
     /// <summary>The text of a language of the app ("zh", "en", "ru"), else the English one.</summary>
     public static string Pick(IReadOnlyDictionary<string, string> texts, string language)
@@ -43,11 +60,14 @@ public sealed partial record PluginInfo(string Id, Version Version, string Progr
         => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out JsonElement list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : [];
 
     private static Dictionary<string, string> Texts(JsonElement parent, string name)
-        => parent.TryGetProperty(name, out JsonElement texts) && texts.ValueKind == JsonValueKind.Object
+        => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out JsonElement texts) && texts.ValueKind == JsonValueKind.Object
             ? texts.EnumerateObject().Where(text => text.Value.ValueKind == JsonValueKind.String).ToDictionary(text => text.Name, text => text.Value.GetString()!, StringComparer.OrdinalIgnoreCase) : [];
 
     [GeneratedRegex("^[a-z][a-z0-9-]{1,39}$", RegexOptions.CultureInvariant)]
     private static partial Regex IdPattern();
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,29}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ValuePattern();
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,59}\.exe$", RegexOptions.CultureInvariant)]
     private static partial Regex ProgramPattern();

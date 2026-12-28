@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private static readonly HashSet<string> FocusOnlyFeatures = new(StringComparer.Ordinal)
     {
         "Deploy", "DeleteMod", "SeveralMods", "SaveSlot", "RestoreLoader", "ApplyPreset", "ModKeys", "Rollback", "Elevate",
-        "ClearSignIn", "Feedback"
+        "ClearSignIn", "Feedback", "Convert"
     };
 
     // Picked in the search: go to the page, make it ready, and point at the place. The first time a feature is picked it

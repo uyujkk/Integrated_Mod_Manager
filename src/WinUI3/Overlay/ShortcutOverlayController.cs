@@ -233,6 +233,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Window.ShowPanel(Animate);
             _shortcuts.OverlayVisible = true;
             Refresh(bindingsChanged: true);
+            // Once it is as tall as it will be: EFF's small performance window lies above every other and lets clicks through.
+            if (_actions.UsesEff) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => Window?.StayClearOfEffMonitor());
             // The first time the panel opens, a short tour of what switching a Mod takes (once the parts are laid out).
             if (first) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, StartFirstGuide);
             // Mods may have been enabled or disabled since the list was read.
@@ -777,6 +779,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _buttonList = new StackPanel { Spacing = 6 };
         main.Children.Add(_buttonList);
         _scroll = AddPage(pages, OverlayPage.Keys, main, "OverlayMainScroll");
+        AddPage(pages, OverlayPage.Performance, BuildPerformancePage(), "OverlayPerformanceScroll");
+        if (Page == OverlayPage.Performance && !_actions.UsesEff) ShowPage(OverlayPage.Mods);
         SelectPageItem();
 
         // ---- Footer: a failure the user should act on, on every page.
@@ -893,6 +897,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         }
         finally { _syncing = false; }
         UpdateTitle(current);
+        UpdatePerformanceTab();
         UpdateStatus();
         UpdateHotApply();
         UpdateModsPage(_shortcuts.ModOptions as ShortcutModOption[] ?? [], current);

@@ -358,6 +358,9 @@ internal sealed class AppUpdateService(AppServices services)
                 return false;
             }
 
+            // An assistant's program may keep the app's file in use, and the update would then change nothing.
+            IntegratedModManager.Core.Ai.AiToolPipe.AskToEnd(IntegratedModManager.Core.Ai.AiToolPipe.NameFor(AppContext.BaseDirectory));
+
             string updaterCopy = Path.Combine(Path.GetTempPath(), $"IntegratedModManagerUpdateAgent-{Guid.NewGuid():N}.exe");
             File.Copy(updaterSource, updaterCopy, overwrite: true);
 

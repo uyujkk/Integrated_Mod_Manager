@@ -33,13 +33,19 @@ internal sealed partial class ShortcutOverlayController
         {
             (OverlayPage.Mods, T("Overlay.PageMods"), "OverlayModsTab"),
             (OverlayPage.Presets, T("Overlay.PagePresets"), "OverlayPresetsTab"),
-            (OverlayPage.Keys, T("Overlay.PageKeys"), "OverlayKeysTab")
+            (OverlayPage.Keys, T("Overlay.PageKeys"), "OverlayKeysTab"),
+            (OverlayPage.Performance, T("Overlay.PagePerformance"), "OverlayPerformanceTab")
         })
         {
             var item = new SelectorBarItem { Text = text, Tag = page, AllowFocusOnInteraction = false, Foreground = TextBrush };
             AutomationProperties.SetAutomationId(item, id);
             if (Look.Style is OverlayStyle.Industrial or OverlayStyle.Heavy) FillWhenChosen(item);
             if (Look.Style is OverlayStyle.Heavy) (item.Margin, item.FontFamily, item.Background) = (new Thickness(0, 0, 2, 0), OverlayConsole.Lettering, Look.BlockBrush);
+            if (page == OverlayPage.Performance)
+            {
+                _performanceTab = item;
+                item.Visibility = _actions.UsesEff ? Visibility.Visible : Visibility.Collapsed;
+            }
             bar.Items.Add(item);
         }
         bar.SelectionChanged += (_, _) =>
@@ -98,6 +104,7 @@ internal sealed partial class ShortcutOverlayController
             scroll.Visibility = key == page ? Visibility.Visible : Visibility.Collapsed;
         SelectPageItem();
         if (page != OverlayPage.Mods) EndGallerySearch();
+        if (page == OverlayPage.Performance) StartPerformance();
         MarkPlace();
         // A page that was collapsed has no extent until the next layout; scroll it back after that.
         if (_pages.TryGetValue(page, out ScrollViewer? shown) && _pageOffsets.TryGetValue(page, out double offset) && offset > 0)

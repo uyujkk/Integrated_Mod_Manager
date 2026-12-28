@@ -9,6 +9,7 @@ public sealed class ConvertItem(string path, List<string> files) : INotifyProper
 {
     private ImageSource? _image;
     private string _state = string.Empty;
+    private string _details = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(path)) ?? string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -29,6 +30,13 @@ public sealed class ConvertItem(string path, List<string> files) : INotifyProper
     {
         get => _image;
         set { _image = value; Changed(nameof(Image)); }
+    }
+
+    /// <summary>Its character, its size and what it holds; the last ones once they were counted.</summary>
+    public string Details
+    {
+        get => _details;
+        set { _details = value; Changed(nameof(Details)); }
     }
 
     /// <summary>Converted, waiting or being worked on; empty otherwise.</summary>

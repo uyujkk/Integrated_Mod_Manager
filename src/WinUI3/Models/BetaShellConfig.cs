@@ -29,7 +29,7 @@ public sealed class BetaShellConfig
     public bool OverlayCompactView { get; set; }
     /// <summary>The overlay is one row (OV-09).</summary>
     public bool OverlayToolbar { get; set; }
-    /// <summary>The page the overlay showed last: "mods", "presets" or "keys".</summary>
+    /// <summary>The page the overlay showed last: "mods", "presets", "keys" or "performance".</summary>
     public string? OverlayPage { get; set; }
     /// <summary>The overlay's pages that are still explained when they are first shown, after the short tour of the first open.</summary>
     public List<string>? OverlayPageHints { get; set; }
@@ -64,6 +64,12 @@ public sealed class BetaShellConfig
     public OnlineWorkspacePreferences? OnlinePreferences { get; set; }
 
     public string RepositoryWorkspaceView { get; set; } = "list";
+
+    /// <summary>An AI assistant on this computer may help with the conversion; off unless the user turned it on.</summary>
+    public bool AiTools { get; set; }
+
+    /// <summary>What was chosen for the plugins' options, by "plugin/option".</summary>
+    public Dictionary<string, string>? PluginChoices { get; set; }
 
     /// <summary>How large the covers are: "small", "medium" or "large".</summary>
     public string? WorkspaceCoverSize { get; set; }

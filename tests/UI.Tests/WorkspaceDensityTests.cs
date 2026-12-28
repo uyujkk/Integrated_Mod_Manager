@@ -99,8 +99,9 @@ public sealed class WorkspaceDensityTests
         app.Find("LoaderMenuCheck", TimeSpan.FromSeconds(10));
         app.Find("LoaderMenuNew");
         app.Capture("workspace-loader-menu");
+        // Without the plugin this leads to where it is installed.
         AppSession.Invoke(app.Find("LoaderMenuConvert"));
-        app.Find("ConvertStartButton", TimeSpan.FromSeconds(10));
-        app.FindByName("Look 4-3", TimeSpan.FromSeconds(10));
+        app.WaitForSaved(shell => shell["CurrentPrimarySection"]?.GetValue<string>() == "plugins", "the Plugins page opens");
+        Assert.False(app.Shows("ConvertNavButton"));
     }
 }

@@ -147,7 +147,10 @@ The UI tests find elements by 39 automation IDs (24 from `x:Name`, 5 explicit `S
 | AutomationId | 来源 | 用到的测试 |
 | --- | --- | --- |
 | `ConvertNavButton`、`ConvertSearchBox`、`ConvertSelectAllButton`、`ConvertStartButton` | `x:Name` | PluginTests、WorkspaceDensityTests |
-| `ConvertPluginInstall`、`ConvertPluginUpdate`、`ConvertToolsUpdate`、`PluginJobText`、`PluginJobLog` | `SetAutomationId` | PluginTests |
+| `ConvertPluginUpdate`、`ConvertToolsUpdate`、`PluginJobText`、`PluginJobLog` | `SetAutomationId` | PluginTests |
+| `ConvertAiSwitch`、`ConvertAiCopyButton` | `x:Name` | PluginTests |
+| `ConvertOption_`、`ConvertHint_` 加选项名，`ConvertAgainSwitch`、`ConvertCopyDiagnosis` | `SetAutomationId` | PluginTests |
+| `OverlayPerformanceTab`、`OverlayPerformancePanel`、`OverlayOpenEffPanel` | `SetAutomationId` | |
 | `AllCharactersButton` | `x:Name` | WorkspaceDensityTests |
 | `CoverSizeButton`、`LoaderMenuButton`、`LoaderMenu` 加条目名（`Check`、`New`、`Convert` 等） | `SetAutomationId` | WorkspaceDensityTests、EffRepositoryTests |
 
