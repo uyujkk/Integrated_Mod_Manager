@@ -19,6 +19,7 @@ The left navigation contains, from top to bottom:
 | Search | Opens the search (`Ctrl+K`): in the detailed style it lists every feature and where it is, and takes you there; it also searches the pages and the current repository's characters and Mods, or runs Import Mod and Refresh repository. Core and common features carry a label, and **Close** beside the search box closes it without `Esc` |
 | Dashboard | The current repository's status and counts, paths, a character overview, repository cards and quick actions; create or switch repositories; Endfield launch method |
 | Repositories | Characters, the Mod list and details; Files, Covers and combination presets; deployment, previews, shortcut notes and state slots |
+| Convert | Turns EFMI Mods into EFF ones; shown once there is an Endfield repository |
 | Online | Browse GameBanana by character; a details drawer shows images, requirements and installed status, then download |
 | Updates | Tracked Mods, download history, install safety and install backups; the entry shows how many updates there are |
 | Shortcuts | Click to send a Mod's keys, open the always-on-top overlay, follow the active character |
@@ -110,7 +111,9 @@ While a repository isn't set up, the Repositories page shows a **Get started** c
 
 ![Repositories page: the character list; the selected character's Mod card with rename, open folder, delete and Several at once in its heading; the selected Mod's details and deploy button on the right](../../assets/screenshots/repository-v5.0.0.png)
 
-- Switch between Files, Covers and Presets at the top; switching views never deploys Mods.
+- Switch between Files, Covers and Presets at the top; switching views never deploys Mods. In Covers, the button right of the search box chooses small, medium or large pictures.
+- **All characters**, at the top of the character column, lists the Mods of every character together, each with its character's name. "1/3" after a character means that one of three Mods is enabled.
+- Endfield repositories have an **EFF** or **EFMI** menu at the top: install and update EFF, check the Mods, open the game's Mod folder, choose copies or links, convert, and go to the repository of the other loader.
 - Each Mod row shows a thumbnail, the name, tags, the number of key bindings, size and deploy state. **All Mods / Deployed only / Not deployed** above the list filter by deploy state; the search box filters by name.
 - Single-click only selects a Mod and refreshes its preview, information, shortcuts and deployment state. Wide windows show details inline; narrow windows use Details. When a search or filter hides the selected Mod, the first visible Mod is selected instead.
 - Double-click a Mod or use the deployment button at the bottom of Details to toggle it: a missing target folder is deployed, an existing same-named folder is removed. When deploying replaces another Mod of the same character, the hint at the bottom of Details names it.
@@ -172,12 +175,14 @@ EFF and EFMI use different Mod formats. Keep your EFMI repository and choose **E
 
 To convert older EFMI Mods, follow these steps.
 
-1. Install **EFMI Mods to EFF** on the **Plugins** page. Return to your Endfield **EFMI repository**.
-2. Right-click a Mod and select **Convert to EFF**. For several Mods, choose **Batch**, select **Convert to EFF** and check the Mods you want. The first conversion asks before downloading Endfield Studio and its tools. Allow about 330 MB for the download, or 100 MB when Blender 5.2 is installed already, and 2 to 3 GB on disk.
-3. Open **Downloads** at the bottom left to follow progress. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
+1. Open **Convert** in the side bar and install **EFMI Mods to EFF** under **What the conversion uses**, on the right.
+2. The EFMI Mods of all characters are listed on the left. Tick the ones you want and press **Convert the … selected**. You can also right-click a Mod on **Repositories** and select **Convert to EFF**, or choose it under **Batch**. The first conversion asks before downloading Endfield Studio and its tools. Allow about 330 MB for the download, or 100 MB when Blender 5.2 is installed already, and 2 to 3 GB on disk.
+3. The right side shows which Mod is being converted, the step, the time spent and a running log. It goes on when you leave the page, and **Downloads** at the bottom left shows it too. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
 4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. Use the right-click action to make another copy.
 
 **Clashing keys**: some EFMI Mods are switched in a menu of their own. After a conversion each switch has a key, such as Ctrl+Shift+1 or Alt+5. In the open world most of these are the game's shortcuts too, so pressing them also dodges or uses a skill. Click the switch on the overlay with Alt held, which sends none of these keys; to use the keyboard, open a menu or the character page first.
+
+**What the conversion uses** names the version of the plugin and of each tool. Newer ones can be fetched there; otherwise the tools update themselves with the next conversion.
 
 Removing the plugin from **Plugins** removes its downloaded tools and keeps converted Mods in the repository.
 

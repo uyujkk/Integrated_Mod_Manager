@@ -20,6 +20,9 @@ internal interface IWorkspaceHost
     object OnlineNavButton { get; }
     void AttachTrackedTextInput(TextBox box);
     void OnOnlineNavClicked(object sender, RoutedEventArgs e);
+    void Open(PrimarySection section);
+    /// <summary>Goes to a feature of the search's directory and points at it, without using it.</summary>
+    void ShowFeature(string id);
 
     // Errors, the error log and listing a repository through the local index.
     void LogApplicationIssue(string operation, Exception exception);

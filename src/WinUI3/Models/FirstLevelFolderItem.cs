@@ -24,6 +24,25 @@ public sealed class FirstLevelFolderItem : INotifyPropertyChanged
 
     public int ChildrenCount => Children.Count;
 
+    private int _activeCount;
+
+    /// <summary>How many of its Mods are enabled.</summary>
+    public int ActiveCount
+    {
+        get => _activeCount;
+        set
+        {
+            if (_activeCount == value) return;
+            _activeCount = value;
+            foreach (string name in new[] { nameof(ActiveCount), nameof(CountText), nameof(ActiveVisibility) }) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+
+    /// <summary>"1/3" with one of three enabled, else only how many there are.</summary>
+    public string CountText => _activeCount > 0 ? $"{_activeCount}/{Children.Count}" : Children.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    public Visibility ActiveVisibility => _activeCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
     // Shown until the avatar image loads, or when the folder has none.
     public string AvatarInitial => Name.Length == 0 ? "?"
         : char.IsHighSurrogate(Name[0]) && Name.Length > 1 ? Name[..2]

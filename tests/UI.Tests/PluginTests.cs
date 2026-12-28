@@ -25,7 +25,14 @@ public sealed class PluginTests
                 if (a[0] == "ask") Console.WriteLine(File.Exists(tool) ? "{\"ready\": true}" : "{\"ready\": false, \"question\": \"May the test tool be downloaded?\"}");
                 if (a[0] == "prepare") { Directory.CreateDirectory(value("--data")); File.WriteAllText(tool, new string('x', 3000000)); Console.WriteLine("{\"result\": \"done\", \"text\": \"Ready\"}"); }
                 if (a[0] == "clean") { File.Delete(tool); Console.WriteLine("{\"result\": \"done\", \"text\": \"The test tool is gone\"}"); }
+                if (a[0] == "state") Console.WriteLine("{\"result\": \"done\", \"modules\": [{\"name\": \"Test Studio\", \"version\": \"1.2.3\"}, {\"name\": \"Test Tools\", \"version\": \"" + (File.Exists(tool) ? "2.0" : "") + "\", \"newest\": \"" + (File.Exists(tool) ? "" : "2.0") + "\"}]}");
                 if (a[0] != "run") return 0;
+                if (value("--mod").EndsWith("OtherMod")) {
+                    for (int line = 1; line <= 30; line++) Console.WriteLine("{\"progress\": " + line + ", \"text\": \"Reading textures\", \"step\": 3, \"steps\": 5, \"log\": \"Texture " + line + " read\"}");
+                    Console.WriteLine("{\"progress\": 5, \"text\": \"Reading textures\", \"step\": 3, \"steps\": 5}");
+                    Thread.Sleep(1500);
+                    while (File.Exists(Path.Combine(value("--data"), "hold"))) Thread.Sleep(50);
+                }
                 Console.WriteLine("{\"progress\": 40, \"text\": \"Working on it\"}");
                 Thread.Sleep(1500);
                 while (File.Exists(Path.Combine(value("--data"), "hold"))) Thread.Sleep(50);
@@ -292,6 +299,43 @@ public sealed class PluginTests
     }
 
     [Fact]
+    public void TheConvertPageListsAllCharactersAndShowsTheStepTheLogAndTheModules()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold");
+        File.WriteAllText(hold, "x");
+        string other = Directory.CreateDirectory(Path.Combine(app.TestData, "ModRepository", "OtherCharacter", "OtherMod")).FullName;
+        File.WriteAllText(Path.Combine(other, "other.ini"), "[TextureOverrideOther]\nhash=12345678");
+        Start(app);
+        string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, app.Text(key), values);
+
+        // The plugin is installed from here, and says what it still needs.
+        AppSession.Invoke(app.Find("ConvertNavButton", TimeSpan.FromSeconds(20)));
+        AppSession.Invoke(app.Find("ConvertPluginInstall", TimeSpan.FromSeconds(20)));
+        app.FindByName(Format("Convert.FirstTime", "2.0"), TimeSpan.FromSeconds(20));
+        app.FindByName("OtherMod");
+        app.FindByName("TestModA");
+        app.Capture("convert-page");
+        AppSession.Invoke(app.Find("ConvertToolsUpdate"));
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByName(app.Text("Convert.UpToDate"))).Length == 3, "the plugin and its two modules are up to date");
+
+        app.Find("ConvertSearchBox").AsTextBox().Text = "Other";
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestModA")) is null, "the search");
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("ConvertSelectAllButton")), "select all");
+        WaitUntil(() => app.Find("ConvertStartButton").Name == Format("Convert.Start", 1), "one is chosen");
+        AppSession.Invoke(app.Find("ConvertStartButton"));
+        WaitUntil(() => Shown(app) == Format("Plugins.StepOf", 3, 5, "Reading textures"), "the step");
+        WaitUntil(() => app.Find("PluginJobLog").Name.Contains("Texture 30 read", StringComparison.Ordinal), "the log");
+        // The plugin counted back to 5; the bar does not.
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ProgressBar)).Any(bar => bar.Patterns.RangeValue.IsSupported && bar.Patterns.RangeValue.Pattern.Value.Value == 30), "the bar stays at 30");
+        app.Capture("convert-running");
+        File.Delete(hold);
+        WaitUntil(() => File.Exists(Path.Combine(library, "OtherCharacter", "OtherMod", "mod.ini")), "the Mod");
+        app.FindByName(app.Text("RepositoryWorkspace.NoMatchingModsTryAnotherSearch"), TimeSpan.FromSeconds(10));
+        app.Capture("convert-done");
+    }
+
+    [Fact]
     public void SeveralModsAreConvertedOneAfterAnother()
     {
         using AppSession app = WithBothLoaders(out string library);
@@ -313,7 +357,8 @@ public sealed class PluginTests
         OpenDownloads(app);
         app.FindByName("Convert for the test · TestModA", TimeSpan.FromSeconds(10));
         app.FindByName("Convert for the test · TestModB");
-        app.FindByName("Working on it · 40%", TimeSpan.FromSeconds(10));
+        // The download before it was the first half of the work.
+        app.FindByName("Working on it · 70%", TimeSpan.FromSeconds(10));
         app.FindByName(app.Text("Plugins.Waiting"));
         app.Capture("plugin-batch-in-downloads");
         app.InvokeByName(app.Text("Plugins.StopAll"));

@@ -148,6 +148,7 @@ public sealed partial class MainWindow
             PrimarySection.Shortcuts => _shortcutsPage = new ShortcutsPage(_services),
             PrimarySection.Settings => new SettingsPage(_services),
             PrimarySection.Plugins => new PluginsPage(_services),
+            PrimarySection.Convert => new ConvertPage(_services) { OpenPlugins = () => NavigateToPrimarySection(PrimarySection.Plugins) },
             PrimarySection.Online => CreateOnlinePage(),
             PrimarySection.Repository => CreateWorkspacePage(),
             _ => throw new ArgumentOutOfRangeException(nameof(section), section, null)
@@ -296,6 +297,7 @@ public sealed partial class MainWindow
         SetNavigationItem(OnlineNavButton, T("Shell.Online"), T("Shell.OnlineMods"));
         SetNavigationItem(UpdatesNavButton, T("Shell.Updates"), T("Shell.Updates"));
         SetNavigationItem(ShortcutsNavButton, T("Common.Shortcuts"), T("Common.ModShortcuts"));
+        SetNavigationItem(ConvertNavButton, T("Shell.Convert"), T("Shell.Convert"));
         SetNavigationItem(PluginsNavButton, T("Shell.Plugins"), T("Shell.Plugins"));
         SetNavigationItem(SettingsNavButton, T("Shell.Settings"), T("Shell.Settings"));
         RefreshUpdatesNavBadge();
@@ -335,9 +337,11 @@ public sealed partial class MainWindow
             PrimarySection.Updates => UpdatesNavButton,
             PrimarySection.Shortcuts => ShortcutsNavButton,
             PrimarySection.Plugins => PluginsNavButton,
+            PrimarySection.Convert => ConvertNavButton,
             PrimarySection.Settings => SettingsNavButton,
             _ => DashboardNavButton
         };
+        ConvertNavButton.Visibility = _shell.CurrentSection == PrimarySection.Convert || _services.Repositories.Items.Any(EffService.IsEndfield) ? Visibility.Visible : Visibility.Collapsed;
         if (!ReferenceEquals(ShellNavigationView.SelectedItem, item)) ShellNavigationView.SelectedItem = item;
     }
 
@@ -353,6 +357,7 @@ public sealed partial class MainWindow
             case "Updates": OnUpdatesNavClicked(item, routed); break;
             case "Shortcuts": OnShortcutsNavClicked(item, routed); break;
             case "Plugins": NavigateToPrimarySection(PrimarySection.Plugins); break;
+            case "Convert": NavigateToPrimarySection(PrimarySection.Convert); break;
             case "Settings": OnSettingsNavClicked(item, routed); break;
             // Later: after this event the navigation takes the focus back to the item, which would close the list at once.
             case "Downloads": DispatcherQueue.TryEnqueue(() => FlyoutBase.ShowAttachedFlyout(item)); break;
@@ -663,6 +668,7 @@ public sealed partial class MainWindow
             PrimarySection.Updates => UpdatesNavButton,
             PrimarySection.Shortcuts => ShortcutsNavButton,
             PrimarySection.Plugins => PluginsNavButton,
+            PrimarySection.Convert => ConvertNavButton,
             PrimarySection.Settings => SettingsNavButton,
             _ => OnlineNavButton
         };

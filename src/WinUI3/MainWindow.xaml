@@ -72,6 +72,10 @@
                     <NavigationViewItem x:Name="OnlineNavButton" Tag="Online">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE774;" /></NavigationViewItem.Icon>
                     </NavigationViewItem>
+                    <!-- Shown once there is an Arknights: Endfield repository, whose Mods come in two kinds. -->
+                    <NavigationViewItem x:Name="ConvertNavButton" Tag="Convert" Visibility="Collapsed">
+                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE8AB;" /></NavigationViewItem.Icon>
+                    </NavigationViewItem>
                     <NavigationViewItem x:Name="UpdatesNavButton" Tag="Updates">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;" /></NavigationViewItem.Icon>
                         <NavigationViewItem.InfoBadge>

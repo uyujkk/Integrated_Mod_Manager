@@ -20,6 +20,9 @@ public sealed partial class CharacterListViewModel : ObservableObject
 
     public FirstLevelFolderItem? Selected { get => _selected; set => SetProperty(ref _selected, value); }
 
+    /// <summary>The Mods of all characters are listed; no single one is selected then.</summary>
+    public bool ShowsAll { get; set; }
+
     public void Load(IEnumerable<FirstLevelFolderItem> characters)
     {
         All.Clear();

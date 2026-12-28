@@ -127,12 +127,14 @@ public sealed partial class WorkspacePage
             Width = 236,
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        _repositoryCoverRepeater.ElementPrepared += (_, args) =>
+        _repositoryCoverRepeater.ElementPrepared += (repeater, args) =>
         {
             if (_modList.VisibleMods.ElementAtOrDefault(args.Index) is { } mod)
             {
                 if (args.Element is FrameworkElement element) element.DataContext = mod;
                 LoadRepositoryCoverV4(mod);
+                _ = EnsureModSizeAsync(mod);
+                _ = EnsureModShortcutCountAsync(mod);
             }
         };
         _repositoryCoverGrid = new ScrollViewer
@@ -219,7 +221,7 @@ public sealed partial class WorkspacePage
         AutomationProperties.SetAutomationId(_repositoryOpenDetails, "RepositoryOpenDetailsButton");
         RepositoryViewButtonsPanel.Children.Add(_repositoryOpenDetails);
         InitializeExistingModImportCommands(RepositoryViewButtonsPanel);
-        InitializeEndfieldCompatibilityCommand(RepositoryViewButtonsPanel);
+        InitializeLoaderMenu(RepositoryViewButtonsPanel);
 
         InitializeRepositoryStatusV4();
         FirstCountTextBlock.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => RefreshRepositoryCountsV4());
@@ -228,13 +230,13 @@ public sealed partial class WorkspacePage
 
     private void InitializeRepositoryStatusV4()
     {
-        foreach (var element in new FrameworkElement[] { CopyProgressBar, ProgressTextBlock, StatusTextBlock, AuthorTextBlock })
+        foreach (var element in new FrameworkElement[] { CopyProgressBar, ProgressTextBlock, StatusTextBlock, AuthorTextBlock, RepositoryCountTextBlock })
             RepositoryDetach(element);
 
         var footer = RepositoryRows(GridLength.Auto, GridLength.Auto);
         footer.RowSpacing = 3;
         var line = RepositoryColumns(GridLength.Auto, GridLength.Auto,
-            new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto);
+            new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto);
         line.MinHeight = 22;
         line.ColumnSpacing = 12;
         var task = RepositoryColumns(GridLength.Auto, GridLength.Auto);
@@ -261,12 +263,13 @@ public sealed partial class WorkspacePage
         AuthorTextBlock.Opacity = .7;
         _repositoryTargetStatus = RepositoryText(12);
         _repositoryTargetStatus.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(_repositoryTargetStatus, 3); line.Children.Add(_repositoryTargetStatus);
+        Grid.SetRow(RepositoryCountTextBlock, 0); Grid.SetColumn(RepositoryCountTextBlock, 3); line.Children.Add(RepositoryCountTextBlock);
+        Grid.SetColumn(_repositoryTargetStatus, 4); line.Children.Add(_repositoryTargetStatus);
         Paths.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(RepositoryPathsViewModel.Target)) RefreshRepositoryStatusV4();
         };
-        Grid.SetRow(AuthorTextBlock, 0); Grid.SetColumn(AuthorTextBlock, 4); line.Children.Add(AuthorTextBlock);
+        Grid.SetRow(AuthorTextBlock, 0); Grid.SetColumn(AuthorTextBlock, 5); line.Children.Add(AuthorTextBlock);
         footer.Children.Add(line);
 
         CopyProgressBar.Height = 2;
@@ -286,7 +289,6 @@ public sealed partial class WorkspacePage
 
     private void RefreshRepositoryStatusV4()
     {
-        RefreshEndfieldCompatibilityCommand();
         if (_repositoryTaskStatusText is null || _repositoryTaskStatusIcon is null) return;
         string message = ProgressTextBlock.Text ?? string.Empty;
         bool noTask = string.IsNullOrWhiteSpace(message)
@@ -469,14 +471,14 @@ public sealed partial class WorkspacePage
         UpdateFetchOnlinePreviewButton();
     }
 
-    // A 16:9 frame at the column width, but never more than about a quarter of the workspace
-    // height, so the table under it stays in view on medium windows.
+    // A 16:9 frame at the column width, but never more than two fifths of the workspace height, so the
+    // table under it stays in view on medium windows.
     private void UpdatePreviewFrameHeight()
     {
         double width = PreviewCard?.ActualWidth ?? 0;
         if (width <= 0) return;
-        double byHeight = WorkspaceScrollViewer.ActualHeight > 0 ? WorkspaceScrollViewer.ActualHeight * 0.28 : 240;
-        PreviewDropBorder.Height = Math.Clamp(Math.Round(Math.Min((width - 24) * 9 / 16, byHeight)), 120, 240);
+        double byHeight = WorkspaceScrollViewer.ActualHeight > 0 ? WorkspaceScrollViewer.ActualHeight * 0.4 : 240;
+        PreviewDropBorder.Height = Math.Clamp(Math.Round(Math.Min((width - 24) * 9 / 16, byHeight)), 120, 400);
     }
 
     // Source, location, tags and size, each with the action the design puts beside it.
@@ -486,8 +488,8 @@ public sealed partial class WorkspacePage
         info.ColumnSpacing = 10;
         info.RowSpacing = 6;
         info.Margin = new Thickness(0, 4, 0, 0);
-        _repositoryInfoLabels = new TextBlock[4];
-        for (int row = 0; row < 4; row++)
+        _repositoryInfoLabels = new TextBlock[6];
+        for (int row = 0; row < _repositoryInfoLabels.Length; row++)
         {
             info.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
             var label = RepositoryText(12);
@@ -548,6 +550,21 @@ public sealed partial class WorkspacePage
         _repositoryInfoSize = RepositoryText(12);
         _repositoryInfoSize.Opacity = 0.85;
         Value(_repositoryInfoSize, 3);
+
+        // What the other two tabs hold, with the way there.
+        TextBlock Holds(int row, TabViewItem tab, string automationId)
+        {
+            TextBlock text = RepositoryText(12);
+            text.Opacity = 0.85;
+            (text.MaxLines, text.TextTrimming) = (1, TextTrimming.CharacterEllipsis);
+            Value(text, row);
+            Button open = RowButton("\uE76C", row, (_, _) => WorkspaceDetailTabs.SelectedItem = tab);
+            AutomationProperties.SetAutomationId(open, automationId);
+            _repositoryInfoLinks.Add(open);
+            return text;
+        }
+        _repositoryInfoKeys = Holds(4, ShortcutTab, "RepositoryInfoKeysButton");
+        _repositoryInfoSlots = Holds(5, PersistentSlotsTab, "RepositoryInfoSlotsButton");
 
         ModLinkTextBox.TextChanged += (_, _) => UpdateRepositoryInfoSource();
         return info;
@@ -643,6 +660,7 @@ public sealed partial class WorkspacePage
         WorkspaceWorkbench.Visibility = view == RepositoryWorkspaceView.Presets ? Visibility.Collapsed : Visibility.Visible;
         _combinationWorkspace!.Visibility = view == RepositoryWorkspaceView.Presets ? Visibility.Visible : Visibility.Collapsed;
         SecondLevelListView.Visibility = view == RepositoryWorkspaceView.Covers ? Visibility.Collapsed : Visibility.Visible;
+        UpdateCoverSizeButton();
         _repositoryCoverGrid!.Visibility = view == RepositoryWorkspaceView.Covers ? Visibility.Visible : Visibility.Collapsed;
         for (int index = 0; index < _repositoryModeButtons.Length; index++) _repositoryModeButtons[index].IsChecked = index == (int)view;
         UpdateRepositoryWorkspaceLanguageV4();
@@ -660,8 +678,10 @@ public sealed partial class WorkspacePage
         if (!_repositoryV4Ready) return;
         WorkspaceTitleTextBlock.Text = _modList.View == RepositoryWorkspaceView.Presets ? T("RepositoryWorkspace.CombinationPresets") : T("Common.ModWorkspace");
         RepositoryCategoryTitleTextBlock.Text = T("RepositoryWorkspace.Characters");
-        RepositoryModTitleTextBlock.Text = _services.Workspace.Characters.Selected is { } role ? role.Name : T("RepositoryWorkspace.ModFiles");
-        _repositoryModSearch!.PlaceholderText = T("RepositoryWorkspace.SearchThisCharacterSMods");
+        RefreshAllCharactersButton();
+        UpdateCoverSizeButton();
+        RepositoryModTitleTextBlock.Text = ModListTitle();
+        _repositoryModSearch!.PlaceholderText = T(_services.Workspace.Characters.ShowsAll ? "RepositoryWorkspace.SearchMods" : "RepositoryWorkspace.SearchThisCharacterSMods");
         if (_localTagsButton is not null) _localTagsButton.Content = T("Common.Tags");
         AutomationProperties.SetName(_repositoryModSearch, T("RepositoryWorkspace.SearchMods"));
         FirstLevelSearchTextBox.PlaceholderText = T("RepositoryWorkspace.SearchCharacters");
@@ -719,7 +739,9 @@ public sealed partial class WorkspacePage
             }
         }
         CharacterFolderHintTextBlock.Text = T("RepositoryWorkspace.CharacterFolderHint");
-        string[] infoLabels = [T("RepositoryWorkspace.InfoSource"), T("RepositoryWorkspace.InfoLocation"), T("RepositoryWorkspace.InfoTags"), T("RepositoryWorkspace.InfoSize")];
+        string[] infoLabels = [T("RepositoryWorkspace.InfoSource"), T("RepositoryWorkspace.InfoLocation"), T("RepositoryWorkspace.InfoTags"), T("RepositoryWorkspace.InfoSize"),
+            T("Common.Shortcuts"), T("RefinedWorkspace.StateSlots")];
+        for (int index = 0; index < _repositoryInfoLinks.Count; index++) AutomationProperties.SetName(_repositoryInfoLinks[index], infoLabels[4 + index]);
         for (int index = 0; index < _repositoryInfoLabels.Length; index++) _repositoryInfoLabels[index].Text = infoLabels[index];
         _repositoryLinkEditorTitle?.SetValue(TextBlock.TextProperty, ModLinkSectionTitleTextBlock.Text);
         _repositoryInfoSourceEmpty!.Text = T("RepositoryWorkspace.NoSourceLink");
@@ -835,16 +857,9 @@ public sealed partial class WorkspacePage
         FirstLevelListView.Height = double.NaN; SecondLevelListView.Height = double.NaN;
         PreviewCard.MinHeight = 0; ShortcutCard.MinHeight = 0;
         UpdateRepositoryCoverLayoutV4();
-        RepositoryHeaderGrid.RowDefinitions.Clear();
-        RepositoryHeaderGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        RepositoryHeaderGrid.RowDefinitions.Add(new RowDefinition { Height = width < 720 ? GridLength.Auto : new GridLength(0) });
-        RepositoryHeaderGrid.RowSpacing = width < 720 ? 8 : 0;
         // Narrow windows keep the command bar beside the title as icons (with tooltips) instead of a row of its own,
         // and the view buttons drop their labels, so the toolbar takes two rows, not three.
         bool narrowToolbar = width < 720;
-        Grid.SetRow(RepositoryCommandBar, 0);
-        Grid.SetColumn(RepositoryCommandBar, 1);
-        Grid.SetColumnSpan(RepositoryCommandBar, 1);
         RepositoryCommandBar.DefaultLabelPosition = narrowToolbar ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
         foreach (ContentControl button in RepositoryViewButtonsPanel.Children.OfType<ContentControl>())
             if (button.Content is StackPanel iconLabel)
@@ -856,6 +871,8 @@ public sealed partial class WorkspacePage
             // An icon alone needs less than the 68 a labelled button is wide.
             command.Width = narrowToolbar ? 48 : double.NaN;
         }
+        ArrangeRepositoryToolbar(width);
+        ArrangeModCard();
         // Its text leaves the state filters the room they need; the tooltip and the name have it.
         CharacterMultipleModsTextBlock.Visibility = narrowToolbar ? Visibility.Collapsed : Visibility.Visible;
         _combinationWorkspace!.ColumnDefinitions.Clear(); _combinationWorkspace.RowDefinitions.Clear();
@@ -893,7 +910,12 @@ public sealed partial class WorkspacePage
     {
         if (_repositoryCoverWrap is null || _repositoryCoverGrid!.ActualWidth <= 0) return;
         using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.CoverLayout, _modList.VisibleMods.Count);
-        RepositoryCoverGrid grid = RepositoryWorkspacePolicy.CoverGrid(_repositoryCoverGrid.ActualWidth, _repositoryCoverGrid.ActualHeight);
+        RepositoryCoverGrid grid = RepositoryWorkspacePolicy.CoverGrid(_repositoryCoverGrid.ActualWidth, _repositoryCoverGrid.ActualHeight, _modList.CoverSize);
+        // Decoded in a few sizes only, so that dragging a column does not load every picture again.
+        double pixels = grid.CardWidth * (XamlRoot?.RasterizationScale ?? 1);
+        int decode = pixels <= 420 ? 420 : pixels <= 720 ? 720 : 1080;
+        bool sharper = decode > _coverDecodeWidth;
+        _coverDecodeWidth = decode;
         if (double.IsNaN(_repositoryCoverRepeater!.Width) || Math.Abs(_repositoryCoverRepeater.Width - grid.GalleryWidth) > .5)
             _repositoryCoverRepeater.Width = grid.GalleryWidth;
         // The layout owns card stretching. Keep a fixed minimum instead of deriving
@@ -906,6 +928,9 @@ public sealed partial class WorkspacePage
             mod.CoverPreviewHeight = previewHeight;
         }
         if (_repositoryCoverWrap.MaximumRowsOrColumns != grid.Columns) _repositoryCoverWrap.MaximumRowsOrColumns = grid.Columns;
+        if (!sharper) return;
+        for (int index = 0; index < _modList.VisibleMods.Count; index++)
+            if (_repositoryCoverRepeater.TryGetElement(index) is not null) LoadRepositoryCoverV4(_modList.VisibleMods[index]);
     }
 
     private void OnRepositoryCatalogChanged(object? sender, NotifyCollectionChangedEventArgs args)
@@ -949,7 +974,7 @@ public sealed partial class WorkspacePage
         // Nothing matches: no Mod is selected, so the details and the actions on a Mod describe none, rather than one
         // the list no longer shows (external review P2-23).
         if (visible.Length == 0 && _services.Workspace.CurrentModPath is not null) ApplySecondLevelSelectionState(null, preserveStatus: true);
-        RepositoryModTitleTextBlock.Text = _services.Workspace.Characters.Selected is { } role ? role.Name : T("RepositoryWorkspace.ModFiles");
+        RepositoryModTitleTextBlock.Text = ModListTitle();
         RepositoryModCountTextBlock.Text = T("RepositoryWorkspace.Mods", visible.Length, _services.Workspace.SecondLevelItems.Count);
         if (_localFiltersButton is not null)
         {
@@ -974,6 +999,7 @@ public sealed partial class WorkspacePage
     {
         mod.Tone = ModTone(mod);
         mod.Tags = LocalModTags(mod.Path);
+        mod.CharacterText = _services.Workspace.Characters.ShowsAll ? mod.Character : string.Empty;
         int shortcuts = ModShortcutCount(mod);
         mod.KeysText = shortcuts switch
         {
@@ -989,6 +1015,10 @@ public sealed partial class WorkspacePage
             ? bindings.Count(binding => !string.IsNullOrWhiteSpace(binding.Shortcut))
             : _scannedShortcutCounts.TryGetValue(mod.Path, out int scanned) ? scanned : 0;
 
+    private readonly List<Button> _repositoryInfoLinks = [];
+    private TextBlock? _repositoryInfoKeys;
+    private TextBlock? _repositoryInfoSlots;
+    private int _coverDecodeWidth = 420;
     private readonly Dictionary<string, int> _scannedShortcutCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _shortcutCountScans = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1002,6 +1032,7 @@ public sealed partial class WorkspacePage
                 .Take(ShortcutBindingService.ScanSafetyLimit).Count(shortcut => !string.IsNullOrWhiteSpace(shortcut.Shortcut)));
             _scannedShortcutCounts[mod.Path] = count;
             ApplyModRowState(mod);
+            if (_modList.IsSelected(mod)) UpdateRepositoryInfoKeys(mod);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1217,7 +1248,8 @@ public sealed partial class WorkspacePage
     {
         try
         {
-            if (mod.CoverImageSource is not null || !_repositoryCoversLoading.Add(mod)) return;
+            int decode = _modList.View == RepositoryWorkspaceView.Covers ? _coverDecodeWidth : 420;
+            if (mod.CoverImageSource is not null && mod.CoverDecodeWidth >= decode || !_repositoryCoversLoading.Add(mod)) return;
             try
             {
                 if (ModPreviewImagePolicy.GetPreviewCandidates(mod.Files, _host.ImageExtensions).Count == 0) return;
@@ -1228,11 +1260,13 @@ public sealed partial class WorkspacePage
                     PreferredLocalPreviewFile(mod.Path),
                     iniReferenced);
                 if (path is null || !File.Exists(path) || new FileInfo(path).Length > ImageService.MaxImageBytes) return;
-                BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(path, decodePixelWidth: 420);
-                mod.CoverImageSource = bitmap;
+                BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(path, decodePixelWidth: decode);
+                (mod.CoverDecodeWidth, mod.CoverImageSource) = (decode, bitmap);
             }
             catch (Exception exception) { _host.LogApplicationIssue("Repository cover", exception); }
             finally { _repositoryCoversLoading.Remove(mod); }
+            // The cards grew while it was loading.
+            if (_modList.View == RepositoryWorkspaceView.Covers && mod.CoverImageSource is not null && _coverDecodeWidth > decode) LoadRepositoryCoverV4(mod);
         }
         catch (Exception ex)
         {
@@ -1266,8 +1300,8 @@ public sealed partial class WorkspacePage
         _ = UpdateRepositoryInfoSizeAsync(mod);
         UpdateRepositoryPreviewCaption(mod);
         UpdateFetchOnlinePreviewButton();
-        int shortcuts = mod is null ? 0 : ModShortcutCount(mod);
-        if (ShortcutTab is not null) ShortcutTab.Header = shortcuts > 0 ? T("Common.Shortcuts") + " · " + shortcuts : T("Common.Shortcuts");
+        if (mod is not null) _ = EnsureModShortcutCountAsync(mod);
+        UpdateRepositoryInfoKeys(mod);
         // With links, deploying replaces the character's deployed Mod (unless it keeps several); say which one.
         WorkspaceRepository? repository = _services.Repositories.Selected;
         bool links = repository?.UseDirectoryLinks == true;
@@ -1275,15 +1309,34 @@ public sealed partial class WorkspacePage
         bool replaces = repository?.ReplacesSameCharacter == true;
         bool several = replaces && mod is not null && AllowsMultipleMods(repository!, mod.Path);
         string? replaced = mod is null || !replaces || ModTone(mod) == ModStateTone.Deployed || several ? null
-            : RepositoryWorkspacePolicy.ReplacedByDeploy(_services.Workspace.SecondLevelItems.Select(item => (item.Name, ModTone(item))), mod.Name);
+            : RepositoryWorkspacePolicy.ReplacedByDeploy(_services.Workspace.SecondLevelItems.Where(item => item.Character == mod.Character).Select(item => (item.Name, ModTone(item))), mod.Name);
         RepositoryDeploymentHintTextBlock.Text = replaced is not null
-            ? T("RepositoryWorkspace.DeployReplaces", _services.Workspace.Characters.Selected?.Name ?? string.Empty, replaced)
+            ? T("RepositoryWorkspace.DeployReplaces", mod!.Character, replaced)
             : repository?.IsEff == true && links && !several ? T("Eff.DeployHintLinks")
             : repository?.IsEff == true && !links ? T(several ? "Eff.DeployHintSeveral" : "Eff.DeployHint")
             : several ? T("RepositoryWorkspace.LinkDeploymentKeepsOtherMods")
             : links ? T("RepositoryWorkspace.LinkDeploymentReplacesTheSameCharacter")
             : T("RepositoryWorkspace.CopyDeploymentKeepsARecoverableBackup");
         UpdateDeployButtonLabel();
+    }
+
+    private void UpdateRepositoryInfoKeys(SecondLevelFolderItem? mod)
+    {
+        int shortcuts = mod is null ? 0 : ModShortcutCount(mod);
+        if (ShortcutTab is not null) ShortcutTab.Header = shortcuts > 0 ? T("Common.Shortcuts") + " · " + shortcuts : T("Common.Shortcuts");
+        _repositoryInfoKeys?.SetValue(TextBlock.TextProperty, shortcuts switch
+        {
+            0 => T("RepositoryWorkspace.InfoNone"),
+            1 => T("RepositoryWorkspace.ShortcutCountOne"),
+            _ => T("RepositoryWorkspace.ShortcutCount", shortcuts)
+        });
+    }
+
+    private void UpdateRepositoryInfoSlots(int slots, string? current)
+    {
+        PersistentSlotsTab.Header = slots > 0 ? T("RefinedWorkspace.StateSlots") + " · " + slots : T("RefinedWorkspace.StateSlots");
+        _repositoryInfoSlots?.SetValue(TextBlock.TextProperty, slots == 0 ? T("RepositoryWorkspace.InfoNone")
+            : current is null ? T("RepositoryWorkspace.InfoSlots", slots) : T("RepositoryWorkspace.InfoSlotsCurrent", slots, current));
     }
 
     // The deploy button toggles: on a deployed Mod it removes it, so say so.
@@ -1718,13 +1771,15 @@ public sealed partial class WorkspacePage
     private void RefreshRepositoryCountsV4()
     {
         if (RepositoryCountTextBlock is null) return;
-        int deployed = _services.Workspace.Characters.All.Sum(character => character.Children.Count(mod => ModTone(mod) == ModStateTone.Deployed));
+        foreach (FirstLevelFolderItem character in _services.Workspace.Characters.All) character.ActiveCount = character.Children.Count(mod => ModTone(mod) == ModStateTone.Deployed);
+        int deployed = _services.Workspace.Characters.All.Sum(character => character.ActiveCount);
+        RefreshAllCharactersButton();
         RepositoryCountTextBlock.Text = T("RepositoryWorkspace.CharactersMods", FirstCountTextBlock.Text, SecondCountTextBlock.Text, deployed);
     }
 
     private void RefreshRepositoryPickerV4()
     {
-        RefreshEndfieldCompatibilityCommand();
+        RefreshLoaderMenu();
         RefreshLoaderNotice();
         if (RepositoryWorkspacePicker is null) return;
         _refreshingRepositoryPicker = true;

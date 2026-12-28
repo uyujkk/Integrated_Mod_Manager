@@ -1,5 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -14,15 +13,11 @@ internal static class PluginJobDialog
         PluginService plugins = services.Plugins;
         if (plugins.Job is not { } job) return;
         var name = new TextBlock { Text = job.ModName, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["SectionTitleTextStyle"] };
-        var text = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        AutomationProperties.SetAutomationId(text, "PluginJobText");
-        AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var bar = new ProgressBar();
-        AutomationProperties.SetName(bar, job.ModName);
+        var view = new PluginJobView(services, logHeight: 150);
         var dialog = new ContentDialog
         {
             Title = plugins.Text(job.Action.Label),
-            Content = new StackPanel { Spacing = 12, MinWidth = 380, MaxWidth = 520, Children = { name, bar, text } }
+            Content = new StackPanel { Spacing = 12, MinWidth = 420, MaxWidth = 520, Children = { name, view } }
         };
         bool open = false;
         PluginJobState? shown = null;
@@ -33,9 +28,7 @@ internal static class PluginJobDialog
         void Refresh(object? sender, EventArgs args)
         {
             name.Text = Several() ? T("BatchMods.BundleName", plugins.WaitingCount + 1) : job.ModName;
-            text.Text = job.Text;
-            bar.Visibility = job.State is PluginJobState.Asking or PluginJobState.Running ? Visibility.Visible : Visibility.Collapsed;
-            (bar.IsIndeterminate, bar.Value) = (job.Percent is null, job.Percent ?? 0);
+            view.Show(job);
             dialog.PrimaryButtonText = job.State switch
             {
                 PluginJobState.Question => T("Plugins.Start"),

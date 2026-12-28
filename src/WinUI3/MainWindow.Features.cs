@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     // Picked in the search: go to the page, make it ready, and point at the place. The first time a feature is picked it
     // shows where the place is; after that it is used directly, like a start screen tile. Places that need a selection
     // first (a character, an open Mod) say where they are instead.
-    private async void RunFeature(string id)
+    private async void RunFeature(string id, bool show = false)
     {
         try
         {
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
             _spotlight ??= new Spotlight(RootGrid);
             bool firstTime = _shell.GuidedFeatures.Add(feature.Id);
             if (firstTime) SaveShellConfig();
-            SpotlightMode mode = firstTime ? SpotlightMode.Show : FocusOnlyFeatures.Contains(feature.Id) ? SpotlightMode.Focus : SpotlightMode.Use;
+            SpotlightMode mode = firstTime || show ? SpotlightMode.Show : FocusOnlyFeatures.Contains(feature.Id) ? SpotlightMode.Focus : SpotlightMode.Use;
             // The workspace's view buttons are toggle buttons, which the spotlight never presses; using them is choosing the view.
             if (mode == SpotlightMode.Use && feature.Id is "Presets" or "Covers")
                 EnsureWorkspacePage().SetRepositoryWorkspaceViewV4(feature.Id == "Presets" ? RepositoryWorkspaceView.Presets : RepositoryWorkspaceView.Covers);

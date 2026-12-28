@@ -5,6 +5,11 @@ using System.Text.Json;
 
 namespace IntegratedModManager.Core.Plugins;
 
+/// <summary>A program a plugin works with.</summary>
+/// <param name="Version">The one that is there, or words for it; empty when there is none yet.</param>
+/// <param name="Newest">A newer one, or the one to get; empty when nothing is to be done.</param>
+public sealed record PluginModule(string Name, string Version, string Newest);
+
 /// <summary>One line of a plugin's answer.</summary>
 /// <param name="Text">One plain sentence, in the language it was asked in.</param>
 /// <param name="Detail">The reason in technical words, for the log.</param>
@@ -13,6 +18,17 @@ namespace IntegratedModManager.Core.Plugins;
 public sealed record PluginAnswer(int? Progress, string Text, string Result, string Detail, string Folder, bool? Ready, string Question)
 {
     public const string Done = "done", Partly = "partly", Failed = "failed";
+
+    /// <summary>Which step this is, from 1, and of how many; 0 when the plugin does not say.</summary>
+    public int Step { get; init; }
+
+    public int Steps { get; init; }
+
+    /// <summary>A line for the log the user can watch.</summary>
+    public string Log { get; init; } = string.Empty;
+
+    /// <summary>The answer to "state": the programs it works with. Null when the plugin does not know the question.</summary>
+    public IReadOnlyList<PluginModule>? Modules { get; init; }
 
     /// <summary>Null when the line is no answer.</summary>
     public static PluginAnswer? Parse(string line)
@@ -25,7 +41,14 @@ public sealed record PluginAnswer(int? Progress, string Text, string Result, str
             string Value(string name) => PluginInfo.String(root, name);
             int? progress = root.TryGetProperty("progress", out JsonElement number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out int value) && value is >= 0 and <= 100 ? value : null;
             bool? ready = root.TryGetProperty("ready", out JsonElement state) && state.ValueKind is JsonValueKind.True or JsonValueKind.False ? state.GetBoolean() : null;
-            return new(progress, Value("text"), Value("result"), Value("detail"), Value("folder"), ready, Value("question"));
+            int Number(string name) => root.TryGetProperty(name, out JsonElement found) && found.ValueKind == JsonValueKind.Number && found.TryGetInt32(out int count) && count is > 0 and < 100 ? count : 0;
+            (int step, int steps) = (Number("step"), Number("steps"));
+            return new(progress, Value("text"), Value("result"), Value("detail"), Value("folder"), ready, Value("question"))
+            {
+                Step = step <= steps ? step : 0, Steps = step <= steps ? steps : 0, Log = Value("log"),
+                Modules = root.TryGetProperty("modules", out JsonElement modules) && modules.ValueKind == JsonValueKind.Array
+                    ? [.. PluginInfo.Items(root, "modules").Select(module => new PluginModule(PluginInfo.String(module, "name"), PluginInfo.String(module, "version"), PluginInfo.String(module, "newest"))).Where(module => module.Name.Length > 0)] : null
+            };
         }
         catch (JsonException) { return null; }
     }

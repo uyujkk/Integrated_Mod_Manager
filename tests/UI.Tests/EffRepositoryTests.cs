@@ -122,7 +122,7 @@ public sealed class EffRepositoryTests
         string cache = Path.Combine(app.AppFolder, "cache", "eff");
 
         WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestCharacter")) is not null, "the EFF Mods");
-        AppSession.Invoke(app.Find("EndfieldCompatibilityButton"));
+        app.InvokeLoaderMenu("Check");
         app.FindByName(app.Text("Eff.FullCheck"), TimeSpan.FromSeconds(15));
         app.Capture("eff-check-quick");
         app.InvokeByName(app.Text("Eff.FullCheck"));
@@ -140,7 +140,7 @@ public sealed class EffRepositoryTests
         // On this PC only: the real library, on a folder with a Mod it accepts and one it does not.
         File.Copy(Path.Combine(tools, "eff_author_assets.dll"), Path.Combine(cache, "tools-v9.8.7", "EFF_Native_Tools", "nativepack", "eff_author_assets.dll"), overwrite: true);
         Thread.Sleep(800);
-        AppSession.Invoke(app.Find("EndfieldCompatibilityButton"));
+        app.InvokeLoaderMenu("Check");
         string full = app.Text("Eff.CheckedFully");
         WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(text => text.Properties.Name.ValueOrDefault?.Contains(full, StringComparison.Ordinal) == true), "the full check");
         app.Capture("eff-check-full");

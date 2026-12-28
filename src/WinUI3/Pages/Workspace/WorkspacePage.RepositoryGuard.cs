@@ -27,7 +27,7 @@ public sealed partial class WorkspacePage
         _services.Workspace.CancelScanForRepositorySwitch();
         _modList.SelectedMod = null;
         SecondLevelListView.SelectedItem = null;
-        _services.Workspace.Characters.Selected = null;
+        (_services.Workspace.Characters.Selected, _services.Workspace.Characters.ShowsAll) = (null, false);
         _services.Workspace.SecondLevelItems.Clear();
         _services.Workspace.Characters.Visible.Clear();
         _services.Workspace.Characters.All.Clear();

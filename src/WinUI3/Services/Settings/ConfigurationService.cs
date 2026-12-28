@@ -130,6 +130,7 @@ internal sealed class ConfigurationService(AppServices services)
                 "settings" => PrimarySection.Settings,
                 "shortcuts" => PrimarySection.Shortcuts,
                 "plugins" => PrimarySection.Plugins,
+                "convert" => PrimarySection.Convert,
                 _ => PrimarySection.Dashboard
             };
             _services.Online.Preferences = config?.OnlinePreferences ?? new();
@@ -150,6 +151,12 @@ internal sealed class ConfigurationService(AppServices services)
                 "covers" => RepositoryWorkspaceView.Covers,
                 "presets" => RepositoryWorkspaceView.Presets,
                 _ => RepositoryWorkspaceView.List
+            };
+            _services.Workspace.ModList.CoverSize = config?.WorkspaceCoverSize switch
+            {
+                "small" => RepositoryCoverSize.Small,
+                "large" => RepositoryCoverSize.Large,
+                _ => RepositoryCoverSize.Medium
             };
             _services.Workspace.ModList.CharacterPaneWidth = config?.WorkspaceCharacterWidth;
             _services.Workspace.ModList.DetailPaneWidth = config?.WorkspaceDetailWidth;
@@ -554,6 +561,7 @@ internal sealed class ConfigurationService(AppServices services)
                 InterfaceDensity = Settings.InterfaceDensity == InterfaceDensity.Compact ? "compact" : "comfortable",
                 OnlineCardLayout = _services.Online.Page.CardLayoutMode == OnlineCardLayoutMode.Grid ? "grid" : "list",
                 RepositoryWorkspaceView = _services.Workspace.ModList.View.ToString().ToLowerInvariant(),
+                WorkspaceCoverSize = _services.Workspace.ModList.CoverSize.ToString().ToLowerInvariant(),
                 WorkspaceCharacterWidth = _services.Workspace.ModList.CharacterPaneWidth,
                 WorkspaceDetailWidth = _services.Workspace.ModList.DetailPaneWidth,
                 UpdatesView = UpdatesViewModel.FormatView(_services.Updates.View),

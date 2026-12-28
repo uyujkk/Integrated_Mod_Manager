@@ -165,9 +165,7 @@ public sealed partial class WorkspacePage
 
     private void OnFirstLevelSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        _services.Workspace.Characters.Selected = FirstLevelListView.SelectedItem as FirstLevelFolderItem;
-        PopulateSecondLevelList(_services.Workspace.Characters.Selected);
-        UpdateCharacterHeaderActions();
+        SelectCharacter(FirstLevelListView.SelectedItem as FirstLevelFolderItem);
     }
 
     private void OnFirstLevelSearchTextChanged(object sender, TextChangedEventArgs e)
@@ -801,9 +799,10 @@ public sealed partial class WorkspacePage
         SecondCountTextBlock.Text = result.ModCount.ToString();
         if (_services.Workspace.Characters.Visible.Count > 0)
         {
-            SelectFirstLevelByPath(previousCategory);
+            if (_services.Workspace.Characters.ShowsAll) ShowAllCharacters();
+            else SelectFirstLevelByPath(previousCategory);
             if (!string.IsNullOrEmpty(previousMod)) SelectSecondLevelByPath(previousMod);
-            if (_services.Workspace.Characters.Selected is null) FirstLevelListView.SelectedIndex = 0;
+            if (_services.Workspace.Characters is { Selected: null, ShowsAll: false }) FirstLevelListView.SelectedIndex = 0;
         }
 
         if (scrollSnapshot is { } snapshot
@@ -830,8 +829,11 @@ public sealed partial class WorkspacePage
     }
 
     internal void PopulateSecondLevelList(FirstLevelFolderItem? firstItem, bool preserveStatus = false)
+        => PopulateSecondLevelList(firstItem?.Children, T("LocalLibrary.CurrentFirstLevelFolder") + firstItem?.Path, preserveStatus);
+
+    private void PopulateSecondLevelList(IReadOnlyList<SecondLevelFolderItem>? mods, string status, bool preserveStatus)
     {
-        using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.Populate, firstItem?.Children.Count ?? 0);
+        using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.Populate, mods?.Count ?? 0);
         _modList.SelectedMod = null;
         ClearPreview();
         ShowModSummary(null);
@@ -839,7 +841,7 @@ public sealed partial class WorkspacePage
         LoadDefaultShortcutTemplate();
         LoadLinkForCurrentMod(null);
 
-        if (firstItem is null)
+        if (mods is null)
         {
             _services.Workspace.SecondLevelItems.ReplaceAll([]);
             ApplySecondLevelSelectionState(null, preserveStatus: true);
@@ -847,12 +849,12 @@ public sealed partial class WorkspacePage
             return;
         }
 
-        _services.Workspace.SecondLevelItems.ReplaceAll(firstItem.Children);
+        _services.Workspace.SecondLevelItems.ReplaceAll(mods);
         RefreshRepositoryModView();
 
         if (!preserveStatus)
         {
-            _services.Workspace.Status = T("LocalLibrary.CurrentFirstLevelFolder") + firstItem.Path;
+            _services.Workspace.Status = status;
         }
 
         // The first Mod the filters show, not the first of the character, which they may hide (external review P2-23).
@@ -1112,6 +1114,14 @@ public sealed partial class WorkspacePage
             return;
         }
 
+        if (_services.Workspace.Characters.ShowsAll)
+        {
+            if (_services.Workspace.SecondLevelItems.FirstOrDefault(mod => string.Equals(mod.Path, path, StringComparison.CurrentCultureIgnoreCase)) is not { } listed) return;
+            SecondLevelListView.SelectedItem = listed;
+            if (_modList.VisibleMods.Contains(listed)) SecondLevelListView.ScrollIntoView(listed);
+            ApplySecondLevelSelectionState(listed, preserveStatus: true);
+            return;
+        }
         for (int firstIndex = 0; firstIndex < _services.Workspace.Characters.Visible.Count; firstIndex++)
         {
             FirstLevelFolderItem first = _services.Workspace.Characters.Visible[firstIndex];
@@ -1327,7 +1337,7 @@ public sealed partial class WorkspacePage
         string? selectedPath = _services.Workspace.Characters.Selected?.Path;
         _services.Workspace.Characters.ApplyFilter(FirstLevelSearchTextBox.Text);
         SelectFirstLevelByPath(selectedPath);
-        if (_services.Workspace.Characters.Selected is null && _services.Workspace.Characters.Visible.Count > 0)
+        if (_services.Workspace.Characters is { Selected: null, ShowsAll: false } && _services.Workspace.Characters.Visible.Count > 0)
         {
             FirstLevelListView.SelectedIndex = 0;
         }

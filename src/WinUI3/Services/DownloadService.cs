@@ -194,7 +194,6 @@ internal sealed class DownloadService(string baseDirectory)
             PluginJobState.Canceled => DownloadTaskState.Canceled,
             _ => DownloadTaskState.Downloading
         };
-        // Every step counts from the start, so its percentage may go back.
         task.HasKnownTotalLength = job.Percent is not null;
         task.Progress = task.State == DownloadTaskState.Completed ? 100 : job.Percent ?? 0;
         task.DestinationPath = job.Folder;

@@ -1,0 +1,44 @@
+using System.ComponentModel;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+
+namespace ModFolderCopier.WinUI;
+
+/// <summary>A Mod on the Convert page.</summary>
+public sealed class ConvertItem(string path, List<string> files) : INotifyPropertyChanged
+{
+    private ImageSource? _image;
+    private string _state = string.Empty;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Path { get; } = path;
+
+    public List<string> Files { get; } = files;
+
+    public string Name { get; } = System.IO.Path.GetFileName(path);
+
+    public string Character { get; } = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(path)) ?? string.Empty;
+
+    /// <summary>One of the same name is in the other repository.</summary>
+    public bool IsThere { get; set; }
+
+    public bool ImageAsked { get; set; }
+
+    public ImageSource? Image
+    {
+        get => _image;
+        set { _image = value; Changed(nameof(Image)); }
+    }
+
+    /// <summary>Converted, waiting or being worked on; empty otherwise.</summary>
+    public string State
+    {
+        get => _state;
+        set { if (_state == value) return; _state = value; Changed(nameof(State)); Changed(nameof(StateVisibility)); }
+    }
+
+    public Visibility StateVisibility => _state.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void Changed(string name) => PropertyChanged?.Invoke(this, new(name));
+}

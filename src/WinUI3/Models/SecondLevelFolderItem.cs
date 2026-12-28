@@ -15,8 +15,7 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
     private ImageSource? _coverImageSource;
     private GridLength _coverPreviewHeight = new(140);
     private Thickness _coverSelectionThickness = new(0);
-    private double _coverCardWidth = 236;
-    private double _coverCardHeight = 240;
+    private string _characterText = string.Empty;
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     public SecondLevelFolderItem(string path, List<string> files, string state)
     {
@@ -29,6 +28,9 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
     public string Name { get; }
 
     public string Path { get; }
+
+    /// <summary>The character whose folder it lies in.</summary>
+    public string Character => System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(Path)) ?? string.Empty;
 
     public List<string> Files { get; }
 
@@ -58,17 +60,17 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
         set { if (_coverSelectionThickness == value) return; _coverSelectionThickness = value; Changed(nameof(CoverSelectionThickness)); }
     }
 
-    public double CoverCardWidth
+    /// <summary>How wide the cover was decoded; a larger card loads it anew.</summary>
+    public int CoverDecodeWidth { get; set; }
+
+    /// <summary>The character's name while the Mods of all characters are listed, else empty.</summary>
+    public string CharacterText
     {
-        get => _coverCardWidth;
-        set { if (Math.Abs(_coverCardWidth - value) < .5) return; _coverCardWidth = value; Changed(nameof(CoverCardWidth)); }
+        get => _characterText;
+        set { if (_characterText == value) return; _characterText = value; Changed(nameof(CharacterText)); Changed(nameof(CharacterVisibility)); Changed(nameof(DetailLineVisibility)); }
     }
 
-    public double CoverCardHeight
-    {
-        get => _coverCardHeight;
-        set { if (Math.Abs(_coverCardHeight - value) < .5) return; _coverCardHeight = value; Changed(nameof(CoverCardHeight)); }
-    }
+    public Visibility CharacterVisibility => _characterText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public string CoverPlaceholder
     {
@@ -125,7 +127,7 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
         }
     }
 
-    public Visibility DetailLineVisibility => _tags.Count > 0 || _keysText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DetailLineVisibility => _tags.Count > 0 || _keysText.Length > 0 || _characterText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Size on disk, summed once in the background; null until then.</summary>
     public long? SizeBytes { get; set; }

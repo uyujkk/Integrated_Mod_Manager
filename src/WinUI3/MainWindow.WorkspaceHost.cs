@@ -31,6 +31,8 @@ public sealed partial class MainWindow : IWorkspaceHost
 
 
     void IWorkspaceHost.OnEditRepositoryDetailsClicked(object sender, RoutedEventArgs e) => OnEditRepositoryDetailsClicked(sender, e);
+    void IWorkspaceHost.Open(PrimarySection section) => NavigateToPrimarySection(section);
+    void IWorkspaceHost.ShowFeature(string id) => RunFeature(id, show: true);
     void IWorkspaceHost.SwitchRepository(string repositoryId, bool openManager) => SwitchRepository(repositoryId, openManager);
 
     string[] IWorkspaceHost.ImageExtensions => ImageExtensions;

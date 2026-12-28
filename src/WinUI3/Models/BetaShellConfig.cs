@@ -65,6 +65,9 @@ public sealed class BetaShellConfig
 
     public string RepositoryWorkspaceView { get; set; } = "list";
 
+    /// <summary>How large the covers are: "small", "medium" or "large".</summary>
+    public string? WorkspaceCoverSize { get; set; }
+
     /// <summary>The Mod workspace's character column and details pane widths, as last dragged (null: the default).</summary>
     public double? WorkspaceCharacterWidth { get; set; }
 

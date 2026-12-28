@@ -192,6 +192,13 @@ public sealed class PluginTests : IDisposable
     {
         Assert.True(PluginAnswer.Parse("""{"ready": true}""")!.Ready);
         Assert.Equal((false, "Download?"), (PluginAnswer.Parse("""{"ready": false, "question": "Download?"}""")!.Ready!.Value, PluginAnswer.Parse("""{"ready": false, "question": "Download?"}""")!.Question));
+        PluginAnswer step = PluginAnswer.Parse("""{"progress": 40, "text": "Textures", "step": 3, "steps": 5, "log": "12 textures"}""")!;
+        Assert.Equal((40, "Textures", 3, 5, "12 textures"), (step.Progress!.Value, step.Text, step.Step, step.Steps, step.Log));
+        // A step that cannot be is left out, and a plugin that does not know the question has no modules.
+        PluginAnswer odd = PluginAnswer.Parse("""{"text": "x", "step": 6, "steps": 5}""")!;
+        Assert.Equal((0, 0, null), (odd.Step, odd.Steps, odd.Modules));
+        Assert.Equal([new PluginModule("Studio", "1.8.0", ""), new PluginModule("Tools", "", "2.0.41")],
+            PluginAnswer.Parse("""{"result": "done", "modules": [{"name": "Studio", "version": "1.8.0"}, {"name": "Tools", "version": "", "newest": "2.0.41"}, {"version": "3"}]}""")!.Modules!);
         Assert.Null(PluginAnswer.Parse("{broken"));
         Assert.Null(PluginAnswer.Parse("text"));
     }

@@ -7,9 +7,12 @@ public enum RepositoryWorkspaceView { List, Covers, Presets }
 public readonly record struct RepositoryWorkspaceLayout(
     double CategoryWidth, double DetailWidth, bool InlineDetails, int CoverColumns, double CoverWidth);
 
+/// <summary>How large the cover view draws its cards.</summary>
+public enum RepositoryCoverSize { Small, Medium, Large }
+
 /// <summary>Cover cards in the gallery: the repeater width, the row length and the card sizes.</summary>
 public readonly record struct RepositoryCoverGrid(
-    double GalleryWidth, int Columns, double MinItemWidth, double ItemHeight, double PreviewHeight);
+    double GalleryWidth, int Columns, double MinItemWidth, double ItemHeight, double PreviewHeight, double CardWidth);
 
 /// <summary>How the details colour a Mod's deployment state.</summary>
 public enum ModStateTone { Neutral, Deployed, NotDeployed }
@@ -157,19 +160,23 @@ public static class RepositoryWorkspacePolicy
             ?? available.FirstOrDefault();
     }
 
+    /// <summary>What a cover card needs besides the picture: its two lines of text, its margins and its frame.</summary>
+    public const double CoverTextHeight = 72;
+
     /// <summary>
-    /// Cards keep a 236 px minimum and stretch to fill the row (up to eight); their height
-    /// follows the viewer so a short window still shows a whole row, and the preview takes
-    /// what the title and status rows leave.
+    /// Cards keep the minimum of their size and stretch to fill the row (up to eight). The picture is 16:9 across the
+    /// whole card, but the card is never higher than the view, so a short window still shows a whole row.
     /// </summary>
-    public static RepositoryCoverGrid CoverGrid(double viewerWidth, double viewerHeight)
+    public static RepositoryCoverGrid CoverGrid(double viewerWidth, double viewerHeight, RepositoryCoverSize size = RepositoryCoverSize.Medium)
     {
         double width = double.IsFinite(viewerWidth) ? viewerWidth : 0;
         double height = double.IsFinite(viewerHeight) ? viewerHeight : 0;
         double gallery = Math.Max(140, width - 24);
-        int columns = Math.Clamp((int)Math.Floor((gallery + 8) / 244), 1, 8);
-        double itemHeight = Math.Clamp(height - 8, 140, 240);
-        return new(gallery, columns, Math.Min(236, gallery), itemHeight, Math.Clamp(itemHeight - 86, 50, 140));
+        double smallest = size switch { RepositoryCoverSize.Small => 200, RepositoryCoverSize.Large => 480, _ => 320 };
+        int columns = Math.Clamp((int)Math.Floor((gallery + 8) / (smallest + 8)), 1, 8);
+        double card = Math.Floor((gallery - (columns - 1) * 8) / columns);
+        double itemHeight = Math.Min(Math.Round((card - 14) * 9 / 16) + CoverTextHeight, Math.Max(140, height - 8));
+        return new(gallery, columns, Math.Min(smallest, gallery), itemHeight, itemHeight - CoverTextHeight, card);
     }
 
     public static ModListEmptyKind EmptyKind(int totalMods, int visibleMods, bool hasCharacter)
