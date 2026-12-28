@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 
@@ -296,14 +297,30 @@ public sealed class PluginTests
         Assert.True(!File.Exists(journal) || !File.ReadAllText(journal).Contains("TestModB", StringComparison.Ordinal));
     }
 
+    // The list above the boxes may still be closing and take the first click.
+    private static void SetBox(AppSession app, string name, ToggleState wanted)
+    {
+        AutomationElement? Box() => app.MainWindow.FindFirstDescendant(cf => cf.ByControlType(ControlType.CheckBox).And(cf.ByName(name)));
+        bool IsSet() => Box()?.Patterns.Toggle.PatternOrDefault?.ToggleState.ValueOrDefault == wanted;
+        for (int click = 0; click < 5; click++)
+        {
+            AppSession.ClickWhenReachable(Box, name);
+            for (int look = 0; look < 10; look++)
+            {
+                if (IsSet()) return;
+                Thread.Sleep(100);
+            }
+        }
+        throw new TimeoutException($"The box {name} did not become {wanted}");
+    }
+
     private static void ConvertBatch(AppSession app, bool onlyB = false)
     {
         AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("BatchModsButton")), "the batch button");
         app.Find("BatchActionBox", TimeSpan.FromSeconds(10)).AsComboBox().Select("Convert for the test");
         // Only a real click selects all: the pattern does not raise the event.
-        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName(app.Text("LocalTags.SelectAllListedMods"))), "the box for all");
-        if (onlyB)
-            AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.CheckBox).And(cf.ByName("TestModA"))), "uncheck A");
+        SetBox(app, app.Text("LocalTags.SelectAllListedMods"), ToggleState.On);
+        if (onlyB) SetBox(app, "TestModA", ToggleState.Off);
         else app.Capture("plugin-batch");
         app.InvokeByName(app.Text("BatchMods.Run"));
     }
