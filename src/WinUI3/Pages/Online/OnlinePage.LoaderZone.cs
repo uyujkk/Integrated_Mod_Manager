@@ -9,6 +9,7 @@ namespace ModFolderCopier.WinUI;
 // loader gathered into pages of their own, as far as the page shown needs. Cards appear as they are found.
 public sealed partial class OnlinePage
 {
+    private static readonly TimeSpan RequestPace = TimeSpan.FromMilliseconds(110);
     private OnlineGathering<OnlineModCard>? _onlineZone;
     private string _onlineZoneSource = string.Empty;
     private int _onlineZonePage = 1;
@@ -106,16 +107,24 @@ public sealed partial class OnlinePage
                     MergeOnlineCharacterOptionsFromMods(page.Mods);
                     PopulateOnlineCharacterOptions();
                     OnlineModCard[] listed = [.. InOnlineList(page.Mods)];
+                    GameBananaModFiles loaders = _services.OnlineDownloads.Loaders;
+                    int asked = loaders.Asked;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
                     using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token))
                     {
                         limit.CancelAfter(TimeSpan.FromSeconds(60));
-                        await _services.OnlineDownloads.Loaders.LookAsync(_host.Http, [.. listed.Select(mod => (mod.ItemId, mod.Title))], null, limit.Token);
+                        await loaders.LookAsync(_host.Http, [.. listed.Select(mod => (mod.ItemId, mod.Title))], null, limit.Token,
+                            filter == EffOnlyFilter ? GameBananaModFiles.EffStart : null);
                     }
                     if (!Current()) return;
                     zone.Add(OnlineBrowseOrder.Arrange(listed.Where(mod => MatchesOnlineLoaderFilter(mod, filter)), _services.Online.Page.SortMode),
                         page.Mods.Count, page.TotalCount, page.TotalPages);
                     failures = 0;
                     Show();
+                    // The site refuses all requests for a while after about 1000 in a minute.
+                    TimeSpan pace = (loaders.Asked - asked) * RequestPace - watch.Elapsed;
+                    if (!zone.IsReady(shown) && pace > TimeSpan.Zero) await Task.Delay(pace, cancellation.Token);
+                    if (!Current()) return;
                 }
                 // Many requests in a row: one that fails is not the end.
                 catch (Exception ex) when (!cancellation.IsCancellationRequested && ex is not OnlineRateLimitException
