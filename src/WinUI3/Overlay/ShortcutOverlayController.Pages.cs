@@ -33,13 +33,19 @@ internal sealed partial class ShortcutOverlayController
         {
             (OverlayPage.Mods, T("Overlay.PageMods"), "OverlayModsTab"),
             (OverlayPage.Presets, T("Overlay.PagePresets"), "OverlayPresetsTab"),
-            (OverlayPage.Keys, T("Overlay.PageKeys"), "OverlayKeysTab")
+            (OverlayPage.Keys, T("Overlay.PageKeys"), "OverlayKeysTab"),
+            (OverlayPage.Performance, T("Overlay.PagePerformance"), "OverlayPerformanceTab")
         })
         {
             var item = new SelectorBarItem { Text = text, Tag = page, AllowFocusOnInteraction = false, Foreground = TextBrush };
             AutomationProperties.SetAutomationId(item, id);
             if (Look.Style is OverlayStyle.Industrial or OverlayStyle.Heavy) FillWhenChosen(item);
             if (Look.Style is OverlayStyle.Heavy) (item.Margin, item.FontFamily, item.Background) = (new Thickness(0, 0, 2, 0), OverlayConsole.Lettering, Look.BlockBrush);
+            if (page == OverlayPage.Performance)
+            {
+                _performanceTab = item;
+                item.Visibility = _actions.UsesEff ? Visibility.Visible : Visibility.Collapsed;
+            }
             bar.Items.Add(item);
         }
         bar.SelectionChanged += (_, _) =>
@@ -78,6 +84,8 @@ internal sealed partial class ShortcutOverlayController
         {
             Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            // The scroll bar runs in the panel's own margin, right of the content instead of over its last buttons.
+            Margin = new Thickness(0, 0, -PanelMargin, 0), Padding = new Thickness(0, 0, PanelMargin, 0),
             Visibility = page == Page ? Visibility.Visible : Visibility.Collapsed
         };
         AutomationProperties.SetAutomationId(scroll, automationId);
@@ -96,7 +104,7 @@ internal sealed partial class ShortcutOverlayController
             scroll.Visibility = key == page ? Visibility.Visible : Visibility.Collapsed;
         SelectPageItem();
         if (page != OverlayPage.Mods) EndGallerySearch();
-        ApplyPictureWidth();
+        if (page == OverlayPage.Performance) StartPerformance();
         MarkPlace();
         // A page that was collapsed has no extent until the next layout; scroll it back after that.
         if (_pages.TryGetValue(page, out ScrollViewer? shown) && _pageOffsets.TryGetValue(page, out double offset) && offset > 0)
@@ -114,9 +122,6 @@ internal sealed partial class ShortcutOverlayController
         try { _pageBar.SelectedItem = item; }
         finally { _syncing = syncing; }
     }
-
-    // Slot pictures widen the panel, but only while the Presets page shows them.
-    private void ApplyPictureWidth() => Window?.SetPictureWidth(_slotPicturesShown && Page == OverlayPage.Presets && !ToolbarShown ? PictureModeWidth : null);
 
     // What the shown page holds: the window is as tall as the controls, this and the footer (QueueFit).
     private FrameworkElement? ShownPageContent => _pages.TryGetValue(Page, out ScrollViewer? scroll) ? scroll.Content as FrameworkElement : null;
@@ -234,6 +239,7 @@ internal sealed partial class ShortcutOverlayController
             Content = _outfitButtons, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
+        ScrollGutter.AttachRow(_outfitRow);
         page.Children.Add(_outfitRow);
 
         // The Mod being browsed, whether it is enabled, and its folder.
@@ -728,7 +734,7 @@ internal sealed partial class ShortcutOverlayController
         {
             Content = new FontIcon { Glyph = "\uE8B1", FontSize = 12 }, Foreground = TextBrush, AllowFocusOnInteraction = false,
             Padding = new Thickness(8, 2, 8, 3), MinHeight = 24, VerticalAlignment = VerticalAlignment.Center,
-            Flyout = new Flyout { Content = new ScrollViewer { Content = options, MaxHeight = 420 }, Placement = FlyoutPlacementMode.Bottom }
+            Flyout = new Flyout { Content = new ScrollViewer { Content = options, MaxHeight = 420, Padding = ScrollGutter.Right }, Placement = FlyoutPlacementMode.Bottom }
         };
         AutomationProperties.SetAutomationId(shuffle, "OverlayModShuffle");
         AutomationProperties.SetName(shuffle, T("Overlay.Shuffle"));

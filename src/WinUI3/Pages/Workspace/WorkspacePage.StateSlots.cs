@@ -56,6 +56,7 @@ public sealed partial class WorkspacePage
         {
             PersistentSlotComboBox.Items.Clear();
             ModPersistentSlot? current = SlotService.CurrentPersistentSlot(slots);
+            UpdateRepositoryInfoSlots(slots.Count, current?.Name);
             foreach (ModPersistentSlot slot in slots)
             {
                 PersistentSlotComboBox.Items.Add(new ComboBoxItem

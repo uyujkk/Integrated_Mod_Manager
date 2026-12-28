@@ -72,11 +72,13 @@ public sealed partial class OnlinePage
         List<OnlineModCard> filteredMods = canLoadOnlineMods ? GetFilteredOnlineMods() : [];
         List<OnlineModCard> visibleMods = GetVisibleOnlineMods(filteredMods);
         RefreshOnlineFilterSummary(visibleMods.Count, _services.Online.Page.Mods.Count);
-        OnlinePaginationTextBlock.Text = canLoadOnlineMods
+        OnlinePaginationTextBlock.Text = canLoadOnlineMods && ShowsOnlineZone && _onlineZone is { } zone
+            ? T("OnlineZone.Page", _onlineZonePage, zone.Found, zone.Checked, zone.Total)
+            : canLoadOnlineMods
             ? T("OnlineFeed.PageModsTotal", _services.Online.Page.CurrentPage, _services.Online.Page.TotalPages, _services.Online.Page.TotalCount)
             : T("OnlineFeed.WaitingForOnlineConfig");
-        OnlinePrevPageButton.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods && _services.Online.Page.HasPreviousPage;
-        OnlineNextPageButton.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods && _services.Online.Page.HasNextPage;
+        OnlinePrevPageButton.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods && HasPreviousOnlinePage;
+        OnlineNextPageButton.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods && HasNextOnlinePage;
         OnlineSearchTextBox.PlaceholderText = T("OnlineFeed.SearchThisPageCharacterModOr");
         OnlineSearchTextBox.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods;
         OnlineCharacterComboBox.IsEnabled = canLoadOnlineMods && !_isLoadingOnlineMods;
@@ -112,7 +114,12 @@ public sealed partial class OnlinePage
             return;
         }
 
-        if (_services.Online.Page.Mods.Count == 0)
+        if (_services.Online.Page.Mods.Count == 0 && ShowsOnlineZone)
+        {
+            if (_onlineZone is { IsComplete: true })
+                ShowOnlineEmptyResults(CreateOnlineEmptyState("\uE721", T("OnlineZone.Empty", OnlineZoneLoader), T("OnlineZone.EmptyHint")));
+        }
+        else if (_services.Online.Page.Mods.Count == 0)
         {
             ShowOnlineEmptyResults(CreateOnlineEmptyState("\uE72C",
                 T("OnlineFeed.ReadyToLoadRealData"),
@@ -159,7 +166,7 @@ public sealed partial class OnlinePage
 
     private string OnlineListConfigKey(WorkspaceRepository repository, string source, string categoryId, string? scopeCategoryId, string? serverSort)
         => $"{repository.Id}|{source}|{categoryId}|character={_services.Online.Page.CharacterFilter}|page={_services.Online.Page.CurrentPage}{OnlineAuthorKey}"
-            + $"|scope={scopeCategoryId}|sort={serverSort}";
+            + $"|scope={scopeCategoryId}|sort={serverSort}" + OnlineZoneKey($"{repository.Id}|{source}|{categoryId}|{_services.Online.Page.CharacterFilter}{OnlineAuthorKey}|{scopeCategoryId}|{serverSort}");
 
     private static bool IsAllowedSkinCategory(string? categoryName)
     {
@@ -167,13 +174,11 @@ public sealed partial class OnlinePage
             && categoryName.Contains("Skins", StringComparison.OrdinalIgnoreCase);
     }
 
-    private List<OnlineModCard> GetFilteredOnlineMods()
+    private IEnumerable<OnlineModCard> InOnlineList(IEnumerable<OnlineModCard> mods)
     {
         // Issue #129: only the character list keeps to skins and filters by character; other categories show everything.
         bool characterList = IsOnlineCharacterView() && !ShowsAllOfCharacterTop();
-        IEnumerable<OnlineModCard> query = characterList
-            ? _services.Online.Page.Mods.Where(mod => IsAllowedSkinCategory(mod.RootCategoryName))
-            : _services.Online.Page.Mods;
+        IEnumerable<OnlineModCard> query = characterList ? mods.Where(mod => IsAllowedSkinCategory(mod.RootCategoryName)) : mods;
 
         if (characterList && !string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter))
         {
@@ -182,6 +187,12 @@ public sealed partial class OnlinePage
                 mod.CharacterName));
         }
 
+        return query;
+    }
+
+    private List<OnlineModCard> GetFilteredOnlineMods()
+    {
+        IEnumerable<OnlineModCard> query = InOnlineList(_services.Online.Page.Mods);
         if (!string.IsNullOrWhiteSpace(_services.Online.Page.SearchText))
         {
             query = query.Where(mod => MatchesOnlineSearch(mod, _services.Online.Page.SearchText));
@@ -189,8 +200,8 @@ public sealed partial class OnlinePage
 
         if (_services.Online.Page.AuthorWorkFilter == 1) query = query.Where(mod => _services.OnlineDownloads.FindInstalledOnlineMod(mod) is not null);
         else if (_services.Online.Page.AuthorWorkFilter == 2) query = query.Where(IsSavedOnlineMod);
-        else if (_services.Online.Page.AuthorWorkFilter >= EffOnlyFilter && ShowsOnlineLoaders)
-            query = query.Where(mod => MatchesOnlineLoaderFilter(mod, _services.Online.Page.AuthorWorkFilter));
+        // The zone was put in order as it was gathered; cards must not change places while more come.
+        if (ShowsOnlineZone) return [.. query];
 
         return OnlineBrowseOrder.Arrange(query, _services.Online.Page.SortMode).ToList();
     }
@@ -406,6 +417,7 @@ public sealed partial class OnlinePage
         string? serverSort = OnlineBrowseOrder.ServerSort(_services.Online.Page.SortMode);
         string? scopeCategoryId = OnlineScopeCategoryId();
         _requestedOnlineScope = scopeCategoryId ?? string.Empty;
+        if (forceReload) _onlineZone = null;
         string configKey = OnlineListConfigKey(repository, source, categoryId, scopeCategoryId, serverSort);
         if (forceReload)
         {
@@ -420,6 +432,21 @@ public sealed partial class OnlinePage
         if (!forceReload && string.Equals(configKey, _lastLoadedOnlineConfigKey, StringComparison.Ordinal) && _services.Online.Page.Mods.Count > 0)
         {
             RefreshOnlinePaneV2();
+            return;
+        }
+
+        bool needsCharacterFallback = scopeCategoryId is null && !string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter)
+            && string.Equals(categoryId, baseCategoryId, StringComparison.OrdinalIgnoreCase);
+        string cacheCategoryKey = (needsCharacterFallback
+            ? $"category-v3|{baseCategoryId}-character-{_services.Online.Page.CharacterFilter}"
+            : $"category-v3|{categoryId}") + (authorId > 0 ? $"|author={authorId}" : string.Empty)
+            + (serverSort is null ? string.Empty : $"|sort={serverSort}");
+        Task<OnlineCategoryPageResult> FetchPageAsync(int page, CancellationToken token) => needsCharacterFallback && authorId == 0
+            ? FetchGameBananaCharacterFallbackPageAsync(baseCategoryId, _services.Online.Page.CharacterFilter, page, useEndfieldMetadata, cacheCategoryKey, token, serverSort)
+            : FetchGameBananaCategoryPageAsync(categoryId, page, useEndfieldMetadata: useEndfieldMetadata, cancellationToken: token, authorId: authorId, serverSort: serverSort);
+        if (ShowsOnlineZone)
+        {
+            await LoadOnlineZoneAsync(configKey, cacheCategoryKey, FetchPageAsync, forceReload);
             return;
         }
 
@@ -445,12 +472,6 @@ public sealed partial class OnlinePage
 
         try
         {
-            bool needsCharacterFallback = scopeCategoryId is null && !string.IsNullOrWhiteSpace(_services.Online.Page.CharacterFilter)
-                && string.Equals(categoryId, baseCategoryId, StringComparison.OrdinalIgnoreCase);
-            string cacheCategoryKey = (needsCharacterFallback
-                ? $"category-v3|{baseCategoryId}-character-{_services.Online.Page.CharacterFilter}"
-                : $"category-v3|{categoryId}") + (authorId > 0 ? $"|author={authorId}" : string.Empty)
-                + (serverSort is null ? string.Empty : $"|sort={serverSort}");
             OnlineCategoryPageResult? cachedPage = forceReload
                 ? null
                 : await TryReadOnlineCategoryPageCacheAsync(cacheCategoryKey, _services.Online.Page.CurrentPage);
@@ -481,23 +502,7 @@ public sealed partial class OnlinePage
             {
                 try
                 {
-                    pageResult = cachedPage
-                        ?? (needsCharacterFallback && authorId == 0
-                            ? await FetchGameBananaCharacterFallbackPageAsync(
-                                baseCategoryId,
-                                _services.Online.Page.CharacterFilter,
-                                _services.Online.Page.CurrentPage,
-                                useEndfieldMetadata,
-                                cacheCategoryKey,
-                                linkedCancellation.Token,
-                                serverSort)
-                            : await FetchGameBananaCategoryPageAsync(
-                                categoryId,
-                                _services.Online.Page.CurrentPage,
-                                useEndfieldMetadata: useEndfieldMetadata,
-                                cancellationToken: linkedCancellation.Token,
-                                authorId: authorId,
-                                serverSort: serverSort));
+                    pageResult = cachedPage ?? await FetchPageAsync(_services.Online.Page.CurrentPage, linkedCancellation.Token);
                     if (!loadedFromCache)
                     {
                         ResetOnlineRateLimit();
@@ -942,13 +947,14 @@ public sealed partial class OnlinePage
     {
         try
         {
-            if (_services.Online.Page.CurrentPage <= 1 || _isLoadingOnlineMods)
+            if (!HasPreviousOnlinePage || _isLoadingOnlineMods)
             {
                 return;
             }
 
             ResetOnlineBrowsePosition();
-            _services.Online.Page.CurrentPage--;
+            if (ShowsOnlineZone) _onlineZonePage--;
+            else _services.Online.Page.CurrentPage--;
             await LoadOnlineModsAsync(forceReload: false);
         }
         catch (Exception ex)
@@ -961,13 +967,14 @@ public sealed partial class OnlinePage
     {
         try
         {
-            if (_services.Online.Page.CurrentPage >= _services.Online.Page.TotalPages || _isLoadingOnlineMods)
+            if (!HasNextOnlinePage || _isLoadingOnlineMods)
             {
                 return;
             }
 
             ResetOnlineBrowsePosition();
-            _services.Online.Page.CurrentPage++;
+            if (ShowsOnlineZone) _onlineZonePage++;
+            else _services.Online.Page.CurrentPage++;
             await LoadOnlineModsAsync(forceReload: false);
         }
         catch (Exception ex)

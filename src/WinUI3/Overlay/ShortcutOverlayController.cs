@@ -88,6 +88,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
     // Slots of the overlay's Mod, switched in game when hot switching is on.
     private StackPanel? _slotList;
     private ScrollViewer? _slotScroll;
+    // Left and right of the content; the scroll bar has the right one.
+    private double PanelMargin => Look.Style is OverlayStyle.Heavy ? 14 : 12;
     private TextBlock? _slotHeader;
     private Grid? _slotHeaderRow;
     private Button? _frameButton, _galleryButton, _slotSwitchOnButton;
@@ -231,6 +233,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Window.ShowPanel(Animate);
             _shortcuts.OverlayVisible = true;
             Refresh(bindingsChanged: true);
+            // Once it is as tall as it will be: EFF's small performance window lies above every other and lets clicks through.
+            if (_actions.UsesEff) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () => Window?.StayClearOfEffMonitor());
             // The first time the panel opens, a short tour of what switching a Mod takes (once the parts are laid out).
             if (first) _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, StartFirstGuide);
             // Mods may have been enabled or disabled since the list was read.
@@ -662,7 +666,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         // The overlay window draws the (translucent) background; this content stays transparent.
         // Spacing on the 4/8/12 grid of the J1T tokens (docs/development/UI-Fluent-Design-Plan.md).
         // The heavy look has a line under its title and a scale along the bottom.
-        var root = new Grid { Padding = Look.Style is OverlayStyle.Heavy ? new Thickness(14, 13, 14, 25) : new Thickness(12, 0, 12, 12), RowSpacing = 12, RequestedTheme = Theme };
+        var root = new Grid { Padding = Look.Style is OverlayStyle.Heavy ? new Thickness(PanelMargin, 13, PanelMargin, 25) : new Thickness(PanelMargin, 0, PanelMargin, 12), RowSpacing = 12, RequestedTheme = Theme };
         _contentRoot = root;
         ApplyElementResources(root);
         ApplyElementResources(_titleBar!);
@@ -775,6 +779,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _buttonList = new StackPanel { Spacing = 6 };
         main.Children.Add(_buttonList);
         _scroll = AddPage(pages, OverlayPage.Keys, main, "OverlayMainScroll");
+        AddPage(pages, OverlayPage.Performance, BuildPerformancePage(), "OverlayPerformanceScroll");
+        if (Page == OverlayPage.Performance && !_actions.UsesEff) ShowPage(OverlayPage.Mods);
         SelectPageItem();
 
         // ---- Footer: a failure the user should act on, on every page.
@@ -891,6 +897,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         }
         finally { _syncing = false; }
         UpdateTitle(current);
+        UpdatePerformanceTab();
         UpdateStatus();
         UpdateHotApply();
         UpdateModsPage(_shortcuts.ModOptions as ShortcutModOption[] ?? [], current);
@@ -901,7 +908,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         DetectedModShortcut[] visible = current is null ? [] : _shortcuts.VisibleShortcuts();
         string? empty = current is null ? (_modOptions.Length == 0 ? T("Overlay.EmptyNoEnabledMods") : T("ShortcutPanel.SelectAMod"))
             : !currentEnabled ? T("Overlay.ModNotEnabled", current.Label)
-            : visible.Length == 0 ? T("ShortcutPanel.NoBindingsTitle") : null;
+            : visible.Length > 0 ? null
+            : _shortcuts.Detected.Count > 0 ? T("ShortcutPanel.BindingsThatCannotBeSentAre", _shortcuts.Detected.Count) : T("ShortcutPanel.NoBindingsTitle");
         _emptyText!.Text = empty ?? string.Empty;
         string listSignature = $"{currentEnabled}|{empty}";
         if (_bindings.SequenceEqual(visible) && listSignature == _listSignature) return;
@@ -909,6 +917,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _listSignature = listSignature;
         _buttonList.Children.Clear();
         if (empty is not null) _buttonList.Children.Add(_emptyLabel!);
+        if (currentEnabled && _bindings.Any(shortcut => shortcut.Cycle.Length > 0)) _buttonList.Children.Add(WorldKeysNote());
         foreach (var shortcut in _bindings)
         {
             if (!_bindingControls.TryGetValue(shortcut, out Button? control))
@@ -920,6 +929,14 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         if (_bindingControls.Count > 768) _bindingControls.Clear();
         _scroll?.ChangeView(null, 0, null, true);
         QueueFit();
+    }
+
+    // Above the switches of an EFF Mod. One converted from a Mod with a menu got keys nobody chose for the open world.
+    private FrameworkElement WorldKeysNote()
+    {
+        var text = new TextBlock { Text = T("Eff.WorldKeysNote"), FontSize = 12, Foreground = TextBrush, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(text, "OverlayWorldKeysNote");
+        return Label(text);
     }
 
     private string _listSignature = string.Empty;
@@ -1414,6 +1431,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             Content = _unnamedLikely, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
+        ScrollGutter.AttachRow(_unnamedLikelyRow);
         panel.Children.Add(_unnamedLikelyRow);
 
         ComboBox others = _unnamedOthers = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1476,7 +1494,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotList = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         _slotScroll = new ScrollViewer
         {
-            Content = _slotList, Height = 40,
+            Content = _slotList, MinHeight = 40,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled
         };
@@ -1504,6 +1522,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotSwitchOnButton.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetAutomationId(_slotSwitchOnButton, "OverlaySlotSwitchOnButton");
         panel.Children.Add(_slotSwitchOnButton);
+        ScrollGutter.AttachRow(_slotScroll);
+        ScrollGutter.SlideWithWheel(_slotScroll);
         panel.Children.Add(_slotScroll);
         _galleryButton = ActionButton(T("PresetPreview.PickByPicture"), () => _ = _actions.RunAsync("Overlay slot gallery", _actions.ShowSlotGalleryAsync));
         _frameButton = ActionButton(T("PresetPreview.FrameCharacter"), () => _ = _actions.RunAsync("Frame slot preview", _actions.FrameCurrentSlotPictureAsync));
@@ -1523,10 +1543,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotSignature = string.Empty;
     }
 
-    // Slot pictures in the overlay: portrait cards, since a framed character is taller than wide. Three cards fit side by
-    // side once the panel is PictureModeWidth wide; it widens to that only while pictures are shown.
-    internal const double SlotPictureWidth = 150, SlotPictureHeight = 200, PictureModeWidth = 580;
-    private bool _slotPicturesShown;
+    // Slot pictures in the overlay: portrait cards, since a framed character is taller than wide. The panel stays as wide as
+    // on its other pages, and the row of cards slides sideways.
+    internal const double SlotPictureWidth = 150, SlotPictureHeight = 200;
 
     // Slots of the Mod chosen in the overlay; rebuilt only when they change.
     private void UpdateSlotSection()
@@ -1538,12 +1557,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         string? relative = _actions.ModRelativePath(modPath);
         ModPersistentSlot? current = _actions.CurrentSlot(slots);
         string signature = $"{switching}|{compactSlots}|{relative}|{current?.Id}|{saved.Length}|" + string.Join(",", slots.Select(slot => slot.Id + slot.Name + slot.PreviewFile));
-        if (signature == _slotSignature)
-        {
-            // The window may be newer than the section (built before the window opened): give it the width again.
-            ApplyPictureWidth();
-            return;
-        }
+        if (signature == _slotSignature) return;
         _slotSignature = signature;
         CurrentSlotId = current?.Id;
 
@@ -1586,8 +1600,6 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             button.Click += async (_, _) => await _actions.RunAsync("Overlay slot switch", () => _actions.SwitchSlotAsync(slot.Id, modPath!));
             _slotList.Children.Add(button);
         }
-        _slotScroll.Height = anyPreview ? SlotPictureHeight + 60 : 40;
-        _slotPicturesShown = anyPreview;
-        ApplyPictureWidth();
+        _slotScroll.MinHeight = anyPreview ? SlotPictureHeight + 60 : 40;
     }
 }

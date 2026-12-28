@@ -87,6 +87,7 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Repositories.Items.Add(fallbackRepository);
             _services.Repositories.SelectedId = fallbackRepository.Id;
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, savedPending: false);
+            Settings.PageHints = PageHints.Load(FirstInstall, saved: null);
             Settings.WhatsNewSeenVersion = WhatsNewPolicy.SeenAfterLoad(null, _whatsNewFeatureSet, FirstInstall);
             // Without the settings file there are no copy records, so the review marks a failed save kept beside it are
             // all that protects those folders: they go in before the settings are written (PR #200 re-check).
@@ -130,6 +131,7 @@ internal sealed class ConfigurationService(AppServices services)
                 "settings" => PrimarySection.Settings,
                 "shortcuts" => PrimarySection.Shortcuts,
                 "plugins" => PrimarySection.Plugins,
+                "convert" => PrimarySection.Convert,
                 _ => PrimarySection.Dashboard
             };
             _services.Online.Preferences = config?.OnlinePreferences ?? new();
@@ -144,12 +146,21 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Downloads.Scheduler.Limit = _services.Online.Preferences.ConcurrentDownloads;
             Settings.LoadedUpdateCheckInterval = config?.UpdateCheckInterval;
             Settings.UpdateCheckInterval = ApplicationReleasePolicy.ApplicationSelfUpdateEnabled ? ParseUpdateCheckInterval(Settings.LoadedUpdateCheckInterval) : UpdateCheckInterval.Manual;
-            Settings.NavigationCollapsed = config?.NavigationCollapsed ?? false;
+            Settings.NavigationCollapsed = config?.NavigationCollapsed == true || config?.NavigationExpanded != true;
             _services.Workspace.ModList.View = config?.RepositoryWorkspaceView switch
             {
                 "covers" => RepositoryWorkspaceView.Covers,
                 "presets" => RepositoryWorkspaceView.Presets,
                 _ => RepositoryWorkspaceView.List
+            };
+            _services.AiTools.Set(config?.AiTools == true);
+            _services.Plugins.Choices.Clear();
+            foreach ((string option, string value) in config?.PluginChoices ?? []) _services.Plugins.Choices[option] = value;
+            _services.Workspace.ModList.CoverSize = config?.WorkspaceCoverSize switch
+            {
+                "small" => RepositoryCoverSize.Small,
+                "large" => RepositoryCoverSize.Large,
+                _ => RepositoryCoverSize.Medium
             };
             _services.Workspace.ModList.CharacterPaneWidth = config?.WorkspaceCharacterWidth;
             _services.Workspace.ModList.DetailPaneWidth = config?.WorkspaceDetailWidth;
@@ -159,7 +170,7 @@ internal sealed class ConfigurationService(AppServices services)
             _services.Updates.View = UpdatesViewModel.ParseView(config?.UpdatesView);
             Settings.RestoringUpdatesView = false;
             Settings.ModUpdateCheckInterval = ParseUpdateCheckInterval(config?.ModUpdateCheckInterval);
-            _services.Shortcuts.LoadSettings(config?.ShortcutInputMode, config?.ShortcutOverlayOpacity, config?.ShortcutHideUnsupported,
+            _services.Shortcuts.LoadSettings(config?.ShortcutInputMode, config?.ShortcutOverlayOpacity, config?.ShortcutHideUnsupported == true || config?.ShortcutShowUnsupported != true,
                 config?.ShortcutPanelHotkeyEnabled ?? true, config?.ShortcutPanelHotkeyModifiers ?? ShortcutPageViewModel.DefaultHotkeyModifiers,
                 config?.ShortcutPanelHotkeyKey ?? ShortcutPageViewModel.DefaultHotkeyKey);
             _services.Shortcuts.OverlayElementOpacity = OverlayAppearancePolicy.ClampElementOpacity(config?.ShortcutOverlayElementOpacity);
@@ -202,6 +213,7 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.ReduceMotion = config?.ReduceMotion ?? false;
             Settings.StoredThemePreference = config?.ThemePreference;
             Settings.MinimizeToTray = config?.MinimizeToTray ?? false;
+            Settings.StartAsAdministrator = config?.StartAsAdministrator ?? false;
             Settings.ShowTitleBarSearch = config?.ShowTitleBarSearch ?? true;
             Settings.DetailedSearch = !string.Equals(config?.SearchStyle, "brief", StringComparison.OrdinalIgnoreCase);
             Settings.NetworkProxy = NetworkProxySettings.ParseMode(config?.NetworkProxy);
@@ -262,6 +274,7 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.WhatsNewSeenVersion = WhatsNewPolicy.SeenAfterLoad(config?.WhatsNewSeenVersion, _whatsNewFeatureSet, FirstInstall);
             _services.Install.LoadCopyRecords(config?.CopyDeployments ?? []);
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, config?.GettingStartedTipsPending ?? false);
+            Settings.PageHints = PageHints.Load(FirstInstall, config?.PendingPageHints);
             loadedFromFile = true;
         }
         catch (Exception ex)
@@ -269,6 +282,7 @@ internal sealed class ConfigurationService(AppServices services)
             _log("Load repository configuration", ex);
             KeepUnreadableShellConfig();
             Settings.GettingStarted = GettingStartedChecklist.Load(FirstInstall, savedPending: false);
+            Settings.PageHints = PageHints.Load(FirstInstall, saved: null);
             _services.Repositories.Items.Add(fallbackRepository);
             _services.Repositories.SelectedId = fallbackRepository.Id;
             Settings.CurrentSection = PrimarySection.Dashboard;
@@ -288,6 +302,7 @@ internal sealed class ConfigurationService(AppServices services)
             Settings.ReduceMotion = false;
             Settings.StoredThemePreference = null;
             Settings.MinimizeToTray = false;
+            Settings.StartAsAdministrator = false;
             Settings.NetworkProxy = NetworkProxyMode.System;
             Settings.NetworkProxyAddress = null;
             Settings.InterfaceDensity = InterfaceDensity.Comfortable;
@@ -507,6 +522,7 @@ internal sealed class ConfigurationService(AppServices services)
                 OverlayWheelOpacity = _services.Shortcuts.WheelOpacity == 100 ? null : _services.Shortcuts.WheelOpacity,
                 ShortcutOverlayStyle = OverlayStyles.Name(_services.Shortcuts.OverlayStyle),
                 ShortcutHideUnsupported = _services.Shortcuts.HideUnsupported,
+                ShortcutShowUnsupported = _services.Shortcuts.HideUnsupported ? null : true,
                 OverlaySlotSwitchEnabled = _services.Shortcuts.OverlaySlotSwitchEnabled,
                 CapturePresetPreviews = _services.Shortcuts.CapturePresetPreviews,
                 OverlayCompactSlots = _services.Shortcuts.OverlayCompactSlots,
@@ -540,20 +556,26 @@ internal sealed class ConfigurationService(AppServices services)
                 ReduceMotion = Settings.ReduceMotion,
                 ThemePreference = ThemePreferences.Format(Settings.ThemePreference),
                 MinimizeToTray = Settings.MinimizeToTray,
+                StartAsAdministrator = Settings.StartAsAdministrator,
                 ShowTitleBarSearch = Settings.ShowTitleBarSearch,
                 SearchStyle = Settings.DetailedSearch ? "detailed" : "brief",
                 NetworkProxy = NetworkProxySettings.FormatMode(Settings.NetworkProxy),
                 NetworkProxyAddress = Settings.NetworkProxyAddress,
                 ClosedPageHints = [.. Settings.ClosedPageHints.Order(StringComparer.Ordinal)],
+                PendingPageHints = Settings.PageHints.Pending.Count == 0 ? null : [.. Settings.PageHints.Pending],
                 GuidedFeatures = [.. Settings.GuidedFeatures.Order(StringComparer.Ordinal)],
                 SearchUsed = Settings.SearchUsed,
                 OverlayGuideSeen = Settings.OverlayGuideSeen,
                 OverlayPageHints = Settings.OverlayPageHints.Count == 0 ? null : [.. Settings.OverlayPageHints.Order(StringComparer.Ordinal)],
                 ShortcutsVisited = Settings.ShortcutsVisited,
                 NavigationCollapsed = Settings.NavigationCollapsed,
+                NavigationExpanded = Settings.NavigationCollapsed ? null : true,
                 InterfaceDensity = Settings.InterfaceDensity == InterfaceDensity.Compact ? "compact" : "comfortable",
                 OnlineCardLayout = _services.Online.Page.CardLayoutMode == OnlineCardLayoutMode.Grid ? "grid" : "list",
                 RepositoryWorkspaceView = _services.Workspace.ModList.View.ToString().ToLowerInvariant(),
+                AiTools = _services.AiTools.Enabled,
+                PluginChoices = _services.Plugins.Choices.Count == 0 ? null : new(_services.Plugins.Choices),
+                WorkspaceCoverSize = _services.Workspace.ModList.CoverSize.ToString().ToLowerInvariant(),
                 WorkspaceCharacterWidth = _services.Workspace.ModList.CharacterPaneWidth,
                 WorkspaceDetailWidth = _services.Workspace.ModList.DetailPaneWidth,
                 UpdatesView = UpdatesViewModel.FormatView(_services.Updates.View),

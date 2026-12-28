@@ -17,7 +17,6 @@
 
         <ScrollViewer x:Name="PluginsScrollViewer" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12" Margin="0,0,12,12">
-                <ProgressBar x:Name="PluginsLoadingBar" IsIndeterminate="True" Visibility="Collapsed" />
                 <InfoBar x:Name="PluginsInfoBar" IsClosable="False" IsOpen="False" Margin="0">
                     <InfoBar.ActionButton>
                         <Button x:Name="PluginsRetryButton" Click="OnRetryClicked" />
@@ -26,5 +25,7 @@
                 <StackPanel x:Name="PluginsList" Spacing="12" />
             </StackPanel>
         </ScrollViewer>
+        <!-- Lies in the gap above the list instead of taking a row, so nothing moves when it comes and goes. -->
+        <ProgressBar x:Name="PluginsLoadingBar" Grid.Row="1" VerticalAlignment="Top" Margin="0,-8,12,0" IsIndeterminate="True" Visibility="Collapsed" />
     </Grid>
 </UserControl>

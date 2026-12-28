@@ -241,7 +241,7 @@ public sealed partial class ShortcutPageViewModel : ObservableObject
     {
         InputMode = Enum.TryParse(inputMode, out ShortcutInputMode mode) ? mode : ShortcutInputMode.ScanCode;
         OverlayOpacity = overlayOpacity ?? 100;
-        HideUnsupported = hideUnsupported ?? false;
+        HideUnsupported = hideUnsupported ?? true;
         HotkeyEnabled = hotkeyEnabled;
         HotkeyModifiers = hotkeyModifiers;
         HotkeyKey = hotkeyKey;

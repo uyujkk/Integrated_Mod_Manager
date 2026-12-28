@@ -22,6 +22,8 @@ public sealed class BetaShellConfig
     /// <summary>How the overlay, its ball and the wheel are drawn, by name (OverlayStyles, OV-38).</summary>
     public string? ShortcutOverlayStyle { get; set; }
     public bool? ShortcutHideUnsupported { get; set; }
+    /// <summary>The user chose to see the bindings that cannot be sent. Hiding them is the default since 5.1.0, and every older config says it was off.</summary>
+    public bool? ShortcutShowUnsupported { get; set; }
     public string? ShortcutOverlayTextColor { get; set; }
     public bool? OverlaySlotSwitchEnabled { get; set; }
     public bool CapturePresetPreviews { get; set; }
@@ -29,7 +31,7 @@ public sealed class BetaShellConfig
     public bool OverlayCompactView { get; set; }
     /// <summary>The overlay is one row (OV-09).</summary>
     public bool OverlayToolbar { get; set; }
-    /// <summary>The page the overlay showed last: "mods", "presets" or "keys".</summary>
+    /// <summary>The page the overlay showed last: "mods", "presets", "keys" or "performance".</summary>
     public string? OverlayPage { get; set; }
     /// <summary>The overlay's pages that are still explained when they are first shown, after the short tour of the first open.</summary>
     public List<string>? OverlayPageHints { get; set; }
@@ -64,6 +66,15 @@ public sealed class BetaShellConfig
     public OnlineWorkspacePreferences? OnlinePreferences { get; set; }
 
     public string RepositoryWorkspaceView { get; set; } = "list";
+
+    /// <summary>An AI assistant on this computer may help with the conversion; off unless the user turned it on.</summary>
+    public bool AiTools { get; set; }
+
+    /// <summary>What was chosen for the plugins' options, by "plugin/option".</summary>
+    public Dictionary<string, string>? PluginChoices { get; set; }
+
+    /// <summary>How large the covers are: "small", "medium" or "large".</summary>
+    public string? WorkspaceCoverSize { get; set; }
 
     /// <summary>The Mod workspace's character column and details pane widths, as last dragged (null: the default).</summary>
     public double? WorkspaceCharacterWidth { get; set; }
@@ -109,6 +120,9 @@ public sealed class BetaShellConfig
 
     public bool MinimizeToTray { get; set; }
 
+    /// <summary>Asks Windows for administrator rights at every start; Program reads it by itself, before the window exists.</summary>
+    public bool StartAsAdministrator { get; set; }
+
     /// <summary>Whether the title bar shows the search box; null (configs from before the setting) shows it.</summary>
     public bool? ShowTitleBarSearch { get; set; }
 
@@ -127,8 +141,11 @@ public sealed class BetaShellConfig
     /// <summary>The manual proxy, <c>http://host:port</c> or <c>socks5://host:port</c>; kept when another mode is chosen.</summary>
     public string? NetworkProxyAddress { get; set; }
 
-    /// <summary>The one-time page hints the user closed, by page ("repository", "online", ...).</summary>
+    /// <summary>One-time offers the user answered; before 5.1.0 also the page hints they closed.</summary>
     public List<string>? ClosedPageHints { get; set; }
+
+    /// <summary>The pages ("repository", "online", ...) whose hint is still to be shown. Only a first install has any.</summary>
+    public List<string>? PendingPageHints { get; set; }
 
     /// <summary>
     /// Features already picked once from the search. The first time, picking a feature shows where it is; after that it
@@ -146,6 +163,8 @@ public sealed class BetaShellConfig
     public bool ShortcutsVisited { get; set; }
 
     public bool NavigationCollapsed { get; set; }
+    /// <summary>The user opened the pane. Closed is the default since 5.1.0, and every older config says it was open.</summary>
+    public bool? NavigationExpanded { get; set; }
 
     public string? InterfaceDensity { get; set; }
 

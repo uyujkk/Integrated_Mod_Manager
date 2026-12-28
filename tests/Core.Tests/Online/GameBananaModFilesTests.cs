@@ -52,6 +52,28 @@ public sealed class GameBananaModFilesTests
         finally { System.IO.File.Delete(cache); }
     }
 
+    // Looking for EFF Mods, the many files from before EFF are not asked about.
+    [Fact]
+    public async Task ModsWithOnlyOlderFilesArePassedOver()
+    {
+        static string Dated(string id, DateTimeOffset day) => File(id, id + ".zip").Replace("\"_bIsArchived\"", $"\"_tsDateAdded\":{day.ToUnixTimeSeconds()},\"_bIsArchived\"");
+        DateTimeOffset start = GameBananaModFiles.EffStart;
+        var site = new Site(url => url.Contains("Core/Item/Data")
+            ? "[" + string.Join(",", Mod(Dated("11", start.AddDays(-1))), Mod(Dated("21", start.AddDays(-1)), Dated("22", start.AddDays(1))), Mod(File("31", "undated.zip"))) + "]"
+            : "A/meshes/Body.effres");
+        using var client = new HttpClient(site);
+        var files = new GameBananaModFiles();
+        (int, string)[] mods = [(1, "One"), (2, "Two"), (3, "Three")];
+        await files.LookAsync(client, mods, since: start);
+        Assert.Null(files.KindOf(1));
+        Assert.Equal((ModLoaderKind.Eff, ModLoaderKind.Eff), (files.KindOf(2)!.Value, files.KindOf(3)!.Value));
+        Assert.Equal((4, 4), (site.Asked.Count, files.Asked));
+        // Without the day it is looked at, and it alone is still unknown.
+        using var again = new HttpClient(new Site(url => url.Contains("Core/Item/Data") ? "[" + Mod(Dated("11", start.AddDays(-1))) + "]" : "A/meshes/Body.effres"));
+        await files.LookAsync(again, mods);
+        Assert.Equal(ModLoaderKind.Eff, files.KindOf(1));
+    }
+
     [Fact]
     public async Task ALimitOfTheSiteIsPassedOn()
     {

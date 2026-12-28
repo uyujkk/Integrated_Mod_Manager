@@ -945,9 +945,11 @@ public sealed class LocalUpdateAgentTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Path))
+            // Windows and a virus scanner hold a program's file for a moment after it has ended.
+            for (int attempt = 1; Directory.Exists(Path); attempt++)
             {
-                Directory.Delete(Path, true);
+                try { Directory.Delete(Path, true); }
+                catch (Exception ex) when (attempt < 20 && (ex is IOException or UnauthorizedAccessException)) { Thread.Sleep(100); }
             }
         }
     }

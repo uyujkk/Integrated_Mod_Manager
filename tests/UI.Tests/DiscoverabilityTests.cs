@@ -271,14 +271,14 @@ public sealed class DiscoverabilityTests
         app.AssertNoErrors();
     }
 
-    // Each page's hint shows the first time and stays closed once its X is clicked, also after a restart.
+    // After a first install each page shows its hint once: its X ends it, and so does going to another page.
     [Fact]
     public void PageHints_ShowOnceAndStayClosed()
     {
         using AppSession app = AppSession.Configured((shell, _) =>
         {
             shell["CurrentPrimarySection"] = "repository";
-            shell["ClosedPageHints"] = new JsonArray();
+            shell["PendingPageHints"] = new JsonArray("repository", "updates");
         }).Start();
         app.Resize(1400, 900);
         AutomationElement hint = app.Find("PageHintInfoBar", TimeSpan.FromSeconds(10));
@@ -289,16 +289,12 @@ public sealed class DiscoverabilityTests
         AppSession.Invoke(app.Find("UpdatesNavButton"));
         WaitUntil(() => app.Find("PageHintInfoBar").FindAllDescendants().Any(element => element.Name == app.Text("PageHints.Updates")),
             "The Updates page should show its hint");
-        AppSession.Invoke(app.Find("DashboardNavButton"));
-        WaitUntil(() => !app.Shows("PageHintAllFeaturesButton"), "The dashboard has no hint");
-
-        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        app.WaitForSaved(saved => (string?)Assert.Single(saved["PendingPageHints"]!.AsArray()) == "updates", "Leaving the page should end its hint");
         AutomationElement close = app.Find("PageHintInfoBar", TimeSpan.FromSeconds(10))
             .FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button))
             .First(button => button.AutomationId != "PageHintAllFeaturesButton");
         AppSession.Invoke(close);
-        app.WaitForSaved(saved => saved["ClosedPageHints"]?.AsArray().Any(id => (string?)id == "repository") == true,
-            "Closing the hint should be saved");
+        app.WaitForSaved(saved => saved["PendingPageHints"] is null, "Closing the hint should be saved");
 
         app.Restart();
         AppSession.Invoke(app.Find("RepositoryNavButton", TimeSpan.FromSeconds(20)));

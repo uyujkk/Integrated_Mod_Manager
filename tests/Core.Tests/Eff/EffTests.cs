@@ -57,6 +57,19 @@ public sealed class EffTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
+    [Fact]
+    public void SharedBindingsCheckOnlyLoadedEffModsAndRespectTheWholeChord()
+    {
+        string mods = Path.GetDirectoryName(Deployed())!;
+        Mod(Deployed(), Ini.Replace("Ctrl+1", "CTRL+SHIFT+1"));
+        Mod(Deployed(".hidden"), Ini.Replace("Ctrl+1", "CTRL+SHIFT+1"));
+        Mod(Deployed("Other"));
+        Assert.True(ShortcutKeyPlan.TryCreate("CTRL+SHIFT+1", out var keys));
+        Assert.Empty(ModShortcutScanner.SharedEffBindings(mods, keys!));
+        Mod(Deployed("Hat"), Ini.Replace("Ctrl+1", "Shift+Ctrl+1").Replace("Test_Coat", "Test_Hat"));
+        Assert.Equal(["Coat", "Hat"], ModShortcutScanner.SharedEffBindings(mods, keys!).Order());
+    }
+
     private string Anchor => Path.Combine(_root, "plugin", "eff.ini");
 
     private string Deployed(string name = "Coat") => Path.Combine(_root, "plugin", "mods", name);
@@ -364,13 +377,17 @@ public sealed class EffTests : IDisposable
         string log = Path.Combine(_root, "plugin", "eff_log.txt");
         File.WriteAllText(log, "[DEMAND-F10-COMMIT] an old one\n");
         Mod(Deployed(), state: State("$style=2\n"));
+        // The game has the textures of a character on the screen open, and shares them for renaming, as EFF does.
+        Directory.CreateDirectory(Path.Combine(Deployed(), "textures"));
+        File.WriteAllText(Path.Combine(Deployed(), "textures", "body.dds"), "a picture");
+        using var open = new FileStream(Path.Combine(Deployed(), "textures", "body.dds"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         byte[] wanted = File.ReadAllBytes(Path.Combine(Deployed(), "state.ini"));
         var seen = new List<string>();
         Task Key(CancellationToken _)
         {
             seen.Add(string.Join(",", EffModManifest.FindRoots(Path.Combine(_root, "plugin", "mods")).Select(Path.GetFileName)));
             // A game that saves its old value over the file as the Mod leaves.
-            if (seen.Count == 1) File.WriteAllText(Path.Combine(_root, "plugin", "mods", EffReload.HoldPrefix + "Coat", "state.ini"), State("$style=0\n"));
+            if (seen.Count == 1) File.WriteAllText(Path.Combine(_root, "plugin", "mods", "Coat", "state.ini"), State("$style=0\n"));
             File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n");
             return Task.CompletedTask;
         }
@@ -395,6 +412,59 @@ public sealed class EffTests : IDisposable
         Directory.Move(Deployed(), Path.Combine(_root, "plugin", "mods", EffReload.HoldPrefix + "Coat"));
         Assert.Equal(1, EffReload.Recover(Path.Combine(_root, "plugin", "mods")));
         Assert.True(Directory.Exists(Deployed()));
+        File.Move(Path.Combine(Deployed(), "mod.ini"), Path.Combine(Deployed(), EffReload.HeldName));
+        Assert.Equal(1, EffReload.Recover(Path.Combine(_root, "plugin", "mods")));
+        Assert.True(File.Exists(Path.Combine(Deployed(), "mod.ini")));
+    }
+
+    [Fact]
+    public void AModWhoseTexturesTheGameHasOpenIsRemovedAndPutBack()
+    {
+        Install();
+        string mods = Path.Combine(_root, "plugin", "mods"), library = Directory.CreateDirectory(Path.Combine(_root, "library")).FullName;
+        Mod(Deployed());
+        Directory.CreateDirectory(Path.Combine(Deployed(), "textures", "deep"));
+        string picture = Path.Combine(Deployed(), "textures", "deep", "body.dds");
+        File.WriteAllText(picture, "a picture");
+        string before = ModInstallTransactions.StateOf(Deployed());
+        string backup = ModInstallTransactions.Create(Path.Combine(_root, "kept"), "Disable", "eff", mods, library, [Deployed()]);
+        using (new FileStream(picture, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.Throws<IOException>(() => Directory.Move(Deployed(), Deployed("Other")));
+            Assert.Equal(new TargetRemoval(true, null), ModInstallTransactions.RemoveAsBackedUp(backup, Deployed()));
+            Assert.Empty(Directory.GetFileSystemEntries(mods));
+        }
+        ModInstallTransactions.Rollback(backup, ModInstallTransactions.ReadManifest(backup), mods, library);
+        Assert.Equal(before, ModInstallTransactions.StateOf(Deployed()));
+
+        // An undo while it is open, and a program that shares nothing: then all of it stays.
+        using (new FileStream(picture, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            ModInstallTransactions.Rollback(backup, ModInstallTransactions.ReadManifest(backup), mods, library);
+        Assert.Equal(["Coat"], Directory.GetFileSystemEntries(mods).Select(Path.GetFileName));
+        using (new FileStream(picture, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<Exception>(() => ModInstallTransactions.RemoveAsBackedUp(backup, Deployed()));
+        Assert.Equal(before, ModInstallTransactions.StateOf(Deployed()));
+        Assert.Equal(["Coat"], Directory.GetFileSystemEntries(mods).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void AModLeftAsideIsOutOfEffsSight()
+    {
+        Install();
+        string mods = Path.Combine(_root, "plugin", "mods"), library = Directory.CreateDirectory(Path.Combine(_root, "library")).FullName;
+        Mod(Deployed());
+        string backup = ModInstallTransactions.Create(Path.Combine(_root, "kept"), "Disable", "eff", mods, library, [Deployed()]);
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(backup, Deployed(), _ => throw new IOException("in use"));
+        Assert.True(removal.Removed && Directory.Exists(removal.LeftAt));
+        Assert.Empty(EffModManifest.FindLoaded(mods));
+    }
+
+    [Fact]
+    public void ASwitchIsCalledWhatTheModCallsIt()
+    {
+        string ini = Ini.Replace("type=cycle\n", "type=cycle\nlabel=skirt\n").Replace("type=cycle\r\n", "type=cycle\r\nlabel=skirt\r\n");
+        Assert.Equal("skirt", ModShortcutScanner.ParseText(ini).Single(item => item.Section == "KeyStyle").Target);
+        Assert.Equal("style", ModShortcutScanner.ParseText(Ini).Single(item => item.Section == "KeyStyle").Target);
     }
 
     [Theory]
@@ -583,5 +653,88 @@ public sealed class EffTests : IDisposable
         string path = Path.Combine(_root, "plugin", "eff_log.lock");
         using (new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)) Assert.True(EffInstallation.IsRunning(Anchor));
         Assert.False(EffInstallation.IsRunning(Anchor));
+    }
+
+    [Fact]
+    public void ASwitchStepsThroughItsValuesWithoutItsKey()
+    {
+        string cycle = ModShortcutScanner.ParseText(Ini).Single(item => item.Section == "KeyStyle").Cycle;
+        Assert.Equal("$style=0,1,2", cycle);
+        ModPersistentValue Now(string variable, string value) => new("mod.ini", variable, @"$\eff\coat\" + variable[1..], value) { StateFile = "whole" };
+        string? Next(string at) => EffSwitch.Next(cycle, [Now("$other", "7"), Now("$style", at)])?.Single().Value;
+        Assert.Equal(["1", "2", "0", null], new[] { "0", "1.0", "2", "5" }.Select(Next));
+        // Not told apart, or not there: the key has to do it.
+        Assert.Null(EffSwitch.Next(cycle, [Now("$style", "0"), Now("$style", "1")]));
+        Assert.Null(EffSwitch.Next(cycle, []));
+
+        IReadOnlyList<ModPersistentValue> both = EffSwitch.Next("$a=0,1\n$b=1,0", [Now("$b", "1"), Now("$a", "0")])!;
+        Assert.Equal([("$a", "1"), ("$b", "0")], both.Select(value => (value.Variable, value.Value)));
+        // Only these are written, not the file a slot keeps.
+        Assert.All(both, value => Assert.Null(value.StateFile));
+    }
+
+    [Theory]
+    [InlineData("type=cycle\n$a=0,1\nlabel=hat", "$a=0,1")]
+    [InlineData("type=cycle\n$a=0,1\n$b=2,3", "$a=0,1\n$b=2,3")]
+    [InlineData("type=cycle\n$a=0,1\n$b=2,3,4", "")]
+    [InlineData("type=cycle\n$a=0,1\ncondition=$b == 1", "")]
+    [InlineData("type=cycle\n$a=0,$b", "")]
+    [InlineData("type=hold\n$a=0,1", "")]
+    [InlineData("type=toggle\n$a=1", "")]
+    public void OnlyPlainSwitchesAreSetByValue(string body, string expected) => Assert.Equal(expected, EffSwitch.Read(body.Split('\n')));
+
+    [Theory]
+    [InlineData("CTRL+COMMA", 0xBC)]
+    [InlineData("CTRL+LEFTBRACKET", 0xDB)]
+    public void EffsNamesOfKeysCanBeSent(string key, int code)
+    {
+        Assert.True(ShortcutKeyPlan.TryCreate(key, out ShortcutKeyPlan? plan));
+        Assert.Equal([(ushort)0x11, (ushort)code], plan!.Keys);
+    }
+
+    // Held down, the keyboard repeats Alt, which can hide the reload key from EFF.
+    [Theory]
+    [InlineData(false, 3, EffReloadStatus.NoAnswer)]
+    [InlineData(true, 2, EffReloadStatus.Confirmed)]
+    public async Task AHiddenReloadKeyGoesOutAgain(bool answered, int sends, EffReloadStatus expected)
+    {
+        Install();
+        int sent = 0;
+        EffReloadResult result = await EffReload.SendAsync(Anchor, _ =>
+        {
+            if (++sent == 2 && answered) File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(3), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(100));
+        Assert.Equal((expected, sends), (result.Status, sent));
+    }
+
+    // A busy computer: the wait ends while the second key is on its way.
+    [Fact]
+    public async Task AnAnswerThatComesAsTheTimeEndsStillCounts()
+    {
+        Install();
+        int sent = 0;
+        EffReloadResult result = await EffReload.SendAsync(Anchor, async token =>
+        {
+            if (++sent != 2) return;
+            await Task.Delay(400, token);
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+        }, TimeSpan.FromMilliseconds(300), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(1));
+        Assert.Equal((EffReloadStatus.Confirmed, 2), (result.Status, sent));
+    }
+
+    // It has begun: a second key would only start another reload.
+    [Fact]
+    public async Task AReloadThatHasBegunGetsNoSecondKey()
+    {
+        Install();
+        int sent = 0;
+        await EffReload.SendAsync(Anchor, _ =>
+        {
+            sent++;
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-PREPARED] generation=2\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(500), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(50));
+        Assert.Equal(1, sent);
     }
 }

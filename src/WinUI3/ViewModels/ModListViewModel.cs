@@ -22,6 +22,9 @@ public sealed partial class ModListViewModel : ObservableObject
 
     public RepositoryWorkspaceView View { get => _view; set => SetProperty(ref _view, value); }
 
+    /// <summary>How large the cover view draws its cards.</summary>
+    public RepositoryCoverSize CoverSize { get; set; } = RepositoryCoverSize.Medium;
+
     /// <summary>The widths the column splitters were dragged to (stage J7-b); null keeps the default layout.</summary>
     public double? CharacterPaneWidth { get; set; }
 
@@ -43,9 +46,11 @@ public sealed partial class ModListViewModel : ObservableObject
     public void MarkCatalogChanged() => CatalogRevision++;
 
     /// <summary>Shows these Mods and records which catalog they came from.</summary>
-    public void ShowMods(IEnumerable<SecondLevelFolderItem> visible)
+    /// <param name="gently">The same Mods were read again: the rows that stay are not drawn anew.</param>
+    public void ShowMods(IEnumerable<SecondLevelFolderItem> visible, bool gently = false)
     {
-        VisibleMods.ReplaceAll(visible);
+        if (gently) VisibleMods.Update(visible);
+        else VisibleMods.ReplaceAll(visible);
         ViewRevision = CatalogRevision;
     }
 

@@ -83,19 +83,22 @@ public sealed class RepositoryWorkspacePolicyTests
     }
 
     [Theory]
-    [InlineData(500, 600, 476, 1, 236, 240, 140)]
-    [InlineData(1000, 600, 976, 4, 236, 240, 140)]
-    [InlineData(3000, 600, 2976, 8, 236, 240, 140)]
-    [InlineData(200, 120, 176, 1, 176, 140, 54)]
-    [InlineData(100, 200, 140, 1, 140, 192, 106)]
-    public void CoverGrid_FillsRowsAndFollowsTheViewerHeight(double width, double height,
-        double gallery, int columns, double minWidth, double itemHeight, double preview)
-        => Assert.Equal(new RepositoryCoverGrid(gallery, columns, minWidth, itemHeight, preview),
-            RepositoryWorkspacePolicy.CoverGrid(width, height));
+    [InlineData(500, 600, RepositoryCoverSize.Medium, 476, 1, 280, 332, 260, 476)]
+    [InlineData(800, 600, RepositoryCoverSize.Small, 776, 3, 200, 206, 134, 253)]
+    [InlineData(800, 600, RepositoryCoverSize.Medium, 776, 2, 280, 280, 208, 384)]
+    [InlineData(800, 600, RepositoryCoverSize.Large, 776, 1, 440, 501, 429, 776)]
+    [InlineData(3000, 600, RepositoryCoverSize.Small, 2976, 8, 200, 269, 197, 365)]
+    [InlineData(200, 120, RepositoryCoverSize.Medium, 176, 1, 176, 140, 68, 176)]
+    // A low view holds two in a row rather than one with empty sides.
+    [InlineData(800, 300, RepositoryCoverSize.Large, 776, 2, 376, 280, 208, 384)]
+    public void CoverGrid_FillsRowsAndNeverOutgrowsTheView(double width, double height, RepositoryCoverSize size,
+        double gallery, int columns, double minWidth, double itemHeight, double preview, double card)
+        => Assert.Equal(new RepositoryCoverGrid(gallery, columns, minWidth, itemHeight, preview, card),
+            RepositoryWorkspacePolicy.CoverGrid(width, height, size));
 
     [Fact]
     public void CoverGrid_ToleratesAnUnmeasuredViewer()
-        => Assert.Equal(new RepositoryCoverGrid(140, 1, 140, 140, 54), RepositoryWorkspacePolicy.CoverGrid(double.NaN, double.NaN));
+        => Assert.Equal(new RepositoryCoverGrid(140, 1, 140, 140, 68, 140), RepositoryWorkspacePolicy.CoverGrid(double.NaN, double.NaN));
 
     [Theory]
     [InlineData(5, 2, true, ModListEmptyKind.None)]

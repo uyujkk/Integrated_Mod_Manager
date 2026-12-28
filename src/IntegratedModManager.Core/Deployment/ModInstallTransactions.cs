@@ -241,7 +241,7 @@ public static class ModInstallTransactions
         IReadOnlyCollection<string>? onlyTargets = null,
         bool keepUnlessAsCommitted = false,
         IReadOnlyDictionary<string, string>? expectedStates = null)
-        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, Directory.Move, keepReplacedFolders, keepFolders,
+        => Rollback(transactionPath, transaction, targetRoot, sourceRoot, log, SafeDirectoryTree.Delete, FolderMove.Move, keepReplacedFolders, keepFolders,
             onlyTargets, keepUnlessAsCommitted, expectedStates);
 
     // deleteRestored removes a restored folder when the restore is undone, and move renames a folder; tests make them fail.
@@ -479,8 +479,7 @@ public static class ModInstallTransactions
                         unrestored.Add(OtherFolderAtTarget(item, item.TargetPath));
                         continue;
                     }
-                    string aside = Path.Combine(Path.GetDirectoryName(item.TargetPath)!,
-                        $"DISABLED .{Path.GetFileName(item.TargetPath)}.reverted-{Guid.NewGuid().ToString("N")[..8]}");
+                    string aside = SkippedPath(item.TargetPath, $"DISABLED .{Path.GetFileName(item.TargetPath)}.reverted-{Guid.NewGuid().ToString("N")[..8]}");
                     move(item.TargetPath, aside);
                     bool restoredIsLink = item.LinkTarget is not null;
                     if (StateOf(aside) != RestoredState(item) || restoredIsLink != DirectoryLinkDeployment.IsDirectoryLink(aside))
@@ -634,7 +633,7 @@ public static class ModInstallTransactions
             // afterwards, what is left is still not loaded, as the messages say (PR #200 re-check).
             string displacedPath = earlierBackup || kept
                 ? KeptFolderPath(targetPath)
-                : Path.Combine(parentPath, $"DISABLED .{targetName}.previous-{restoreToken}");
+                : SkippedPath(targetPath, $"DISABLED .{targetName}.previous-{restoreToken}");
             if (Directory.Exists(stagingPath) || Directory.Exists(displacedPath) || File.Exists(stagingPath) || File.Exists(displacedPath))
             {
                 throw ErrorTags.Tag(
@@ -650,14 +649,16 @@ public static class ModInstallTransactions
         return restoreItems;
     }
 
-    // Beside the target, under a name 3DMigoto skips and that says where it came from.
+    // Beside the target, under a name its loader does not look into: 3DMigoto skips "DISABLED", EFF only names with a dot first.
+    private static string SkippedPath(string targetPath, string name)
+        => Path.Combine(Path.GetDirectoryName(targetPath)!, (EffModManifest.FindRoots(targetPath).Count > 0 ? "." : string.Empty) + name);
+
+    // Beside the target, under a name its loader skips and that says where it came from.
     private static string KeptFolderPath(string targetPath)
     {
-        string parent = Path.GetDirectoryName(targetPath)!;
-        string name = $"DISABLED {Path.GetFileName(targetPath)} (undo {DateTime.Now:yyyyMMdd-HHmmss})";
-        string candidate = Path.Combine(parent, name);
-        for (int index = 2; Directory.Exists(candidate) || File.Exists(candidate); index++)
-            candidate = Path.Combine(parent, $"{name} {index}");
+        string first = SkippedPath(targetPath, $"DISABLED {Path.GetFileName(targetPath)} (undo {DateTime.Now:yyyyMMdd-HHmmss})");
+        string candidate = first;
+        for (int index = 2; Directory.Exists(candidate) || File.Exists(candidate); index++) candidate = $"{first} {index}";
         return candidate;
     }
 
@@ -781,7 +782,7 @@ public static class ModInstallTransactions
         Action<string>? deleteDirectory = null, Action<string, string>? moveDirectory = null)
     {
         deleteDirectory ??= SafeDirectoryTree.Delete;
-        moveDirectory ??= Directory.Move;
+        moveDirectory ??= FolderMove.Move;
         string target = Path.GetFullPath(targetPath);
         ModInstallBackupEntry entry = ReadManifest(transactionPath).Entries
             .FirstOrDefault(item => string.Equals(Path.GetFullPath(item.TargetPath), target, StringComparison.OrdinalIgnoreCase))
@@ -791,8 +792,7 @@ public static class ModInstallTransactions
 
         // A link moves as the link itself; a folder with its content. Either way what is checked is what was moved,
         // so nothing put at the target after the check is removed (PR #200 tenth review: a link is no exception).
-        string aside = Path.Combine(Path.GetDirectoryName(target)!,
-            $"DISABLED .{Path.GetFileName(target)}.removed-{Guid.NewGuid().ToString("N")[..8]}");
+        string aside = SkippedPath(target, $"DISABLED .{Path.GetFileName(target)}.removed-{Guid.NewGuid().ToString("N")[..8]}");
         moveDirectory(target, aside);
         if (StateOf(aside) == BackupState(transactionPath, entry))
         {

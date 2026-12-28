@@ -118,6 +118,38 @@ internal sealed partial class ShortcutPanelService : IShortcutOverlayActions
         finally { _shortcuts.SendInProgress = false; }
     }
 
+    bool IShortcutOverlayActions.UsesEff => _services.Repositories.Selected?.IsEff == true;
+
+    bool IShortcutOverlayActions.IsChinese => _services.Language.IsChinese;
+
+    // EFF's own settings file, beside its log.
+    private string? EffAnchor => _services.Repositories.Selected is { IsEff: true, PersistentUserIniPath: { Length: > 0 } anchor } ? anchor : null;
+
+    Task<EffPerformance?> IShortcutOverlayActions.ReadEffPerformanceAsync()
+        => EffAnchor is { } anchor ? Task.Run<EffPerformance?>(() => EffPerformance.Read(anchor)) : Task.FromResult<EffPerformance?>(null);
+
+    // The key goes the way of every other: to the chosen window only, with sending on, and once Alt is out of its way.
+    async Task IShortcutOverlayActions.OpenEffPanelAsync()
+    {
+        if (_shortcuts.SendInProgress || EffAnchor is not { } anchor) return;
+        LoaderReloadKeySetting setting = await Task.Run(() => LoaderReloadKeySetting.ParseEffPanel(File.Exists(anchor) ? File.ReadAllText(anchor) : null));
+        string key = setting.Expression ?? "INSERT";
+        if (setting.Plan is not { } plan) _shortcuts.StatusText = T("OverlayPerformance.KeyUnsupported", key);
+        else if (!_shortcuts.InputEnabled || _shortcuts.SelectedTarget is not ShortcutTarget target) _shortcuts.StatusText = T("OverlayPerformance.NotArmed", key);
+        else
+        {
+            _shortcuts.SendInProgress = true;
+            try
+            {
+                await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
+                _shortcuts.StatusText = T("OverlayPerformance.Sent", key);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException) { _shortcuts.StatusText = T("OverlayPerformance.NotSent", exception.Message, key); }
+            finally { _shortcuts.SendInProgress = false; }
+        }
+        RefreshShortcutOverlay();
+    }
+
     ModPersistentSlot[] IShortcutOverlayActions.OverlaySlots(out string? modPath) => _services.Slots.OverlaySlots(out modPath);
 
     ModPersistentSlot[] IShortcutOverlayActions.SavedSlots(out string? modPath) => _services.Slots.SavedSlots(out modPath);

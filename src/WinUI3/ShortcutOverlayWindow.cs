@@ -41,10 +41,6 @@ internal sealed class ShortcutOverlayWindow : Window
     // is kept until the user moves the panel, so the row comes back to where it was.
     private bool toolbar;
     private int? toolbarTop;
-    // While the slots show pictures the panel may be wider than the user made it: its own width (pixels), and how far
-    // its own left edge is from the widened one, so moving it remembers its own place and size.
-    private int? ownWidth;
-    private int ownOffset;
     private readonly Brush textBrush;
     // The style's panel behind the title bar and content, and the blurred game behind it (OV-38); none in high contrast.
     private readonly OverlayLook look;
@@ -149,8 +145,9 @@ internal sealed class ShortcutOverlayWindow : Window
     }
 
     // The frame around the content is not drawn by the system, and shows what is behind the window. Only glass needs the
-    // system's, which rounds what is blurred behind it, as long as there is a blur.
-    private bool OwnFrame => skin is not null && (glass is not { Blurs: true } || !RoundsWindows);
+    // system's, which rounds what is blurred behind it, as long as there is a blur and the panel is shown: around the ball the
+    // system would draw the panel's shadow.
+    private bool OwnFrame => skin is not null && (glass is not { Blurs: true } || !RoundsWindows || skin.Root.Visibility == Visibility.Collapsed);
 
     // A style draws its own edge, so the system draws none. In the system's frame the window's first line has a title bar's
     // colour, even with nothing left of the title bar: it takes the panel's.
@@ -224,6 +221,17 @@ internal sealed class ShortcutOverlayWindow : Window
         }
         if (OverlayLayoutPolicy.KeepReachable(CurrentBounds(), displays.Select(display => display.Display).ToArray(), placements(), FallbackFor(displays)) is { } moved)
             AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, toolbar ? CurrentBounds().Height : moved.Height)); // One row stays one.
+    }
+
+    /// <summary>Moves the panel off EFF's small performance window, which would cover it; where nothing else fits, it stays.</summary>
+    public void StayClearOfEffMonitor()
+    {
+        if (closed || ball is not null || toolbar) return;
+        nint monitor = FindWindowW("EFF_MiniPerfHud", null);
+        if (monitor == 0 || !IsWindowVisible(monitor) || !GetWindowRect(monitor, out Rect rect)) return;
+        WindowRect bounds = CurrentBounds();
+        if (OverlayLayoutPolicy.StayClear(bounds, new WindowRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top), CurrentDisplay(bounds).WorkArea, 8) is { } moved)
+            AppWindow.MoveAndResize(new RectInt32(moved.X, moved.Y, moved.Width, moved.Height));
     }
 
     /// <summary>The user moved or resized the panel: its place on that display, to remember (last used first).</summary>
@@ -606,30 +614,6 @@ internal sealed class ShortcutOverlayWindow : Window
         ballClicksFrom = Environment.TickCount64 + 300;
     }
 
-    /// <summary>
-    /// At least this wide (DIP) while the slots show pictures, growing toward the middle of the screen; null gives the
-    /// panel its own width back. The extra width is never saved as the panel's size: moving the panel remembers its own
-    /// width, and resizing it by hand makes the new size its own.
-    /// </summary>
-    public void SetPictureWidth(double? minimumDip)
-    {
-        if (ball is not null || activeLayer is not null || sizing) return;
-        WindowRect bounds = CurrentBounds();
-        WindowRect own = ownWidth is { } width ? bounds with { X = bounds.X + ownOffset, Width = width } : bounds;
-        WindowRect wanted = own;
-        if (minimumDip is { } dip)
-        {
-            double scale = GetDpiForWindow(handle) / 96.0;
-            RectInt32 area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-            wanted = OverlayLayoutPolicy.Widen(own, (int)Math.Round(dip * scale), new WindowRect(area.X, area.Y, area.Width, area.Height));
-        }
-        (ownWidth, ownOffset) = wanted == own ? ((int?)null, 0) : (own.Width, own.X - wanted.X);
-        if (wanted != bounds) AppWindow.MoveAndResize(new RectInt32(wanted.X, wanted.Y, wanted.Width, wanted.Height));
-    }
-
-    /// <summary>The panel's width before <see cref="SetPictureWidth"/> widened it, in pixels; null when it is not widened.</summary>
-    public int? OwnWidth => ownWidth;
-
     /// <summary>The content height last fitted, in DIP (for tests and the layout after a layer).</summary>
     public double ContentHeight => contentHeight;
 
@@ -835,7 +819,9 @@ internal sealed class ShortcutOverlayWindow : Window
     {
         if (skin is null || skin.Root.Visibility == (on ? Visibility.Visible : Visibility.Collapsed)) return;
         skin.Root.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        if (glass is not null) SystemBackdrop = on ? glass : new TransparentBackdrop();
+        if (glass is null) return;
+        SystemBackdrop = on ? glass : new TransparentBackdrop();
+        PaintFrame();
     }
 
     /// <summary>The app's theme changed: the controls follow it and the panel takes the theme's base colour.</summary>
@@ -912,12 +898,6 @@ internal sealed class ShortcutOverlayWindow : Window
                 toolbarTop = null;
                 WindowRect bounds = CurrentBounds();
                 OverlayDisplay display = CurrentDisplay(bounds);
-                // Widened for pictures: a move keeps the panel's own size; a resize by hand makes the new width its own.
-                if (ownWidth is { } own)
-                {
-                    if (resized) (ownWidth, ownOffset) = ((int?)null, 0);
-                    else bounds = bounds with { X = bounds.X + ownOffset, Width = own };
-                }
                 if (resized && !toolbar) maxHeight = Math.Max(OverlayLayoutPolicy.MinimumHeight, bounds.Height / display.Scale);
                 PlacementChanged?.Invoke(bounds, display, maxHeight);
                 if (toolbar) FitToolbar();
@@ -978,6 +958,8 @@ internal sealed class ShortcutOverlayWindow : Window
     private delegate nint SubclassProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string className, string? title);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }

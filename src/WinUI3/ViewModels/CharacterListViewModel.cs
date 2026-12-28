@@ -20,6 +20,9 @@ public sealed partial class CharacterListViewModel : ObservableObject
 
     public FirstLevelFolderItem? Selected { get => _selected; set => SetProperty(ref _selected, value); }
 
+    /// <summary>The Mods of all characters are listed; no single one is selected then.</summary>
+    public bool ShowsAll { get; set; }
+
     public void Load(IEnumerable<FirstLevelFolderItem> characters)
     {
         All.Clear();
@@ -32,8 +35,13 @@ public sealed partial class CharacterListViewModel : ObservableObject
         Visible.Clear();
     }
 
-    public void ApplyFilter(string? keyword)
-        => Visible.ReplaceAll(RepositoryWorkspacePolicy.FilterByName(All, character => character.Name, keyword));
+    /// <param name="gently">The same characters were read again: the rows that stay are not drawn anew.</param>
+    public void ApplyFilter(string? keyword, bool gently = false)
+    {
+        var shown = RepositoryWorkspacePolicy.FilterByName(All, character => character.Name, keyword);
+        if (gently) Visible.Update(shown);
+        else Visible.ReplaceAll(shown);
+    }
 
     /// <summary>A shown character by folder path, or null when the search hides it.</summary>
     public FirstLevelFolderItem? FindVisible(string? path)

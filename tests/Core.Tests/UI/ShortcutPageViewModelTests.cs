@@ -25,7 +25,7 @@ public sealed class ShortcutPageViewModelTests
 
         page.LoadSettings("Bogus", null, null, true, 9, 0x20);
 
-        Assert.Equal((ShortcutInputMode.ScanCode, 100, false, ShortcutPageViewModel.DefaultHotkeyModifiers, ShortcutPageViewModel.DefaultHotkeyKey),
+        Assert.Equal((ShortcutInputMode.ScanCode, 100, true, ShortcutPageViewModel.DefaultHotkeyModifiers, ShortcutPageViewModel.DefaultHotkeyKey),
             (page.InputMode, page.OverlayOpacity, page.HideUnsupported, page.HotkeyModifiers, page.HotkeyKey));
     }
 

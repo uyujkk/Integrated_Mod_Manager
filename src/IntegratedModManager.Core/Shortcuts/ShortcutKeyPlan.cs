@@ -103,9 +103,10 @@ public sealed record ShortcutKeyPlan(IReadOnlyList<ushort> Keys, IReadOnlyList<u
             "DIVIDE" or "NUMDIVIDE" => 0x6F,
             // Single characters resolve like 3DMigoto's VkKeyScan on a US layout.
             "OEM_PLUS" or "=" => 0xBB, "OEM_MINUS" or "-" => 0xBD,
-            "OEM_COMMA" or "," => 0xBC, "OEM_PERIOD" or "." => 0xBE,
-            "OEM_1" => 0xBA, "OEM_2" or "/" => 0xBF, "OEM_3" or "`" => 0xC0,
-            "OEM_4" or "[" => 0xDB, "OEM_5" or "\\" => 0xDC, "OEM_6" or "]" => 0xDD, "OEM_7" or "'" => 0xDE,
+            // The names in words are EFF's.
+            "OEM_COMMA" or "," or "COMMA" => 0xBC, "OEM_PERIOD" or "." or "PERIOD" => 0xBE,
+            "OEM_1" or "SEMICOLON" => 0xBA, "OEM_2" or "/" or "SLASH" => 0xBF, "OEM_3" or "`" => 0xC0,
+            "OEM_4" or "[" or "LEFTBRACKET" => 0xDB, "OEM_5" or "\\" => 0xDC, "OEM_6" or "]" or "RIGHTBRACKET" => 0xDD, "OEM_7" or "'" => 0xDE,
             "OEM_102" => 0xE2,
             _ => 0
         };

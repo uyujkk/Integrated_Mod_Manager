@@ -12,6 +12,9 @@ internal enum PluginJobState { Waiting, Asking, Question, Running, Done, Partly,
 /// <summary>One Mod a plugin works on. Changed on the UI thread only.</summary>
 internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string modPath, string character, WorkspaceRepository target, string gameFolder)
 {
+    private static int _lastId;
+    /// <summary>Its number since the app was started.</summary>
+    public int Id { get; } = ++_lastId;
     public PluginInfo Plugin { get; } = plugin;
     public PluginAction Action { get; } = action;
     public string ModPath { get; } = modPath;
@@ -22,11 +25,26 @@ internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string m
     public PluginJobState State { get; set; }
     /// <summary>The step, the question, or what became of the Mod.</summary>
     public string Text { get; set; } = string.Empty;
+    /// <summary>How far the whole work is. It only grows, whatever the plugin counts anew.</summary>
     public int? Percent { get; set; }
+    /// <summary>The steps and the key lines of what works, the newest last.</summary>
+    public List<string> Log { get; } = [];
+    public DateTime? StartedUtc { get; set; }
+    public DateTime? EndedUtc { get; set; }
+    /// <summary>What was chosen for it, as "id=value"; only what differs from the plugin's own choice.</summary>
+    public IReadOnlyList<string> Options { get; init; } = [];
+    /// <summary>The reason in technical words and the converter's last lines, when it failed.</summary>
+    public string Detail { get; set; } = string.Empty;
+    public string Output { get; set; } = string.Empty;
+    /// <summary>Choices the plugin suggests after a failure, as "id=value", which were not tried with it.</summary>
+    public IReadOnlyList<string> Hints { get; set; } = [];
+    /// <summary>The same work once more, with other choices.</summary>
+    public PluginJob With(string choice)
+        => new(Plugin, Action, ModPath, Character, Target, GameFolder) { Options = [.. Options.Where(option => option.Split('=')[0] != choice.Split('=')[0]), choice] };
     /// <summary>The Mod it made.</summary>
     public string Folder { get; set; } = string.Empty;
     /// <summary>The same work once more.</summary>
-    public PluginJob Again() => new(Plugin, Action, ModPath, Character, Target, GameFolder);
+    public PluginJob Again() => new(Plugin, Action, ModPath, Character, Target, GameFolder) { Options = Options };
     public bool IsOver => State >= PluginJobState.Done;
 }
 
@@ -45,6 +63,10 @@ internal sealed class PluginService(AppServices services)
     private Task _current = Task.CompletedTask;
     // Those that wait for their turn, and all since there was last nothing to do: several end with one summary.
     private readonly List<PluginJob> _waiting = [], _round = [];
+    // What came to an end since the app was started, the newest first.
+    private readonly List<PluginJob> _ended = [];
+    private const int MostEnded = 50, MostLines = 400;
+    private (DateTime LoadedUtc, IReadOnlyList<PluginOffer> List)? _offers;
     // Whether the waiting ones are among the downloads: not before the user agreed to what has to be downloaded first.
     private bool _listed;
 
@@ -57,14 +79,70 @@ internal sealed class PluginService(AppServices services)
 
     public IReadOnlyList<PluginInfo> Installed() => _store.Installed();
 
-    public Task<IReadOnlyList<PluginOffer>> ListAsync() => PluginStore.ListAsync(_http);
+    /// <summary>The plugins there are, asked for once an hour or when <paramref name="now"/> is set.</summary>
+    public async Task<IReadOnlyList<PluginOffer>> ListAsync(bool now = false)
+    {
+        if (!now && _offers is { } known && DateTime.UtcNow - known.LoadedUtc < TimeSpan.FromHours(1)) return known.List;
+        IReadOnlyList<PluginOffer> list = await PluginStore.ListAsync(_http);
+        _offers = (DateTime.UtcNow, list);
+        return list;
+    }
 
-    public Task InstallAsync(PluginOffer offer, Action<long, long?> progress, CancellationToken cancellationToken) => _store.InstallAsync(_http, offer, progress, cancellationToken);
+    /// <summary>The programs a plugin works with and their versions; null when the plugin is too old to say.</summary>
+    public async Task<IReadOnlyList<PluginModule>?> ModulesAsync(PluginInfo plugin) => (await Task.Run(() => CallAsync(plugin, ["state"], null, CancellationToken.None))).Modules;
+
+    /// <summary>Gets what a plugin still needs, or newer versions of it. <paramref name="progress"/> is called on the UI thread.</summary>
+    public Task<PluginAnswer> PrepareAsync(PluginInfo plugin, Action<PluginAnswer> progress)
+        => Task.Run(() => CallAsync(plugin, ["prepare"], answer => _ui.TryEnqueue(() => progress(answer)), CancellationToken.None));
+
+    public async Task InstallAsync(PluginOffer offer, Action<long, long?> progress, CancellationToken cancellationToken)
+    {
+        await _store.InstallAsync(_http, offer, progress, cancellationToken);
+        InstalledChanges();
+    }
+
+    /// <summary>Raised on the UI thread after a plugin was installed, updated or removed.</summary>
+    public event EventHandler? InstalledChanged;
+
+    private void InstalledChanges() => _ui.TryEnqueue(() =>
+    {
+        _hasConverter = null;
+        InstalledChanged?.Invoke(this, EventArgs.Empty);
+    });
+
+    // Asked for with every page that is shown, so the folder is not read each time.
+    private bool? _hasConverter;
+
+    /// <summary>A plugin that turns EFMI Mods into EFF ones is installed.</summary>
+    public bool HasConverter => _hasConverter ??= Installed().Any(plugin => plugin.Actions.Any(IsConversion));
+
+    private static bool IsConversion(PluginAction action) => action is { From: "efmi", To: "eff" };
+
+    /// <summary>
+    /// Whether the Convert page has something to do while this repository is the current one: its game has both kinds of
+    /// Mods, there is a library of the one to convert, and the plugin for it is installed.
+    /// </summary>
+    public bool CanConvertIn(WorkspaceRepository? repository)
+        => EffService.IsEndfield(repository) && services.Repositories.Items.Any(item => !item.IsEff && EffService.IsEndfield(item)) && HasConverter;
+
+    /// <summary>What the user chose for the plugins' actions, by "plugin/option"; saved with the settings.</summary>
+    public Dictionary<string, string> Choices { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The value chosen for an option, else the plugin's own.</summary>
+    public string ChoiceOf(PluginInfo plugin, PluginOption option)
+        => Choices.TryGetValue(plugin.Id + "/" + option.Id, out string? value) && option.Choices.Any(choice => choice.Value == value) ? value : option.Choices[0].Value;
+
+    private string[] ChosenFor(PluginInfo plugin, PluginAction action)
+        => [.. action.Options.Select(option => (option, Value: ChoiceOf(plugin, option))).Where(chosen => chosen.Value != chosen.option.Choices[0].Value).Select(chosen => chosen.option.Id + "=" + chosen.Value)];
 
     /// <summary>Where a plugin keeps what it downloaded.</summary>
     public string DataFolder(string id) => _store.DataFolder(id);
 
-    public Task RemoveAsync(string id) => Task.Run(() => _store.Remove(id));
+    public async Task RemoveAsync(string id)
+    {
+        try { await Task.Run(() => _store.Remove(id)); }
+        finally { InstalledChanges(); }
+    }
 
     /// <summary>How much a plugin takes with what it downloaded.</summary>
     public Task<long> DataBytesAsync(string id) => Task.Run(() => _store.DataBytes(id));
@@ -81,6 +159,12 @@ internal sealed class PluginService(AppServices services)
 
     public int WaitingCount => _waiting.Count;
 
+    /// <summary>Those that wait for their turn, the next one first.</summary>
+    public IReadOnlyList<PluginJob> Waiting => _waiting;
+
+    /// <summary>What was done since the app was started, the newest first.</summary>
+    public IReadOnlyList<PluginJob> Ended => _ended;
+
     /// <summary>The job for this Mod that is not over yet.</summary>
     public PluginJob? Find(string modPath) => _waiting.Prepend(Job).FirstOrDefault(job => job is { IsOver: false } && string.Equals(job.ModPath, modPath, StringComparison.OrdinalIgnoreCase));
 
@@ -96,7 +180,31 @@ internal sealed class PluginService(AppServices services)
     /// <summary>What the installed plugins can do with a Mod of this repository.</summary>
     public IEnumerable<(PluginInfo Plugin, PluginAction Action)> ActionsFor(WorkspaceRepository? repository)
         => repository is { IsEff: false } && EffService.IsEndfield(repository)
-            ? Installed().SelectMany(plugin => plugin.Actions.Where(action => action is { From: "efmi", To: "eff" }).Select(action => (plugin, action))) : [];
+            ? Installed().SelectMany(plugin => plugin.Actions.Where(IsConversion).Select(action => (plugin, action))) : [];
+
+    /// <summary>
+    /// Lets a plugin work on these Mods of any characters. Asks for a repository to put the results in when there is none
+    /// yet, and says why when nothing is to be done.
+    /// </summary>
+    /// <param name="skipThere">Leaves out those whose name is in the other repository already.</param>
+    public async Task QueueAsync(PluginInfo plugin, PluginAction action, IReadOnlyList<(string Path, string Character)> mods, bool skipThere)
+    {
+        if (services.Eff.FindGameFolder() is not { } game)
+        {
+            await services.Dialogs.MessageAsync(Text(action.Label), T("Plugins.NoGame"));
+            return;
+        }
+        if ((services.Eff.Repository ?? await services.Eff.CreateRepositoryAsync()) is not { } target) return;
+        PluginJob[] jobs = [.. mods.Where(mod => !skipThere || !Directory.Exists(Path.Combine(target.SourcePath, mod.Character, Path.GetFileName(mod.Path))))
+            .Select(mod => new PluginJob(plugin, action, mod.Path, mod.Character, target, game) { Options = ChosenFor(plugin, action) })];
+        if (jobs.Length == 0)
+        {
+            await services.Dialogs.MessageAsync(Text(action.Label), T("Plugins.AllThere"));
+            return;
+        }
+        Add(jobs);
+        if (jobs.Length < mods.Count) services.Workspace.Status = T("Plugins.Skipped", mods.Count - jobs.Length);
+    }
 
     /// <summary>Lets plugins work on these Mods, one after another; the first one starts at once when nothing runs.</summary>
     public void Add(params PluginJob[] jobs)
@@ -222,11 +330,9 @@ internal sealed class PluginService(AppServices services)
     private async Task WorkAsync(PluginJob job, bool prepare, CancellationToken stop)
     {
         Tell(job, PluginJobState.Running, T("Plugins.Preparing"));
-        void Show(PluginAnswer step)
-        {
-            if (step.Result.Length == 0) Tell(job, PluginJobState.Running, step.Text, step.Progress);
-        }
-        if (prepare && await CallAsync(job.Plugin, ["prepare"], Show, stop) is { Result: not PluginAnswer.Done } unprepared)
+        // The download, where one is needed first, is the first half.
+        int half = prepare ? 50 : 0;
+        if (prepare && await CallAsync(job.Plugin, ["prepare"], step => Move(job, step, 0, half), stop) is { Result: not PluginAnswer.Done } unprepared)
         {
             // The same missing tool blocks this plugin, but other plugins can still run.
             string reason = FailureOf(unprepared);
@@ -240,7 +346,7 @@ internal sealed class PluginService(AppServices services)
         try
         {
             Directory.CreateDirectory(staging);
-            PluginAnswer made = await CallAsync(job.Plugin, ["run", "--mod", job.ModPath, "--game", job.GameFolder, "--out", staging, "--library", job.Target.SourcePath], Show, stop);
+            PluginAnswer made = await CallAsync(job.Plugin, ["run", "--mod", job.ModPath, "--game", job.GameFolder, "--out", staging, "--library", job.Target.SourcePath, .. job.Options.SelectMany(option => new[] { "--option", option })], step => Move(job, step, half, 100), stop);
             if (made.Result is not (PluginAnswer.Done or PluginAnswer.Partly))
             {
                 Fail(job, made);
@@ -283,17 +389,66 @@ internal sealed class PluginService(AppServices services)
     private void Fail(PluginJob job, PluginAnswer answer)
     {
         if (answer.Detail.Length > 0) AppLog.LogApplicationIssue("Plugin " + job.Plugin.Id, new InvalidOperationException(answer.Detail));
+        _ui.TryEnqueue(() =>
+        {
+            (job.Detail, job.Output, job.Hints) = (answer.Detail, answer.Output, [.. answer.Hints.Where(hint => IsNew(job, hint))]);
+            Write(job, answer.Detail);
+        });
         Tell(job, PluginJobState.Failed, FailureOf(answer));
+    }
+
+    // Known, and not what the job was done with already.
+    private static bool IsNew(PluginJob job, string choice)
+        => choice.Split('=', 2) is [var id, var value] && job.Action.Options.FirstOrDefault(option => option.Id == id) is { } known && known.Choices.Any(item => item.Value == value)
+            && (job.Options.FirstOrDefault(option => option.StartsWith(id + "=", StringComparison.Ordinal)) ?? id + "=" + known.Choices[0].Value) != choice;
+
+    /// <summary>A choice ("id=value") in the plugin's own words; null when it has none like it.</summary>
+    public (string Option, string Value)? NameOf(PluginAction action, string choice)
+    {
+        string[] parts = choice.Split('=', 2);
+        if (parts.Length < 2 || action.Options.FirstOrDefault(option => option.Id == parts[0]) is not { } option) return null;
+        foreach ((string value, IReadOnlyDictionary<string, string> name) in option.Choices)
+            if (value == parts[1]) return (Text(option.Name), Text(name));
+        return null;
     }
 
     private string FailureOf(PluginAnswer answer) => answer.Text.Length > 0 ? answer.Text : T("Plugins.Failed", answer.Detail);
 
-    private void Tell(PluginJob job, PluginJobState state, string text, int? percent = null) => _ui.TryEnqueue(() => Set(job, state, text, percent));
+    private void Tell(PluginJob job, PluginJobState state, string text) => _ui.TryEnqueue(() => Set(job, state, text));
 
-    private void Set(PluginJob job, PluginJobState state, string text, int? percent = null)
+    // Where the plugin is, as a part of the whole work.
+    private void Move(PluginJob job, PluginAnswer step, int from, int to)
+    {
+        if (step.Result.Length > 0) return;
+        _ui.TryEnqueue(() =>
+        {
+            if (step.Progress is { } percent) job.Percent = Math.Max(job.Percent ?? 0, from + (to - from) * percent / 100);
+            string text = step.Text.Length == 0 ? job.Text : step.Steps > 0 ? T("Plugins.StepOf", step.Step, step.Steps, step.Text) : step.Text;
+            Write(job, text == job.Text ? string.Empty : "▸ " + text);
+            Write(job, step.Log);
+            Set(job, PluginJobState.Running, text);
+        });
+    }
+
+    private static void Write(PluginJob job, string line)
+    {
+        if (line.Length == 0) return;
+        job.Log.Add(line);
+        if (job.Log.Count > MostLines) job.Log.RemoveRange(0, MostLines / 4);
+    }
+
+    private void Set(PluginJob job, PluginJobState state, string text)
     {
         if (job.IsOver || services.IsClosing) return;
-        (job.State, job.Text, job.Percent) = (state, text.Length > 0 ? text : job.Text, percent);
+        (job.State, job.Text) = (state, text.Length > 0 ? text : job.Text);
+        if (state == PluginJobState.Running) job.StartedUtc ??= DateTime.UtcNow;
+        if (job.IsOver)
+        {
+            job.EndedUtc = DateTime.UtcNow;
+            Write(job, "▸ " + job.Text);
+            _ended.Insert(0, job);
+            if (_ended.Count > MostEnded) _ended.RemoveAt(MostEnded);
+        }
         Changed?.Invoke(this, EventArgs.Empty);
         Show(job);
         if (state == PluginJobState.Running && !_listed && _waiting.Count > 0) ShowWaiting(_waiting.Count + 1);

@@ -45,13 +45,15 @@
                 </Grid>
             </TitleBar>
 
-            <!-- Left navigation like Windows Settings: labelled from 1440 px wide (unless the user
-                 collapsed it), icons below that. Item names are the old button names, so they keep
+            <!-- Left navigation like Windows Settings: icons, or labels from 1440 px wide once
+                 the user opened it. Item names are the old button names, so they keep
                  their automation ids. Downloads opens a flyout instead of a page. -->
             <NavigationView
                 x:Name="ShellNavigationView"
                 Grid.Row="1"
                 PaneDisplayMode="Auto"
+                IsPaneOpen="False"
+                Loaded="OnShellNavigationLoaded"
                 IsBackButtonVisible="Collapsed"
                 IsSettingsVisible="False"
                 IsTitleBarAutoPaddingEnabled="False"
@@ -71,6 +73,10 @@
                     </NavigationViewItem>
                     <NavigationViewItem x:Name="OnlineNavButton" Tag="Online">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE774;" /></NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                    <!-- Shown while a repository of Arknights: Endfield is chosen, whose Mods come in two kinds, and the plugin is installed. -->
+                    <NavigationViewItem x:Name="ConvertNavButton" Tag="Convert" Visibility="Collapsed">
+                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE8AB;" /></NavigationViewItem.Icon>
                     </NavigationViewItem>
                     <NavigationViewItem x:Name="UpdatesNavButton" Tag="Updates">
                         <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;" /></NavigationViewItem.Icon>
@@ -116,7 +122,7 @@
                                         <Button x:Name="NavTasksAllButton" Grid.Column="2" Click="OnNavTasksAllClicked" Style="{StaticResource SecondaryButtonStyle}" />
                                     </Grid>
                                     <ScrollViewer Grid.Row="1" MaxHeight="420" VerticalScrollBarVisibility="Auto">
-                                        <StackPanel x:Name="NavTasksPanel" Spacing="8" />
+                                        <StackPanel x:Name="NavTasksPanel" Margin="0,0,14,0" Spacing="8" />
                                     </ScrollViewer>
                                 </Grid>
                             </Flyout>

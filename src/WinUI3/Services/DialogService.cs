@@ -222,6 +222,8 @@ internal sealed class DialogService(LanguageService language)
         if (dialog.RequestedTheme == ElementTheme.Default) dialog.RequestedTheme = _theme();
         if (dialog.Style is null && Application.Current.Resources.TryGetValue("DefaultContentDialogStyle", out object style))
             dialog.Style = (Style)style;
+        // Every dialog that scrolls as a whole keeps its scroll bar off its content.
+        if (dialog.Content is ScrollViewer { Padding.Right: 0 } scroller) scroller.Padding = scroller.Padding with { Right = ScrollGutter.Width };
     }
 
     // Pickers and opening folders, files and links (moved from the window in stage J finish, step 2).

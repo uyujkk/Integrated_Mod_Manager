@@ -129,7 +129,6 @@ internal sealed partial class ShortcutOverlayController
             try { _toolbarToggle.IsOn = shown; }
             finally { _syncing = syncing; }
         }
-        ApplyPictureWidth();
         UpdateStatus();
         UpdateToolbar();
         ArrangeToolbar();

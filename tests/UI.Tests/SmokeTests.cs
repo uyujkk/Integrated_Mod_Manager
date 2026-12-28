@@ -90,6 +90,36 @@ public sealed class SmokeTests
         app.AssertNoErrors();
     }
 
+    // The control opens its pane by itself in a wide window, which was saved as if the user had opened it.
+    [Fact]
+    public void Navigation_StaysClosedUntilTheUserOpensIt()
+    {
+        using AppSession app = AppSession.Configured().Start();
+        bool IsOpen() => app.Find("DashboardNavButton").BoundingRectangle.Width > 2 * app.Find("DashboardNavButton").BoundingRectangle.Height;
+        app.Resize(1000, 800);
+        app.Resize(1600, 900);
+        Assert.False(IsOpen());
+        app.Restart();
+        app.Resize(1600, 900);
+        Assert.False(IsOpen());
+        Assert.NotEqual(true, app.ReadSaved()["NavigationExpanded"]?.GetValue<bool>());
+
+        AppSession.Invoke(app.Find("TogglePaneButton"));
+        app.WaitForSaved(shell => shell["NavigationExpanded"]?.GetValue<bool>() == true, "the opened navigation");
+        Thread.Sleep(600);
+        Assert.True(IsOpen());
+        app.Restart();
+        app.Resize(1000, 800);
+        app.Resize(1600, 900);
+        Assert.True(IsOpen());
+
+        AppSession.Invoke(app.Find("TogglePaneButton"));
+        app.WaitForSaved(shell => shell["NavigationExpanded"] is null, "the closed navigation");
+        Thread.Sleep(600);
+        Assert.False(IsOpen());
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Navigation_EveryPageOpensWithoutErrors()
     {
@@ -252,9 +282,13 @@ public sealed class SmokeTests
         AppSession.Invoke(app.Find("ShortcutsNavButton"));
 
         app.FindByName(string.Format(app.Text("ShortcutPanel.ReadBindingsInGameConditionsAre"), 2), TimeSpan.FromSeconds(15));
+        // The bindings are folded, and the ones that cannot be sent hidden, until the user wants them.
+        Assert.False(app.Shows("ShortcutHideUnsupportedToggle"), "the bindings are folded");
+        app.Expand("ShortcutsBindingsExpander");
+        app.Capture("shortcuts-bindings");
         AppSession.Invoke(app.Find("ShortcutHideUnsupportedToggle"));
 
-        app.WaitForSaved(saved => saved["ShortcutHideUnsupported"]!.GetValue<bool>(), "Hiding unsendable bindings should be saved");
+        app.WaitForSaved(saved => !saved["ShortcutHideUnsupported"]!.GetValue<bool>() && (bool?)saved["ShortcutShowUnsupported"] == true, "Showing unsendable bindings should be saved");
         app.AssertNoErrors();
     }
 

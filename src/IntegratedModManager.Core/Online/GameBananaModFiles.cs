@@ -7,7 +7,8 @@ using IntegratedModManager.Core.Eff;
 namespace IntegratedModManager.Core.Online;
 
 /// <param name="Words">Its name and description, which may name the loader when the file list does not tell.</param>
-public sealed record OnlineModFile(string Id, string Words, bool Archived);
+/// <param name="Added">When it was uploaded, if the site says.</param>
+public sealed record OnlineModFile(string Id, string Words, bool Archived, DateTimeOffset? Added = null);
 
 /// <summary>
 /// Which of Endfield's loaders an online Mod is for, without downloading it. The site gives the files of many Mods in one
@@ -16,10 +17,17 @@ public sealed record OnlineModFile(string Id, string Words, bool Archived);
 public sealed class GameBananaModFiles(string? cachePath = null)
 {
     public const int MaxBatch = 40;
+
+    /// <summary>EFF was first released on 17 September 2026; no file from before this day is for it.</summary>
+    public static readonly DateTimeOffset EffStart = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
     private const int ParallelRequests = 4;
     private readonly ConcurrentDictionary<string, ModLoaderKind> _files = Load(cachePath);
     private readonly ConcurrentDictionary<int, ModLoaderKind> _mods = new();
     private readonly SemaphoreSlim _requests = new(ParallelRequests);
+    private int _asked;
+
+    /// <summary>How many requests went to the site so far, for a caller that has to keep a pace.</summary>
+    public int Asked => _asked;
 
     /// <summary>Null while the Mod was not looked at.</summary>
     public ModLoaderKind? KindOf(int itemId) => _mods.TryGetValue(itemId, out ModLoaderKind kind) ? kind : null;
@@ -28,23 +36,30 @@ public sealed class GameBananaModFiles(string? cachePath = null)
 
     /// <summary>
     /// Looks at the Mods not looked at yet; <paramref name="found"/> is called as each becomes known, from any thread. A Mod
-    /// with several files is for every loader its present files are for.
+    /// with several files is for every loader its present files are for. With <paramref name="since"/> a Mod whose present files
+    /// are all older is passed over and stays unknown.
     /// </summary>
-    public async Task LookAsync(HttpClient client, IReadOnlyList<(int Id, string Title)> mods, Action<int>? found = null, CancellationToken cancellationToken = default)
+    public async Task LookAsync(HttpClient client, IReadOnlyList<(int Id, string Title)> mods, Action<int>? found = null, CancellationToken cancellationToken = default,
+        DateTimeOffset? since = null)
     {
         foreach ((int Id, string Title)[] batch in mods.Where(mod => mod.Id > 0 && !_mods.ContainsKey(mod.Id)).DistinctBy(mod => mod.Id).Chunk(MaxBatch))
         {
             IReadOnlyDictionary<int, IReadOnlyList<OnlineModFile>> files =
                 ParseFiles(await GetAsync(client, BatchUrl([.. batch.Select(mod => mod.Id)]), cancellationToken), [.. batch.Select(mod => mod.Id)]);
-            await Task.WhenAll(batch.Where(mod => files.ContainsKey(mod.Id)).Select(async mod =>
+            // What was found is kept also when the site stops answering in the middle.
+            try
             {
-                OnlineModFile[] present = [.. files[mod.Id].Where(file => !file.Archived)];
-                if (present.Length == 0) present = [.. files[mod.Id]];
-                ModLoaderKind[] kinds = await Task.WhenAll(present.Select(file => LookAtFileAsync(client, file.Id, cancellationToken)));
-                _mods[mod.Id] = ModLoaderDetection.Combine(Together(kinds), mod.Title + "\n" + string.Join("\n", present.Select(file => file.Words)));
-                found?.Invoke(mod.Id);
-            }));
-            Save();
+                await Task.WhenAll(batch.Where(mod => files.ContainsKey(mod.Id)).Select(async mod =>
+                {
+                    OnlineModFile[] present = [.. files[mod.Id].Where(file => !file.Archived)];
+                    if (present.Length == 0) present = [.. files[mod.Id]];
+                    if (since is { } day && present.All(file => file.Added < day)) return;
+                    ModLoaderKind[] kinds = await Task.WhenAll(present.Select(file => LookAtFileAsync(client, file.Id, cancellationToken)));
+                    _mods[mod.Id] = ModLoaderDetection.Combine(Together(kinds), mod.Title + "\n" + string.Join("\n", present.Select(file => file.Words)));
+                    found?.Invoke(mod.Id);
+                }));
+            }
+            finally { Save(); }
         }
     }
 
@@ -89,7 +104,9 @@ public sealed class GameBananaModFiles(string? cachePath = null)
             if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("Files().aFiles()", out JsonElement files) || files.ValueKind != JsonValueKind.Object) continue;
             mods[id] = [.. files.EnumerateObject().Where(file => file.Value.ValueKind == JsonValueKind.Object && file.Name.All(char.IsAsciiDigit)).Select(file =>
                 new OnlineModFile(file.Name, Text(file.Value, "_sFile") + "\n" + Text(file.Value, "_sDescription"),
-                    file.Value.TryGetProperty("_bIsArchived", out JsonElement archived) && archived.ValueKind == JsonValueKind.True))];
+                    file.Value.TryGetProperty("_bIsArchived", out JsonElement archived) && archived.ValueKind == JsonValueKind.True,
+                    file.Value.TryGetProperty("_tsDateAdded", out JsonElement added) && added.ValueKind == JsonValueKind.Number && added.TryGetInt64(out long time)
+                        && time is > 0 and < 253402300800 ? DateTimeOffset.FromUnixTimeSeconds(time) : null))];
         }
         return mods;
 
@@ -102,8 +119,9 @@ public sealed class GameBananaModFiles(string? cachePath = null)
         return eff && efmi ? ModLoaderKind.Both : eff ? ModLoaderKind.Eff : efmi ? ModLoaderKind.Efmi : ModLoaderKind.Unknown;
     }
 
-    private static async Task<string> GetAsync(HttpClient client, string url, CancellationToken cancellationToken)
+    private async Task<string> GetAsync(HttpClient client, string url, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _asked);
         using HttpResponseMessage response = await client.GetAsync(url, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests) throw new OnlineRateLimitException(response.Headers.RetryAfter?.Delta);
         response.EnsureSuccessStatusCode();

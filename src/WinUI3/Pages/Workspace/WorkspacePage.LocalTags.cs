@@ -57,7 +57,10 @@ public sealed partial class WorkspacePage
         AutomationProperties.SetName(_batchModsButton, T("BatchMods.Title"));
         AutomationProperties.SetAutomationId(_batchModsButton, "BatchModsButton");
         Grid.SetColumn(_batchModsButton, 3); row.Children.Add(_batchModsButton);
-        Grid.SetRow(row, 1); modGrid.Children.Add(row);
+        InitializeCoverSize(row);
+        _localSearchRow = row;
+        Grid.SetRow(row, 1); Grid.SetColumnSpan(row, 2); modGrid.Children.Add(row);
+        ModCard.SizeChanged += (_, _) => ArrangeModCard();
     }
 
     private bool MatchesLocalLibraryFilter(SecondLevelFolderItem mod)

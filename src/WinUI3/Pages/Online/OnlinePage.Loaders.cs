@@ -5,7 +5,8 @@ using IntegratedModManager.Core.Online;
 namespace ModFolderCopier.WinUI;
 
 // Endfield's Mods come for two loaders and the site does not say for which. The names inside their files do: the cards
-// get a tag as each is looked at, after the list is there, and the page can be narrowed to either.
+// get a tag as each is looked at, after the list is there. Few of a page's Mods are for EFF, so narrowing the list to a
+// loader gathers its Mods from all of the site's pages instead (OnlinePage.LoaderZone).
 public sealed partial class OnlinePage
 {
     internal const int EffOnlyFilter = 3, EfmiOnlyFilter = 4;
@@ -44,7 +45,7 @@ public sealed partial class OnlinePage
     // Asked for each time the list is shown; a Mod is looked at once, and only while nothing else waits for the site.
     private async void LookAtOnlineLoaders()
     {
-        if (_lookingAtOnlineLoaders || !ShowsOnlineLoaders || TryGetOnlineRateLimitDelay(out _)) return;
+        if (_lookingAtOnlineLoaders || !ShowsOnlineLoaders || ShowsOnlineZone || TryGetOnlineRateLimitDelay(out _)) return;
         OnlineModCard[] mods = [.. _services.Online.Page.Mods.Where(mod => mod.ItemId > 0 && !_onlineLoadersAsked.Contains(mod.ItemId))];
         if (mods.Length == 0) return;
         _lookingAtOnlineLoaders = true;
@@ -71,8 +72,6 @@ public sealed partial class OnlinePage
         finally { _lookingAtOnlineLoaders = false; }
         if (_services.IsClosing) return;
         RefreshOnlineCardMetrics();
-        // A list narrowed to one loader gains the Mods found to be for it, and another page may have come meanwhile.
-        if (_services.Online.Page.AuthorWorkFilter >= EffOnlyFilter) RefreshOnlinePaneV2();
-        else LookAtOnlineLoaders();
+        LookAtOnlineLoaders(); // Another page may have come meanwhile.
     }
 }

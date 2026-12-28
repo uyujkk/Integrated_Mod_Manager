@@ -10,7 +10,7 @@ namespace ModFolderCopier.WinUI;
 // step-by-step popup at first start was not wanted. So the window helps without interrupting:
 // - the search (Ctrl+K) lists every feature and where it is, and "takes you there" (FeatureCatalog, Spotlight);
 // - the dashboard's "First steps" card ticks off a few first tasks as they are done anywhere in the app;
-// - each page shows one short hint the first time, closed for good with its X;
+// - after a first install each page shows one short hint, over with its X or once the user goes to another page;
 // - the title bar's help button opens the user guide for the page on screen.
 public sealed partial class MainWindow
 {
@@ -21,13 +21,13 @@ public sealed partial class MainWindow
     private static readonly HashSet<string> FocusOnlyFeatures = new(StringComparer.Ordinal)
     {
         "Deploy", "DeleteMod", "SeveralMods", "SaveSlot", "RestoreLoader", "ApplyPreset", "ModKeys", "Rollback", "Elevate",
-        "ClearSignIn", "Feedback"
+        "ClearSignIn", "Feedback", "Convert"
     };
 
     // Picked in the search: go to the page, make it ready, and point at the place. The first time a feature is picked it
     // shows where the place is; after that it is used directly, like a start screen tile. Places that need a selection
     // first (a character, an open Mod) say where they are instead.
-    private async void RunFeature(string id)
+    private async void RunFeature(string id, bool show = false)
     {
         try
         {
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
             _spotlight ??= new Spotlight(RootGrid);
             bool firstTime = _shell.GuidedFeatures.Add(feature.Id);
             if (firstTime) SaveShellConfig();
-            SpotlightMode mode = firstTime ? SpotlightMode.Show : FocusOnlyFeatures.Contains(feature.Id) ? SpotlightMode.Focus : SpotlightMode.Use;
+            SpotlightMode mode = firstTime || show ? SpotlightMode.Show : FocusOnlyFeatures.Contains(feature.Id) ? SpotlightMode.Focus : SpotlightMode.Use;
             // The workspace's view buttons are toggle buttons, which the spotlight never presses; using them is choosing the view.
             if (mode == SpotlightMode.Use && feature.Id is "Presets" or "Covers")
                 EnsureWorkspacePage().SetRepositoryWorkspaceViewV4(feature.Id == "Presets" ? RepositoryWorkspaceView.Presets : RepositoryWorkspaceView.Covers);
@@ -124,7 +124,7 @@ public sealed partial class MainWindow
         RefreshGettingStarted();
     }
 
-    // --- One hint per page, the first time ---
+    // --- One hint per page, after a first install (PageHints) ---
 
     private static string? PageHintId(PrimarySection section) => section switch
     {
@@ -139,7 +139,9 @@ public sealed partial class MainWindow
     {
         if (PageHintInfoBar is null) return;
         string? id = PageHintId(_shell.CurrentSection);
-        if (id is null || _shell.ClosedPageHints.Contains(id))
+        // The page that showed its hint was left.
+        if (PageHintInfoBar.IsOpen && PageHintInfoBar.Tag is string shown && shown != id) FinishPageHint(shown);
+        if (id is null || !_shell.PageHints.Pending.Contains(id))
         {
             PageHintInfoBar.IsOpen = false;
             PageHintInfoBar.Visibility = Visibility.Collapsed;
@@ -166,14 +168,16 @@ public sealed partial class MainWindow
         PageHintInfoBar.IsOpen = true;
     }
 
-    // Only the hint's own X closes it for good; switching pages closes it for now.
+    private void FinishPageHint(string page)
+    {
+        if (_shell.PageHints.Finish(page)) SaveShellConfig();
+    }
+
     private void OnPageHintClosed(InfoBar sender, InfoBarClosedEventArgs args)
     {
         // Closed takes no room, also in the margin under it.
         sender.Visibility = Visibility.Collapsed;
-        if (args.Reason != InfoBarCloseReason.CloseButton || sender.Tag is not string id) return;
-        _shell.ClosedPageHints.Add(id);
-        SaveShellConfig();
+        if (args.Reason == InfoBarCloseReason.CloseButton && sender.Tag is string id) FinishPageHint(id);
     }
 
     // --- Help for the page on screen ---

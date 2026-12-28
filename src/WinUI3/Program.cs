@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
+using IntegratedModManager.Core.Ai;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
+using IntegratedModManager.Core.Shortcuts;
 using IntegratedModManager.EndfieldLaunch;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -30,6 +32,9 @@ public static class Program
         // The check of EFF Mods in a process of its own; like a launch request it shows no window.
         if (args.Length > 0 && args[0] == EffTools.CheckVerb) return EffTools.RunCheck(args);
 
+        // The tools for an AI assistant: started by its program, without a window, and answered by the app that runs.
+        if (args.Length > 0 && args[0] == AiToolServer.Verb) return RunAiTools();
+
         XamlCheckProcessRequirements();
         WinRT.ComWrappersSupport.InitializeComWrappers();
         WaitForRestartedInstance(args);
@@ -38,6 +43,9 @@ public static class Program
         {
             return 0;
         }
+
+        // Only once no other window of this copy runs: a second start brings that one forward and asks nothing.
+        if (StartsAsAdministrator(args)) return 0;
 
         Application.Start(callbackParams =>
         {
@@ -48,10 +56,62 @@ public static class Program
         return 0;
     }
 
+    private static int RunAiTools()
+    {
+        var encoding = new System.Text.UTF8Encoding(false);
+        using var input = new StreamReader(Console.OpenStandardInput(), encoding);
+        using var output = new StreamWriter(Console.OpenStandardOutput(), encoding);
+        string pipe = AiToolPipe.NameFor(AppContext.BaseDirectory);
+        using IDisposable ending = AiToolPipe.WhenAskedToEnd(pipe, () => Environment.Exit(0));
+        AiToolServer.RunAsync(input, output, typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0", (tool, arguments, stop) => AiToolPipe.CallAsync(pipe, tool, arguments, stop)).GetAwaiter().GetResult();
+        return 0;
+    }
+
     // Restore metadata lives with the other recovery data the updater and packager preserve.
     internal static string EndfieldLaunchDataDirectory => Path.Combine(AppContext.BaseDirectory, "backups", "endfield-launch");
 
     internal const string RestartAfterArgument = "--restart-after";
+
+    // The user's choice in Settings. When Windows does not give the rights, the app opens without them.
+    private static bool StartsAsAdministrator(string[] args)
+    {
+        if (!StartupElevation.IsNeeded(StartupElevation.IsChosen(Path.Combine(AppContext.BaseDirectory, "beta-shell.json")),
+            ShortcutPrivilegePolicy.IsElevated(ShortcutProcessSecurity.Current.Integrity), args.Contains(RestartAfterArgument),
+            Environment.GetEnvironmentVariable("IMM_UPDATE_TRIAL") is { Length: > 0 })) return false;
+        // Windows shows its question only in the taskbar while the program that asks has no window in front.
+        nint window = CreateWindowEx(0x80, "STATIC", null, 0x80000000, 0, 0, 0, 0, 0, 0, 0, 0);
+        try
+        {
+            if (window != 0)
+            {
+                ShowWindow(window, 5);
+                SetForegroundWindow(window);
+            }
+            RestartElevated();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled) { return false; }
+        catch (Exception ex)
+        {
+            WriteStartupNote("Start as administrator failed", ex);
+            return false;
+        }
+        finally { if (window != 0) DestroyWindow(window); }
+    }
+
+    internal const int ErrorCancelled = 1223;
+
+    /// <summary>
+    /// Starts the app as administrator; it waits for this process to end before it takes the single-instance key. Throws
+    /// <see cref="ErrorCancelled"/> when the user declined.
+    /// </summary>
+    internal static void RestartElevated()
+        => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(EndfieldBridgeService.LaunchExecutablePath, $"{RestartAfterArgument} {Environment.ProcessId}")
+        {
+            UseShellExecute = true,
+            Verb = "runas",
+            WorkingDirectory = AppContext.BaseDirectory
+        })?.Dispose();
 
     // A restart (for example, elevating for the shortcut panel) must not be redirected
     // back to the instance that is still shutting down and saving its config.
@@ -145,6 +205,19 @@ public static class Program
             // Startup diagnostics must not change startup behaviour.
         }
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowEx(uint exStyle, string className, string? title, uint style, int x, int y, int width, int height,
+        nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(nint window);
 
     [DllImport("Microsoft.ui.xaml.dll")]
     private static extern void XamlCheckProcessRequirements();

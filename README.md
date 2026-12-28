@@ -23,22 +23,22 @@
 </div>
 
 > [!NOTE]
-> **v5.0.0 is out: switch Mods inside the game.** The overlay enables, replaces and undoes Mods and puts on outfits, a wheel chooses while you hold a key, and in Endfield the game can refresh itself afterwards. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.0.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+> **v5.1.0 is out: EFF for Endfield.** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.1.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
 
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-**Current stable version: [v5.0.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.0.0)**. What each release added is in [What's New in 5.0](#whats-new-in-50) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay switches Mods in the game: it enables, replaces and undoes them, puts on outfits, presets and state slots, and saves presets (sending F10 first); a wheel chooses while you hold a hotkey. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
+**Current stable version: [v5.1.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.0)**. What each release added is in [What's New in 5.1](#whats-new-in-51) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay switches Mods in the game: it enables, replaces and undoes them, puts on outfits, presets and state slots, and saves presets (sending F10 first); a wheel chooses while you hold a hotkey. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
 
 Integrated Mod Manager organizes different games or mod environments into independent repositories. It copies or removes complete mod folders between a local library and the target directory read by the game, while keeping preview images, source links, shortcut notes, online downloads, update records, profiles, and installation backups in one application.
 
-The application, launcher, updater and Developer Tools use version **5.0.0** (`5.0.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
+The application, launcher, updater and Developer Tools use version **5.1.0** (`5.1.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
 
 ## Interface Preview
 
-Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md).
+Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md). The **Plugins** button in the side bar is new in 5.1.0 and not in these pictures.
 
 **Dashboard** — after a first install, the First steps card at the top ticks off the first tasks and takes you to each one; below are the current repository (click its name to switch), quick actions as cards, the paths in one section, the characters and all repositories.
 
@@ -89,21 +89,24 @@ Settings uses cards, in two columns on wide windows: appearance and language (in
 
 Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and overlay](./docs/guides/en/Shortcut-Panel.md) · [state slots](./docs/guides/en/State-Slots.md) · [combination presets](./docs/guides/en/Combination-Presets.md)
 
-## What's New in 5.0
+## What's New in 5.1
 
-- **Switching Mods in the game:** the overlay has the pages **Mods**, **Presets** and **Keys**. It enables, disables, replaces and steps through Mods, brings back the original look and undoes, with the main window's checks and backups.
-- **Selection wheel:** hold a key, choose a Mod, an outfit or one of a Mod's presets around the mouse, and release. Side buttons of the mouse work too.
-- **Seeing the change:** in Endfield the game can refresh itself, and with the loader keeping its compiled shaders a switch went from several seconds to about one (on one computer).
-- **Outfits and random Mods:** save a character's clothes, weapons and effects as one set; switch to a random Mod, or let one come on a timer, at the start or when a character comes into the field.
-- **Looks:** the styles Industrial, Frosted glass, Refined and Heavy sci-fi, a wheel you can see through, and an overlay that shrinks to one row or to a ball.
-- **Character recognition:** in Endfield the squad bar says who is controlled, with no region to select; elsewhere the name is read first and pictures are compared after that. It is faster, works on HDR displays and can be locked.
+- **EFF repositories for Endfield:** EFF is another way to load Mods in Endfield. Choose **Endfield · EFF** for a new repository, where EFF can be installed and updated in one step. It stays apart from EFMI, only one of the two is in use by default, and you are asked before switching.
+- **EFMI Mods to EFF:** install the plugin on the **Plugins** page, then convert by right-click or in a batch and follow it under **Downloads**. Your Mods stay as they are.
+- **Online cards name the loader:** Endfield Mods are marked EFF or EFMI, with a warning before one goes to the wrong repository; the **EFF zone** gathers the EFF ones.
+- **Start as administrator:** turned on in Settings, the manager no longer has to be restarted by hand for Endfield.
+- **Copies keep your settings:** the .ini files you changed are kept when a Mod is disabled and put back when it is enabled again, in every game.
+- **Fixes:** scroll bars no longer cover buttons, the Online page no longer goes blank when the category changes, the Repositories page stays still during a refresh, and the Downloads list no longer closes itself.
 
-[5.0.0 release notes](./docs/releases/v5.0.0.md) · [Verification scope](./docs/verification/v5.0.0.md)
+EFF's author warns that using it may get an account banned. Try it with a second account first.
+
+[5.1.0 release notes](./docs/releases/v5.1.0.md) · [Verification scope](./docs/verification/v5.1.0.md)
 
 ## Version History
 
 | Version | Highlights | Notes |
 | --- | --- | --- |
+| **5.1.0** | EFF repositories for Endfield, a Plugins page with EFMI to EFF conversion, loader marks on Online cards, copies that keep changed settings | [5.1.0](./docs/releases/v5.1.0.md) |
 | **5.0.0** | Switching Mods in the game: an overlay with three pages, a selection wheel, automatic refresh, outfits, random Mods, four overlay styles and a ball | [5.0.0](./docs/releases/v5.0.0.md) |
 | **4.9.1** | Important security update: deletes, undo and combination restores act only on confirmed folders, failures keep files and records whole, settings are no longer emptied, interrupted app updates are put back | [4.9.1](./docs/releases/v4.9.1.md) |
 | **4.9.0** | Character recognition in the overlay (new), larger overlay pictures and a tour, better Mod previews, batched update checks | [4.9.0](./docs/releases/v4.9.0.md) |
@@ -131,7 +134,18 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 Full history: [Changelog](./docs/releases/CHANGELOG.md).
 
 <details>
-<summary>Details for 4.5–4.9</summary>
+<summary>Details for 4.5–5.0</summary>
+
+### What's New in 5.0
+
+- **Switching Mods in the game:** the overlay has the pages **Mods**, **Presets** and **Keys**. It enables, disables, replaces and steps through Mods, brings back the original look and undoes, with the main window's checks and backups.
+- **Selection wheel:** hold a key, choose a Mod, an outfit or one of a Mod's presets around the mouse, and release. Side buttons of the mouse work too.
+- **Seeing the change:** in Endfield the game can refresh itself, and with the loader keeping its compiled shaders a switch went from several seconds to about one (on one computer).
+- **Outfits and random Mods:** save a character's clothes, weapons and effects as one set; switch to a random Mod, or let one come on a timer, at the start or when a character comes into the field.
+- **Looks:** the styles Industrial, Frosted glass, Refined and Heavy sci-fi, a wheel you can see through, and an overlay that shrinks to one row or to a ball.
+- **Character recognition:** in Endfield the squad bar says who is controlled, with no region to select; elsewhere the name is read first and pictures are compared after that. It is faster, works on HDR displays and can be locked.
+
+[5.0.0 release notes](./docs/releases/v5.0.0.md) · [Verification scope](./docs/verification/v5.0.0.md)
 
 ### What's New in 4.9
 

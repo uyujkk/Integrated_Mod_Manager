@@ -67,7 +67,7 @@ internal static class EndfieldLaunchSettingsDialog
         // Results sit below the scrolling settings, so showing them never pushes the form around.
         var outputViewer = new ScrollViewer
         {
-            Content = output, MaxHeight = 140,
+            Content = output, MaxHeight = 140, Padding = ScrollGutter.Right,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled
         };
         var outputClose = new Button

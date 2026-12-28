@@ -121,6 +121,22 @@ public static class OverlayLayoutPolicy
         => game is { Width: > 0, Height: > 0 } window && displays.Count > 0 && DisplayOf(displays, window) is { } display ? display : primary;
 
     /// <summary>
+    /// Where the panel goes when it lies over another window it must not cover, moved as little as possible; null when it
+    /// does not touch it, or fits nowhere beside it.
+    /// </summary>
+    public static WindowRect? StayClear(WindowRect window, WindowRect other, WindowRect workArea, int gap)
+    {
+        if (window.X >= other.X + other.Width || other.X >= window.X + window.Width || window.Y >= other.Y + other.Height || other.Y >= window.Y + window.Height) return null;
+        WindowRect[] places =
+        [
+            window with { Y = other.Y + other.Height + gap }, window with { Y = other.Y - gap - window.Height },
+            window with { X = other.X - gap - window.Width }, window with { X = other.X + other.Width + gap }
+        ];
+        WindowRect[] free = [.. places.Where(place => Contains(workArea, place)).OrderBy(place => Math.Abs(place.X - window.X) + Math.Abs(place.Y - window.Y))];
+        return free.Length > 0 ? free[0] : null;
+    }
+
+    /// <summary>
     /// The panel moved back where it can be reached after the displays changed (one unplugged, a resolution or work
     /// area change), keeping its size where it fits: into the display it is mostly on, or, when it is on none, to the
     /// most recent placement on a connected display, else the default spot on <paramref name="fallback"/>. Null when
@@ -167,20 +183,6 @@ public static class OverlayLayoutPolicy
         if (best is not null) return best;
         int cx = window.X + window.Width / 2, cy = window.Y + window.Height / 2;
         return displays.OrderBy(display => Distance(cx, cy, display.WorkArea)).FirstOrDefault();
-    }
-
-    /// <summary>
-    /// The panel at least <paramref name="minimumWidth"/> pixels wide (no wider than the work area), growing toward the
-    /// middle of the work area: a panel on its right half keeps its right edge. Moved in if it would leave the work area.
-    /// The window is returned unchanged when it is already that wide.
-    /// </summary>
-    public static WindowRect Widen(WindowRect window, int minimumWidth, WindowRect area)
-    {
-        int width = Math.Min(Math.Max(window.Width, minimumWidth), area.Width);
-        if (width <= window.Width) return window;
-        bool keepRight = window.X + window.Width / 2.0 > area.X + area.Width / 2.0;
-        int x = keepRight ? window.X + window.Width - width : window.X;
-        return window with { X = Math.Clamp(x, area.X, area.X + area.Width - width), Width = width };
     }
 
     /// <summary>The panel's height for its content: at least the minimum, at most what the user allowed and the work area.</summary>

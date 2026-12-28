@@ -49,6 +49,9 @@ public sealed partial class MainWindow
     {
         // What the click must show at once: the page and the navigation's selection, in this frame. The refreshes
         // below used to run first and held the selection back by 50-100 ms on every switch (J8 follow-up).
+        // The Convert page is there only for a game with both kinds of Mods, and with its plugin.
+        if (_shell.CurrentSection == PrimarySection.Convert && !_services.Plugins.CanConvertIn(_services.Repositories.Selected))
+            _shell.CurrentSection = EffService.IsEndfield(_services.Repositories.Selected) ? PrimarySection.Plugins : PrimarySection.Repository;
         ShowPage(GetPage(_shell.CurrentSection));
         RefreshPrimaryNavigationVisuals();
         RefreshPageHint();
@@ -148,6 +151,7 @@ public sealed partial class MainWindow
             PrimarySection.Shortcuts => _shortcutsPage = new ShortcutsPage(_services),
             PrimarySection.Settings => new SettingsPage(_services),
             PrimarySection.Plugins => new PluginsPage(_services),
+            PrimarySection.Convert => new ConvertPage(_services) { OpenPlugins = () => NavigateToPrimarySection(PrimarySection.Plugins), SaveSettings = () => SaveShellConfig() },
             PrimarySection.Online => CreateOnlinePage(),
             PrimarySection.Repository => CreateWorkspacePage(),
             _ => throw new ArgumentOutOfRangeException(nameof(section), section, null)
@@ -296,6 +300,7 @@ public sealed partial class MainWindow
         SetNavigationItem(OnlineNavButton, T("Shell.Online"), T("Shell.OnlineMods"));
         SetNavigationItem(UpdatesNavButton, T("Shell.Updates"), T("Shell.Updates"));
         SetNavigationItem(ShortcutsNavButton, T("Common.Shortcuts"), T("Common.ModShortcuts"));
+        SetNavigationItem(ConvertNavButton, T("Shell.Convert"), T("Shell.Convert"));
         SetNavigationItem(PluginsNavButton, T("Shell.Plugins"), T("Shell.Plugins"));
         SetNavigationItem(SettingsNavButton, T("Shell.Settings"), T("Shell.Settings"));
         RefreshUpdatesNavBadge();
@@ -325,6 +330,14 @@ public sealed partial class MainWindow
         UpdatesNavInfoBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // Another repository or plugin: the Convert page may come or go, and whoever is on it goes elsewhere.
+    private void OnConversionMayHaveChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_services.IsClosing) return;
+        if (_shell.CurrentSection == PrimarySection.Convert && !_services.Plugins.CanConvertIn(_services.Repositories.Selected)) ApplyShellState(refreshRepository: false);
+        else RefreshPrimaryNavigationVisuals();
+    });
+
     // The navigation view shows the current page as its selected item.
     private void RefreshPrimaryNavigationVisuals()
     {
@@ -335,9 +348,11 @@ public sealed partial class MainWindow
             PrimarySection.Updates => UpdatesNavButton,
             PrimarySection.Shortcuts => ShortcutsNavButton,
             PrimarySection.Plugins => PluginsNavButton,
+            PrimarySection.Convert => ConvertNavButton,
             PrimarySection.Settings => SettingsNavButton,
             _ => DashboardNavButton
         };
+        ConvertNavButton.Visibility = _services.Plugins.CanConvertIn(_services.Repositories.Selected) ? Visibility.Visible : Visibility.Collapsed;
         if (!ReferenceEquals(ShellNavigationView.SelectedItem, item)) ShellNavigationView.SelectedItem = item;
     }
 
@@ -353,32 +368,51 @@ public sealed partial class MainWindow
             case "Updates": OnUpdatesNavClicked(item, routed); break;
             case "Shortcuts": OnShortcutsNavClicked(item, routed); break;
             case "Plugins": NavigateToPrimarySection(PrimarySection.Plugins); break;
+            case "Convert": NavigateToPrimarySection(PrimarySection.Convert); break;
             case "Settings": OnSettingsNavClicked(item, routed); break;
             // Later: after this event the navigation takes the focus back to the item, which would close the list at once.
             case "Downloads": DispatcherQueue.TryEnqueue(() => FlyoutBase.ShowAttachedFlyout(item)); break;
         }
     }
 
-    // Opening the pane in the wide layout is the user's choice and is remembered; the narrower
-    // layouts close it themselves, which is not.
-    private bool _applyingPaneState;
-
-    private void OnShellNavigationDisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args)
+    // Only the menu button is the user's choice, and it is remembered in the wide layout. The control also opens the pane
+    // by itself when the window gets wide; that used to be saved as the choice and is put back instead.
+    private void OnShellNavigationLoaded(object sender, RoutedEventArgs e)
     {
-        if (args.DisplayMode != NavigationViewDisplayMode.Expanded) return;
-        _applyingPaneState = true;
-        sender.IsPaneOpen = !_shell.NavigationCollapsed;
-        _applyingPaneState = false;
+        ShellNavigationView.Loaded -= OnShellNavigationLoaded;
+        if (FindNamed<Button>(ShellNavigationView, "TogglePaneButton") is { } toggle) toggle.Click += OnShellNavigationToggleClicked;
+        ApplyNavigationChoice();
     }
 
-    private void OnShellNavigationPaneToggled(NavigationView sender, object args)
+    private void OnShellNavigationToggleClicked(object sender, RoutedEventArgs e)
     {
-        if (_applyingPaneState || sender.DisplayMode != NavigationViewDisplayMode.Expanded) return;
-        bool collapsed = !sender.IsPaneOpen;
-        if (collapsed == _shell.NavigationCollapsed) return;
-        _shell.NavigationCollapsed = collapsed;
+        if (ShellNavigationView.DisplayMode != NavigationViewDisplayMode.Expanded) return;
+        _shell.NavigationCollapsed = !_shell.NavigationCollapsed;
+        ApplyNavigationChoice();
         UpdateShellLayout();
         SaveShellConfig();
+    }
+
+    private void OnShellNavigationDisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) => ApplyNavigationChoice();
+
+    private void OnShellNavigationPaneToggled(NavigationView sender, object args) => ApplyNavigationChoice();
+
+    // Later: the control may still be opening or closing the pane, and a click on the menu button is told about after it.
+    private void ApplyNavigationChoice() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_services.IsClosing || ShellNavigationView.DisplayMode != NavigationViewDisplayMode.Expanded) return;
+        if (ShellNavigationView.IsPaneOpen == _shell.NavigationCollapsed) ShellNavigationView.IsPaneOpen = !_shell.NavigationCollapsed;
+    });
+
+    private static T? FindNamed<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T found && found.Name == name) return found;
+            if (FindNamed<T>(child, name) is { } inner) return inner;
+        }
+        return null;
     }
 
     // The title bar search box is the entry to the Ctrl+K palette, which has the search itself.
@@ -510,6 +544,7 @@ public sealed partial class MainWindow
         _services.IsClosing = true;
         _onlineView?.FinishClosing();
         _services.OnlineDownloads.DownloadActions.CancelPreparation();
+        _services.AiTools.Shutdown();
         _services.Plugins.Shutdown();
         foreach (DownloadTaskItem task in _services.Downloads.Tasks.Where(task => DownloadProgressPolicy.IsActive(task.State)))
             if (task.Session?.CanCancel != false) task.Cancellation.Cancel();
@@ -663,6 +698,7 @@ public sealed partial class MainWindow
             PrimarySection.Updates => UpdatesNavButton,
             PrimarySection.Shortcuts => ShortcutsNavButton,
             PrimarySection.Plugins => PluginsNavButton,
+            PrimarySection.Convert => ConvertNavButton,
             PrimarySection.Settings => SettingsNavButton,
             _ => OnlineNavButton
         };

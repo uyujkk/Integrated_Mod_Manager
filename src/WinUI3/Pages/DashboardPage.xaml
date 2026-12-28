@@ -12,7 +12,7 @@
          the paths folded into one expander, then the characters and every repository. The page shows
          DashboardViewModel and RepositoryPathsViewModel and sends clicks to the window through them. -->
     <ScrollViewer x:Name="DashboardScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="DashboardRootPanel" Margin="2,2,8,20" Spacing="12">
+        <StackPanel x:Name="DashboardRootPanel" Margin="2,2,14,20" Spacing="12">
             <local:PageHeader x:Name="DashboardPageHeader">
                 <local:PageHeader.Actions>
                     <!-- New repository: blank, or from a game preset. -->

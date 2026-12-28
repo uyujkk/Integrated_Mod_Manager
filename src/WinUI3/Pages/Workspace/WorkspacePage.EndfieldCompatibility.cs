@@ -1,8 +1,6 @@
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Endfield;
 using IntegratedModManager.Core.Repository;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 
@@ -10,31 +8,10 @@ namespace ModFolderCopier.WinUI;
 
 public sealed partial class WorkspacePage
 {
-    private Button? _endfieldCompatibilityButton;
     private bool _endfieldCompatibilityBusy;
 
-    // Shown only for an Endfield repository: a read-only check of every Mod in the library
+    // In the loader's menu of an Endfield repository: a read-only check of every Mod in the library
     // against the EFMI, XXMI DLL and RabbitFX in the loader folder. It never writes.
-    private void InitializeEndfieldCompatibilityCommand(StackPanel host)
-    {
-        var button = new Button { Content = new FontIcon { Glyph = "\uE9D9", FontSize = 16 }, MinHeight = 34, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetAutomationId(button, "EndfieldCompatibilityButton");
-        button.Click += async (_, _) => await _host.RunUiActionAsync("CheckEndfieldCompatibilityAsync", CheckEndfieldCompatibilityAsync);
-        _endfieldCompatibilityButton = button;
-        RefreshEndfieldCompatibilityCommand();
-        host.Children.Add(button);
-    }
-
-    private void RefreshEndfieldCompatibilityCommand()
-    {
-        if (_endfieldCompatibilityButton is not { } button) return;
-        string label = T(_services.Repositories.Selected?.IsEff == true ? "Eff.Check" : "EndfieldCompatibility.Check");
-        ToolTipService.SetToolTip(button, label);
-        AutomationProperties.SetName(button, label);
-        button.Visibility = _services.OnlineSource.IsEndfield(_services.Repositories.Selected) ? Visibility.Visible : Visibility.Collapsed;
-        button.IsEnabled = !_endfieldCompatibilityBusy;
-    }
-
     private async Task CheckEndfieldCompatibilityAsync()
     {
         if (_endfieldCompatibilityBusy) return;
@@ -50,7 +27,6 @@ public sealed partial class WorkspacePage
             StringComparer.OrdinalIgnoreCase);
 
         _endfieldCompatibilityBusy = true;
-        RefreshEndfieldCompatibilityCommand();
         try
         {
             if (repository.IsEff)
@@ -70,7 +46,6 @@ public sealed partial class WorkspacePage
         finally
         {
             _endfieldCompatibilityBusy = false;
-            RefreshEndfieldCompatibilityCommand();
         }
     }
 

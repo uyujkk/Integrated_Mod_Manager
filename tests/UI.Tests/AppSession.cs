@@ -352,6 +352,13 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(600);
     }
 
+    /// <summary>Picks an entry of the EFF or EFMI menu in the workspace's toolbar.</summary>
+    public void InvokeLoaderMenu(string entry)
+    {
+        Invoke(Find("LoaderMenuButton", TimeSpan.FromSeconds(10)));
+        Invoke(Find("LoaderMenu" + entry, TimeSpan.FromSeconds(10)));
+    }
+
     public static void Invoke(AutomationElement element)
     {
         if (element.Patterns.Invoke.IsSupported) element.Patterns.Invoke.Pattern.Invoke();

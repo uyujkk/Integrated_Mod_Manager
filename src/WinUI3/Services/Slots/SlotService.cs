@@ -267,11 +267,18 @@ internal sealed partial class SlotService(AppServices services)
             string reason = T("Eff.ReloadKeyUnsupported", key.Expression ?? string.Empty);
             return (new(HotApplyStage.Failed, subject, HotApplyFailure.Error, reason), reason);
         }
+        // Alt alone may stay down. Anything else is waited for before the Mod is taken out, so that it is not missing meanwhile.
+        bool pointer = ShortcutInputService.HeldModifiers() == HotkeyChord.Alt;
+        try { if (!pointer) await _shortcutInput.WaitForReleaseAsync(target, plan, _services.Language.Current); }
+        catch (InvalidOperationException ex) { return (new(HotApplyStage.Failed, subject, HotApplyFailure.KeyNotSent, ex.Message), T("HotReload.KeyNotSent", ex.Message)); }
         EffReloadResult answer = await EffReload.ReadValuesAgainAsync(settings, files, async _ =>
         {
-            await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current);
+            await ShortcutInputService.WaitForPointerKeyOnlyAsync();
+            long log = EffReload.LogLength(settings);
+            await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current, _shortcutInput.PointerWindow,
+                () => EffReload.HasBegunAReload(settings, log));
             keySent?.Invoke();
-        });
+        }, again: pointer ? TimeSpan.FromSeconds(1) : null);
         string text = EffReloadText(answer, key.Expression ?? string.Empty);
         return (answer.Status switch
         {
@@ -397,6 +404,58 @@ internal sealed partial class SlotService(AppServices services)
         {
             EndOverlaySwitch();
         }
+    }
+
+    /// <summary>
+    /// Moves switches of an enabled EFF Mod one step on, as their keys would, by writing their values and reloading: no key of
+    /// the Mod reaches the game. Called with <see cref="ShortcutPageViewModel.SendInProgress"/> set. False when it failed.
+    /// </summary>
+    internal async Task<bool> StepSwitchesAsync(string modPath, IReadOnlyList<DetectedModShortcut> switches)
+    {
+        string subject = string.Join(", ", switches.Select(item => ModShortcutDescriptionFormatter.Describe(item, useEnglish: !_services.Language.IsChinese)).Distinct());
+        WorkspaceRepository? repository = GetSelectedRepository();
+        string? settings = repository?.PersistentUserIniPath is { Length: > 0 } configured ? configured : TryGetDefaultPersistentIniPath(repository);
+        if (IsRestoring) { _shortcuts.StatusText = T("HotReload.StillApplying"); return false; }
+        if (repository is not { IsEff: true } || settings is null || !File.Exists(settings)) { _shortcuts.ReportError(T("Eff.NotReady")); return false; }
+        if (!CanHotReloadLoader) { _shortcuts.ReportError(T("ShortcutPanel.SelectATargetWindowAndEnable")); return false; }
+        IsRestoring = true;
+        _shortcuts.StatusText = $"{subject} · " + T("HotReload.Applying");
+        try
+        {
+            await _services.Install.EnsureDeployedAsThisModAsync(repository, modPath);
+            ModPersistentRuntimeRestorePlan? plan = await Task.Run(() =>
+            {
+                string deployed = ModDeploymentLayout.DeployedName(modPath);
+                List<ModPersistentValue> now = [.. ModPersistentPresetEngine.Capture(modPath, deployed, settings)];
+                var changed = new Dictionary<string, ModPersistentValue>(StringComparer.Ordinal);
+                foreach (DetectedModShortcut item in switches)
+                {
+                    if (EffSwitch.Next(item.Cycle, now) is not { } next) return null;
+                    foreach (ModPersistentValue value in next)
+                    {
+                        changed[value.RuntimeKey] = value;
+                        now[now.FindIndex(old => old.RuntimeKey == value.RuntimeKey)] = value;
+                    }
+                }
+                ModPersistentRuntimeRestorePlan made = ModPersistentPresetEngine.PlanRuntimeRestore(modPath, deployed, settings, [.. changed.Values]);
+                ModPersistentPresetEngine.ApplyRuntimeRestore(made);
+                return made;
+            });
+            if (plan is null) { _shortcuts.ReportError(T("Eff.SwitchUnknownValue", subject)); return false; }
+            (HotApplyStatus Status, string Text)? result = await ReloadLoaderAsync(subject, settings, null, plan.Written);
+            bool done = result?.Status.Stage == HotApplyStage.CheckInGame;
+            string text = $"{subject} · " + (result?.Text ?? T("HotReload.NotArmed"));
+            if (done) _shortcuts.StatusText = text;
+            else _shortcuts.ReportError(text);
+            return done;
+        }
+        catch (Exception ex)
+        {
+            LogApplicationIssue("Overlay switch by value", ex);
+            _shortcuts.ReportError($"{subject} · {ex.Message}");
+            return false;
+        }
+        finally { IsRestoring = false; }
     }
 
     // The values of the last overlay switch whose F10 did not go out: sending it again finishes that switch.

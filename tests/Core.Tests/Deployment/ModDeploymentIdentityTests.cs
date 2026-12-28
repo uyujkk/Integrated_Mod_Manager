@@ -87,8 +87,10 @@ public sealed class ModDeploymentIdentityTests : IDisposable
         Assert.Equal(2, Calls(restore, "EnsureDeployedAsThisModAsync"));
         Assert.True(Position(restore, "EnsureDeployedAsThisModAsync", last: true) < Position(restore, "ApplyRuntimeRestore"));
 
-        MethodDeclarationSyntax panel = MethodCalling(Path.Combine("..", "..", "Services", "Slots", "SlotService.cs"), "PlanRuntimeRestore");
-        Assert.True(Position(panel, "EnsureDeployedAsThisModAsync") < Position(panel, "PlanRuntimeRestore"));
+        // A slot chosen in the overlay, and an EFF switch set by its value.
+        MethodDeclarationSyntax[] panel = MethodsCalling(Path.Combine("..", "..", "Services", "Slots", "SlotService.cs"), "PlanRuntimeRestore");
+        Assert.Equal(2, panel.Length);
+        Assert.All(panel, method => Assert.True(Position(method, "EnsureDeployedAsThisModAsync") < Position(method, "PlanRuntimeRestore")));
 
         MethodDeclarationSyntax capture = MethodCalling(Path.Combine("..", "..", "Services", "Shortcuts", "ShortcutPanelService.Presets.cs"), "CaptureCombination");
         Assert.True(Position(capture, "EnsureDeployedAsThisModAsync") < Position(capture, "ShowAsync"));
@@ -100,7 +102,7 @@ public sealed class ModDeploymentIdentityTests : IDisposable
         MethodDeclarationSyntax defaults = MethodCalling("WorkspacePage.StateSlots.cs", "PlanModIniDefaults");
         Assert.Equal(2, Calls(defaults, "DeploymentKindAsync"));
         Assert.DoesNotContain("plans[0]", defaults.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("Directory.Exists", restore.ToString() + panel + defaults, StringComparison.Ordinal);
+        Assert.DoesNotContain("Directory.Exists", restore.ToString() + string.Concat<MethodDeclarationSyntax>(panel) + defaults, StringComparison.Ordinal);
     }
 
     // Core review of e4b8fa2, P1: after a failed rollback of a combination restore, the copy records from before were
@@ -126,11 +128,13 @@ public sealed class ModDeploymentIdentityTests : IDisposable
         _links.Add(link);
     }
 
-    private static MethodDeclarationSyntax MethodCalling(string file, string name)
+    private static MethodDeclarationSyntax MethodCalling(string file, string name) => Assert.Single(MethodsCalling(file, name));
+
+    private static MethodDeclarationSyntax[] MethodsCalling(string file, string name)
     {
         string path = Path.GetFullPath(Path.Combine(RepositoryRoot(), "src", "WinUI3", "Pages", "Workspace", file));
         SyntaxNode root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
-        return Assert.Single(root.DescendantNodes().OfType<MethodDeclarationSyntax>(), method => Invocations(method, name).Any());
+        return [.. root.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => Invocations(method, name).Any())];
     }
 
     private static IEnumerable<InvocationExpressionSyntax> Invocations(SyntaxNode node, string name)

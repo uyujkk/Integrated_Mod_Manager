@@ -45,9 +45,10 @@
                     VerticalAlignment="Center"
                     Click="OnCheckModUpdatesClicked"
                     Style="{StaticResource PrimaryButtonStyle}" />
-                <!-- Loading and error states of the check. -->
+                <!-- Lies on the row's lower edge instead of taking a row, so nothing moves when it comes and goes. -->
+                <ProgressBar x:Name="UpdatesCheckProgressBar" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Margin="0,0,0,-9" IsIndeterminate="True" Visibility="Collapsed" />
+                <!-- What went wrong with the check. -->
                 <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Spacing="8" x:Name="UpdatesStatusDetailsPanel">
-                    <ProgressBar x:Name="UpdatesCheckProgressBar" IsIndeterminate="True" Visibility="Collapsed" />
                     <InfoBar x:Name="UpdatesCheckInfoBar" IsClosable="False" IsOpen="False" Margin="0" />
                 </StackPanel>
             </Grid>

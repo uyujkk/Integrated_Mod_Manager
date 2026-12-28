@@ -10,12 +10,14 @@ namespace ModFolderCopier.WinUI;
 internal sealed class ShortcutPrivilegeException(string message) : InvalidOperationException(message);
 
 /// <summary>User-triggered foreground keyboard input. No hooks or game-process access.</summary>
-internal sealed class ShortcutInputService : IDisposable
+internal sealed partial class ShortcutInputService : IDisposable
 {
     private readonly CancellationTokenSource lifetime = new();
     private bool busy;
     // A game that reads the keys once a frame must see them up between two presses, or both look like one: three frames at 60.
     private const int ReleasedMilliseconds = 50;
+    // Long enough to look around on the overlay with Alt down after a click.
+    private const int LongestHoldMilliseconds = 30000;
     private long lastSend;
 
     public static IReadOnlyList<ShortcutTarget> ListTargets()
@@ -40,28 +42,30 @@ internal sealed class ShortcutInputService : IDisposable
     }
 
     public async Task<string> SendAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
-        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English)
-        => (await SendWithResultAsync(target, plan, holdMilliseconds, mode, language)).Report;
+        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English, nint pointerWindow = 0)
+        => (await SendWithResultAsync(target, plan, holdMilliseconds, mode, language, pointerWindow)).Report;
 
     /// <summary>
     /// Sends the keys and throws, with the report, when Windows rejected their release: a key the caller relies on, such
-    /// as the loader's reload key, is then not taken for sent (external review P2-16).
+    /// as the loader's reload key, is then not taken for sent (external review P2-16). <paramref name="arrived"/> tells when the
+    /// loader has the key: under a held Alt it is then up at once, and until then it is pressed again.
     /// </summary>
     public async Task SendCompletelyAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
-        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English)
+        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English, nint pointerWindow = 0, Func<bool>? arrived = null)
     {
-        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language);
+        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language, pointerWindow, arrived);
         if (!released) throw new InvalidOperationException(report);
     }
 
     // Released: every key pressed was released as well.
     private async Task<(string Report, bool Released)> SendWithResultAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
-        ShortcutInputMode mode, string language)
+        ShortcutInputMode mode, string language, nint pointerWindow = 0, Func<bool>? arrived = null)
     {
         if (busy) throw new InvalidOperationException(T(language, "ShortcutInput.Busy"));
         if (lifetime.IsCancellationRequested) throw new OperationCanceledException();
         busy = true;
         var pressed = new List<ushort>();
+        AltReleaseMonitor? pointer = null;
         Input[] down = [];
         Input[] up = [];
         uint downSent = 0, upSent = 0;
@@ -93,28 +97,61 @@ internal sealed class ShortcutInputService : IDisposable
             if (wait > 0) await Task.Delay(wait, lifetime.Token);
             if (!Matches(target) || GetForegroundWindow() != target.Handle)
                 throw new InvalidOperationException(T(language, "ShortcutInput.CannotFocusTarget"));
-            // Never release or alter keys held by the user. Extra modifiers change a chord's meaning.
-            ushort[] modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
-            if (modifiers.Concat(plan.Keys).Concat(plan.ForbiddenKeys).Any(k => (GetAsyncKeyState(k) & 0x8000) != 0))
-                throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+            ushort[] sendKeys = [.. plan.Keys];
+            Input[] lift = [];
+            if (pointerWindow != 0 && IsKeyDown(0x12))
+            {
+                // Alt exposes the pointer. Reuse it for Alt chords, otherwise temporarily lift only that side.
+                ushort alt = IsKeyDown(0xA4) ? (ushort)0xA4 : (ushort)0xA5;
+                static bool IsAlt(ushort key) => key is 0x12 or 0xA4 or 0xA5;
+                if (!IsKeyDown(alt) || (IsKeyDown(0xA4) && IsKeyDown(0xA5))
+                    || new ushort[] { 0x10, 0x11, 0x5B, 0x5C }.Concat(plan.Keys).Concat(plan.ForbiddenKeys)
+                        .Any(key => !IsAlt(key) && IsKeyDown(key)))
+                    throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+                if (plan.Keys.Any(IsAlt))
+                {
+                    if (plan.Keys.Count < 2 || IsAlt(plan.Keys[^1]) || plan.Keys.Any(key => IsAlt(key) && key != alt && key != 0x12))
+                        throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+                    sendKeys = [.. plan.Keys.Where(key => !IsAlt(key))];
+                }
+                else
+                {
+                    pointer = new AltReleaseMonitor(pointerWindow, alt);
+                    if (!pointer.Ready || !IsKeyDown(alt)) throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+                    pointerGuard = PointerGuard.Lift(pointerGuard, target.Handle, alt);
+                    lift = [pointer.Lift()];
+                }
+            }
+            else await WaitForReleaseAsync(target, plan, language);
             if (mode == ShortcutInputMode.ScanCode && plan.Keys.Any(k => k is >= 0x60 and <= 0x69 or 0x6E)
                 && (GetKeyState(0x90) & 1) == 0)
                 throw new InvalidOperationException(T(language, "ShortcutInput.NumLockNeeded"));
             uint thread = GetWindowThreadProcessId(target.Handle, out _);
             nint layout = GetKeyboardLayout(thread);
-            down = plan.Keys.Select(k => KeyInput(k, false, mode, layout)).ToArray();
-            up = plan.Keys.Reverse().Select(k => KeyInput(k, true, mode, layout)).ToArray();
+            down = [.. lift, .. sendKeys.Select(k => KeyInput(k, false, mode, layout))];
+            up = sendKeys.Reverse().Select(k => KeyInput(k, true, mode, layout)).ToArray();
             downSent = SendInput((uint)down.Length, down, Marshal.SizeOf<Input>());
             lastError = downSent == down.Length ? 0 : Marshal.GetLastWin32Error();
-            pressed.AddRange(plan.Keys.Take((int)downSent));
+            pressed.AddRange(sendKeys.Take((int)downSent - lift.Length));
             if (downSent != down.Length)
                 throw new InvalidOperationException(T(language, "ShortcutInput.InputRejected", downSent, down.Length, lastError));
-            long until = Environment.TickCount64 + Math.Clamp(holdMilliseconds, 60, 2000);
+            bool watched = pointer is not null && arrived is not null;
+            long until = Environment.TickCount64 + (watched ? 900 : Math.Clamp(holdMilliseconds, 60, 2000)), again = Environment.TickCount64 + 130;
             while (Environment.TickCount64 < until)
             {
-                await Task.Delay(20, lifetime.Token);
+                await Task.Delay(watched ? 5 : 20, lifetime.Token);
+                if (watched && arrived!()) break;
                 if (!Matches(target) || GetForegroundWindow() != target.Handle)
                     throw new InvalidOperationException(T(language, "ShortcutInput.FocusChanged"));
+                // EFF takes its key only with Alt up, and the keyboard may have brought Alt back before EFF looked.
+                if (watched && Environment.TickCount64 >= again)
+                {
+                    Input[] press = [.. up, pointer!.Lift(), .. down.Skip(lift.Length)];
+                    if (SendInput((uint)press.Length, press, Marshal.SizeOf<Input>()) != press.Length)
+                        throw new InvalidOperationException(T(language, "ShortcutInput.InputRejected", 0, press.Length, Marshal.GetLastWin32Error()));
+                    again = Environment.TickCount64 + 130;
+                }
+                else if (watched && pointer!.IsBack) SendInput(1, [pointer.Lift()], Marshal.SizeOf<Input>());
                 keyStateObserved = keyStateObserved == true || plan.Keys.All(k => (GetAsyncKeyState(k) & 0x8000) != 0);
             }
             report = keyStateObserved == true
@@ -137,6 +174,19 @@ internal sealed class ShortcutInputService : IDisposable
                     released = false;
                 }
             }
+            if (pointer is not null)
+            {
+                // Let pending physical release events reach the UI thread before restoring Alt.
+                await Task.Delay(20);
+                if (!pointer.RestoreAndClose())
+                {
+                    released = false;
+                    report = T(language, "ShortcutInput.ReleaseRejected");
+                    failure = report;
+                }
+                if (pointer.Released || !released) pointerGuard?.Stop();
+                else pointerGuard?.Restored();
+            }
             WriteInputDiagnostic(new { Utc = DateTimeOffset.UtcNow, TargetPid = target.ProcessId,
                 Mode = mode.ToString(), Keys = plan.Keys.Select(k => $"0x{k:X2}").ToArray(),
                 Packets = down.Select(i => new { i.Data.Keyboard.Vk, i.Data.Keyboard.Scan, i.Data.Keyboard.Flags }).ToArray(),
@@ -150,6 +200,51 @@ internal sealed class ShortcutInputService : IDisposable
     }
 
     private static string T(string language, string key, params object?[] values) => UiText.Format(language, key, values);
+
+    /// <summary>The window that listens for the release of Alt while a key goes out under it.</summary>
+    public nint PointerWindow { get; set; }
+
+    /// <summary>Waits a moment until at most Alt is held, which shows the game's pointer.</summary>
+    internal static async Task WaitForPointerKeyOnlyAsync()
+    {
+        long until = Environment.TickCount64 + 5000;
+        while (((HeldModifiers() & ~HotkeyChord.Alt) != 0 || IsKeyDown(0x5B) || IsKeyDown(0x5C)) && Environment.TickCount64 < until) await Task.Delay(15);
+    }
+
+    /// <summary>A key is held that would change the chord; it goes out once that is let go.</summary>
+    public event Action? WaitingForRelease;
+
+    /// <summary>
+    /// Waits until the user holds no key that would change the chord, and throws when that takes too long or the game is left.
+    /// Keys held by the user are never released or altered here. Holding one is usual: Endfield shows the pointer, which a
+    /// click on the overlay needs, only while Alt is down.
+    /// </summary>
+    public async Task WaitForReleaseAsync(ShortcutTarget target, ShortcutKeyPlan plan, string language = UiLanguagePolicy.English)
+    {
+        ushort[] modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
+        ushort[] keys = [.. modifiers, .. plan.Keys, .. plan.ForbiddenKeys];
+        bool Held() => keys.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0);
+        if (!Held()) return;
+        // Only the pointer gesture should queue a delayed send. Other conflicts still fail immediately.
+        if ((GetAsyncKeyState(0x12) & 0x8000) == 0)
+            throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+        WaitingForRelease?.Invoke();
+        long until = Environment.TickCount64 + LongestHoldMilliseconds;
+        while (true)
+        {
+            if (Environment.TickCount64 >= until) throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+            if (!IsTargetForeground(target)) throw new InvalidOperationException(T(language, "ShortcutInput.FocusChanged"));
+            if (Held())
+            {
+                await Task.Delay(15, lifetime.Token);
+                continue;
+            }
+            // The game must see Alt up for a full interval. Focus may change during this last delay.
+            await Task.Delay(ReleasedMilliseconds, lifetime.Token);
+            if (!IsTargetForeground(target)) throw new InvalidOperationException(T(language, "ShortcutInput.FocusChanged"));
+            if (!Held()) return;
+        }
+    }
 
     private static bool Matches(ShortcutTarget target)
     {
@@ -252,7 +347,11 @@ internal sealed class ShortcutInputService : IDisposable
         catch { /* A local diagnostic failure must not interrupt key release. */ }
     }
 
-    public void Dispose() => lifetime.Cancel();
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        pointerGuard?.Stop();
+    }
 
     [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public InputUnion Data; }
     [StructLayout(LayoutKind.Explicit)] private struct InputUnion

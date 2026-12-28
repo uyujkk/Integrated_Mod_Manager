@@ -71,7 +71,8 @@ public sealed partial class SettingsPage : UserControl
         ViewModel.SetSearchStyleLabels([T("Settings.SearchStyleBrief"), T("Settings.SearchStyleDetailed")]);
         AutomationProperties.SetName(SearchStyleComboBox, T("Settings.SearchStyle"));
         SetCard(TraySettingsCard, T("Tray.MinimizeToSystemTray"), T("Tray.KeepTheAppRunningInThe"));
-        foreach (ToggleSwitch toggle in new[] { ReduceMotionToggleSwitch, TitleBarSearchToggleSwitch, MinimizeToTrayToggleSwitch, StartupUpdateToggleSwitch })
+        SetCard(AdministratorSettingsCard, T("Settings.StartAsAdministrator"), T("Settings.StartAsAdministratorDescription"));
+        foreach (ToggleSwitch toggle in new[] { ReduceMotionToggleSwitch, TitleBarSearchToggleSwitch, MinimizeToTrayToggleSwitch, StartAsAdministratorToggleSwitch, StartupUpdateToggleSwitch })
         {
             toggle.OnContent = T("Common.On2");
             toggle.OffContent = T("Common.Off2");
@@ -85,6 +86,7 @@ public sealed partial class SettingsPage : UserControl
         AutomationProperties.SetName(ReduceMotionToggleSwitch, T("Settings.ReduceMotion"));
         AutomationProperties.SetName(TitleBarSearchToggleSwitch, T("Settings.ShowTitleBarSearch"));
         AutomationProperties.SetName(MinimizeToTrayToggleSwitch, T("Tray.MinimizeToSystemTray"));
+        AutomationProperties.SetName(StartAsAdministratorToggleSwitch, T("Settings.StartAsAdministrator"));
 
         // App updates.
         SettingsAppUpdatesTitleTextBlock.Text = T("RefinedWorkspace.AppUpdates");

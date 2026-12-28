@@ -17,7 +17,7 @@ public sealed partial class MainWindow
                 workspace.OnImportZipClicked(workspace.ImportZipButton, new RoutedEventArgs());
             },
             RefreshListsAsync, OpenDeveloperTools, ShowRepositoryItemFromPalette, ReportUiActionFailure,
-            () => _shell.DetailedSearch, RunFeature, OnCommandPaletteOpened);
+            () => _shell.DetailedSearch, id => RunFeature(id), OnCommandPaletteOpened);
         _commandPalette.InitializeShortcut();
         // A moment after start-up, when the window is idle, the search's start screen is built ahead of time.
         var prepare = DispatcherQueue.CreateTimer();

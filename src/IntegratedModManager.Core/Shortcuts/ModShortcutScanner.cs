@@ -13,6 +13,8 @@ public sealed record DetectedModShortcut(
     // Keep the original expression: display normalization drops no_* constraints.
     public string RawKey { get; init; } = Shortcut;
     public string Condition { get; init; } = string.Empty;
+    /// <summary>An EFF switch that only goes through fixed values, as <see cref="EffSwitch.Read"/> has them; otherwise empty.</summary>
+    public string Cycle { get; init; } = string.Empty;
 }
 
 public static class ModShortcutScanner
@@ -141,7 +143,9 @@ public static class ModShortcutScanner
             {
                 behavior = InferBehavior(body, section);
             }
-            string target = InferTarget(body, section);
+            // An EFF Mod may name the switch; its variable is often only a number.
+            string target = eff && ReadSetting(body, "label") is { Length: > 0 } label ? label : InferTarget(body, section);
+            string cycle = eff ? EffSwitch.Read(body.Select(StripInlineComment)) : string.Empty;
             foreach (string rawKey in ReadSettings(body, "key"))
             {
                 string shortcut = NormalizeKeyExpression(rawKey);
@@ -150,6 +154,7 @@ public static class ModShortcutScanner
                     results.Add(new DetectedModShortcut(shortcut, section, behavior, target, sourceFile)
                     {
                         RawKey = rawKey,
+                        Cycle = cycle,
                         Condition = ReadSetting(body, "condition")
                     });
                 }
@@ -159,6 +164,21 @@ public static class ModShortcutScanner
         }
 
         return results;
+    }
+
+    /// <summary>EFF receives one global chord. List the loaded manifests sharing it, ignoring modifier order.</summary>
+    public static IReadOnlyList<string> SharedEffBindings(string modsFolder, ShortcutKeyPlan requested)
+    {
+        var matches = new List<string>();
+        foreach (string root in EffModManifest.FindLoaded(modsFolder))
+        {
+            string path = Path.Combine(root, EffModManifest.FileName);
+            if (new FileInfo(path).Length > 4L * 1024 * 1024) continue;
+            if (ParseFile(path).Any(binding => ShortcutKeyPlan.TryCreate(binding.RawKey, out var other)
+                && other!.Keys[^1] == requested.Keys[^1] && other.Keys.Order().SequenceEqual(requested.Keys.Order())))
+                matches.Add(Path.GetRelativePath(modsFolder, root));
+        }
+        return matches.Count > 1 ? matches : [];
     }
 
     private static IReadOnlyList<DetectedModShortcut> ParseFile(string iniPath)
@@ -313,8 +333,12 @@ public static class ModShortcutScanner
             "DOWN" => "Down",
             "LEFT" => "Left",
             "RIGHT" => "Right",
-            "OEM_PERIOD" => ".",
-            "OEM_COMMA" => ",",
+            "OEM_PERIOD" or "PERIOD" => ".",
+            "OEM_COMMA" or "COMMA" => ",",
+            "LEFTBRACKET" => "[",
+            "RIGHTBRACKET" => "]",
+            "SEMICOLON" => ";",
+            "SLASH" => "/",
             "OEM_PLUS" => "+",
             "OEM_MINUS" => "-",
             _ when value.StartsWith("NUMPAD", StringComparison.OrdinalIgnoreCase) => "Num" + value[6..],

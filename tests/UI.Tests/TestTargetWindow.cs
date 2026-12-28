@@ -17,13 +17,19 @@ internal sealed class TestTargetWindow : IDisposable
     /// left, B white at the top, the path of a picture that one, anything else a chequerboard. With <paramref name="client"/> its
     /// inside has that size. With <paramref name="hidePointer"/> the pointer is not
     /// shown over it, as in a game that turns the view with the mouse. <paramref name="program"/> is a copy of PowerShell with a
-    /// game's name, for what looks at the game's process.
+    /// game's name, for what looks at the game's process. With <paramref name="pullsPointer"/> it does with the pointer what
+    /// Endfield does: once Alt was held, it is in the middle whenever Alt is up and once more when Alt is back, and F10 stops the
+    /// window for a moment, as a reload does.
     /// </summary>
-    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null, System.Drawing.Size? client = null)
+    public static TestTargetWindow Start(string? keyLog = null, string? picture = null, bool hidePointer = false, string? program = null, System.Drawing.Size? client = null, bool chords = false, bool pullsPointer = false)
     {
         string logKeys = keyLog is null ? string.Empty
             : $"$k = New-Object IO.StreamWriter (New-Object IO.FileStream ('{keyLog}', [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite, Delete')); "
             + "$k.AutoFlush = $true; $f.KeyPreview = $true; $f.Add_KeyDown({ $k.WriteLine([string]$_.KeyCode) }); ";
+        if (chords) logKeys = logKeys.Replace("[string]$_.KeyCode", "([string]$_.Modifiers + '/' + [string]$_.KeyCode)");
+        // The synthetic Form has a system menu that eats the next chord after an Alt tap.
+        // Leave the KeyDown log intact and suppress only the Forms menu on this game stand-in.
+        if (chords) logKeys += "$f.Add_KeyDown({ if ($_.KeyCode -eq 'Menu') { $_.Handled = $true } }); $f.Add_KeyUp({ if ($_.KeyCode -eq 'Menu') { $_.Handled = $true } }); ";
         // F10 opens a plain window's menu, which then takes the next F10 for itself; a game has none.
         logKeys += "$f.KeyPreview = $true; $f.Add_KeyDown({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); $f.Add_KeyUp({ if ($_.KeyCode -eq 'F10') { $_.Handled = $true } }); ";
         string paint = picture is null ? string.Empty
@@ -36,8 +42,14 @@ internal sealed class TestTargetWindow : IDisposable
             + "else { $g.FillRectangle($l, 0, 0, $x, $y); $g.FillRectangle($l, $x, $y, $w, $h) } }); ";
         string inside = client is { } size ? $"$f.ClientSize = New-Object System.Drawing.Size({size.Width}, {size.Height}); " : string.Empty;
         string pointer = hidePointer ? "[System.Windows.Forms.Cursor]::Hide(); " : string.Empty;
+        string pull = !pullsPointer ? string.Empty
+            : "$f.Add_KeyDown({ if ($_.KeyCode -eq 'F10') { Start-Sleep -Milliseconds 400 } }); $script:held = 0; $script:last = 0; "
+            + "$m = New-Object System.Windows.Forms.Timer; $m.Interval = 10; $m.Add_Tick({ $alt = ([System.Windows.Forms.Control]::ModifierKeys -band [System.Windows.Forms.Keys]::Alt) -ne 0; "
+            + "if ($alt) { $script:held = 1 }; if ($script:held -and (-not $alt -or $script:last) -and [System.Windows.Forms.Form]::ActiveForm) { "
+            + "[System.Windows.Forms.Cursor]::Position = $f.PointToScreen((New-Object System.Drawing.Point([int]($f.ClientSize.Width / 2), [int]($f.ClientSize.Height / 2)))) }; "
+            + "$script:last = -not $alt }); $m.Start(); ";
         string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
-            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {inside}{logKeys}{paint}{pointer}[System.Windows.Forms.Application]::Run($f)";
+            + $"$f.Text = '{Title}'; $f.Width = 360; $f.Height = 240; {inside}{logKeys}{paint}{pointer}{pull}[System.Windows.Forms.Application]::Run($f)";
         var process = Process.Start(new ProcessStartInfo(program ?? "powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"")
         { UseShellExecute = false, CreateNoWindow = true })!;
         var window = new TestTargetWindow(process);
@@ -71,6 +83,10 @@ internal sealed class TestTargetWindow : IDisposable
         SetWindowPos(window, -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
 
+    /// <summary>Where it is on the screen. It opens larger where Windows scales the display.</summary>
+    public static System.Drawing.Rectangle Bounds
+        => GetWindowRect(FindWindowW(null, Title), out System.Drawing.Rectangle box) ? System.Drawing.Rectangle.FromLTRB(box.X, box.Y, box.Width, box.Height) : default;
+
     public static bool IsInFront => GetForegroundWindow() == FindWindowW(null, Title);
 
     /// <summary>The window in front: its title, class and process, for a failed test's message.</summary>
@@ -97,6 +113,8 @@ internal sealed class TestTargetWindow : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string? className, string title);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    // Gives left, top, right and bottom, in this order.
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out System.Drawing.Rectangle box);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint window, System.Text.StringBuilder text, int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint window, System.Text.StringBuilder text, int length);

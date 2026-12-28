@@ -27,11 +27,11 @@ public sealed class OverlayWheelTests
     private static void WaitUntil(Func<bool> condition, string what, Func<string>? state = null, int seconds = 15)
     {
         // One wheel closes when the next one opens: what is read just then may be gone, and is read again,
-        // as is a file the app is just replacing.
+        // as is a file the app is just replacing. A busy computer may take too long to answer once.
         bool Holds()
         {
             try { return condition(); }
-            catch (Exception ex) when (ex is FlaUI.Core.Exceptions.PropertyNotSupportedException or COMException or IOException) { return false; }
+            catch (Exception ex) when (ex is FlaUI.Core.Exceptions.PropertyNotSupportedException or COMException or IOException or TimeoutException) { return false; }
         }
         var watch = Stopwatch.StartNew();
         while (!Holds())
@@ -317,8 +317,9 @@ public sealed class OverlayWheelTests
             MoveMouse(1, 3, 3, 0, 0);
             WaitUntil(() => CursorFlags() == 0, "the pointer is hidden", () => State(app));
             AutomationElement wheel = Hold(app);
-            Rectangle box = wheel.BoundingRectangle;
-            Assert.InRange(box.X + box.Width / 2, 600, 760);
+            Rectangle box = wheel.BoundingRectangle, game = TestTargetWindow.Bounds;
+            int middle = game.X + game.Width / 2;
+            Assert.InRange(box.X + box.Width / 2, middle - 20, middle + 20);
             void Move(int y)
             {
                 for (int step = 0; step < 10; step++)

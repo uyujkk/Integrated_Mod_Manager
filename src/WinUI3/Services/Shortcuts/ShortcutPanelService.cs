@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Shortcuts;
@@ -32,7 +31,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     private Action<string, Exception> _reportFailure = (_, _) => { };
     private Func<string, Func<Task>, Task> _runUiAction = (_, action) => action();
     private readonly ShortcutInputService _shortcutInput = new();
-    private readonly Queue<(DetectedModShortcut Shortcut, string Path)> _clickedShortcuts = new();
+    private readonly Queue<(DetectedModShortcut Shortcut, string Path, bool ByValue)> _clickedShortcuts = new();
     private bool _sendingClicked;
     private readonly ModShortcutScanCache _shortcutScanCache = new();
     // The overlay: its window, content and look (stage J5b); this service answers its requests (IShortcutOverlayActions).
@@ -54,7 +53,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         Func<string?> currentModPath, Action refreshSlotControls, Func<ShortcutsPage?> page, Action<string, Exception> log,
         Action<string, Exception> reportFailure, Func<string, Func<Task>, Task> runUiAction)
     {
-        _windowHandle = windowHandle;
+        _windowHandle = _shortcutInput.PointerWindow = windowHandle;
         _dispatcher = dispatcher;
         _activate = activate;
         _closeWindow = closeWindow;
@@ -69,6 +68,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         _overlay = new ShortcutOverlayController(_shortcuts, _services.Language, _services.Appearance, this, dispatcher);
         _services.Overlay = _overlay;
         _shortcuts.ActionRequested += OnShortcutPageRequested;
+        _shortcutInput.WaitingForRelease += () => _shortcuts.StatusText = T("ShortcutInput.SendsOnRelease");
     }
 
     /// <summary>The overlay's controller, for the slot and picture services.</summary>
@@ -369,16 +369,27 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     // drops the ones waiting, which would fail or arrive in a game the user has left.
     private async Task SendShortcutFromPanelAsync(DetectedModShortcut shortcut)
     {
-        if (_sendingClicked) { _clickedShortcuts.Enqueue((shortcut, _shortcuts.LoadedPath)); return; }
+        // Endfield shows the pointer in the open world only while Alt is down, and there a Mod's keys are the game's as well:
+        // Shift dodges, numbers use skills. An EFF switch is then set by its value instead of its key.
+        bool byValue = shortcut.Cycle.Length > 0 && ShortcutInputService.IsKeyDown(0x12);
+        if (_sendingClicked) { _clickedShortcuts.Enqueue((shortcut, _shortcuts.LoadedPath, byValue)); return; }
         if (_shortcuts.SendInProgress) return;
         _shortcuts.SendInProgress = _sendingClicked = true;
         try
         {
-            (DetectedModShortcut Shortcut, string Path) next = (shortcut, _shortcuts.LoadedPath);
+            (DetectedModShortcut Shortcut, string Path, bool ByValue) next = (shortcut, _shortcuts.LoadedPath, byValue);
             // Another Mod shown meanwhile: the clicks were for the one before.
             do
             {
-                if (next.Path != _shortcuts.LoadedPath || !await SendClickedAsync(next.Shortcut)) break;
+                if (next.Path != _shortcuts.LoadedPath) break;
+                if (next.ByValue)
+                {
+                    // Those clicked meanwhile share one reload.
+                    List<DetectedModShortcut> switches = [next.Shortcut];
+                    while (_clickedShortcuts.TryPeek(out var more) && more.ByValue && more.Path == next.Path) switches.Add(_clickedShortcuts.Dequeue().Shortcut);
+                    if (!await _services.Slots.StepSwitchesAsync(next.Path, switches)) break;
+                }
+                else if (!await SendClickedAsync(next.Shortcut)) break;
             }
             while (!_services.IsClosing && _clickedShortcuts.TryDequeue(out next));
         }
@@ -399,11 +410,22 @@ internal sealed partial class ShortcutPanelService(AppServices services)
             if (!Directory.Exists(_shortcuts.LoadedPath) || Path.GetFileName(_shortcuts.LoadedPath).StartsWith("DISABLED", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(T("ShortcutPanel.TheModFolderChangedReloadIt"));
             if (!ShortcutKeyPlan.TryCreate(shortcut.RawKey, out var plan)) return true;
+            string? warning = null;
+            if (_services.Repositories.Selected is { IsEff: true } repository)
+            {
+                string path = _shortcuts.LoadedPath;
+                string mods = repository.TargetPath;
+                var shared = await Task.Run(() => ModShortcutScanner.SharedEffBindings(mods, plan!));
+                if (_services.IsClosing || !_shortcuts.InputEnabled || target != _shortcuts.SelectedTarget
+                    || repository != _services.Repositories.Selected || path != _shortcuts.LoadedPath || mods != repository.TargetPath) return false;
+                if (shared.Count > 0)
+                    warning = T("Eff.SharedBinding", shortcut.Shortcut, string.Join(", ", shared));
+            }
             int hold = shortcut.Behavior.Equals("hold", StringComparison.OrdinalIgnoreCase)
                 ? _shortcuts.HoldMilliseconds
                 : _shortcuts.TapMilliseconds;
-            string report = await _shortcutInput.SendAsync(target, plan!, hold, _shortcuts.InputMode, _services.Language.Current);
-            if (!_services.IsClosing) _shortcuts.StatusText = shortcut.Shortcut + " · " + report;
+            string report = await _shortcutInput.SendAsync(target, plan!, hold, _shortcuts.InputMode, _services.Language.Current, _windowHandle);
+            if (!_services.IsClosing) _shortcuts.StatusText = warning is null ? shortcut.Shortcut + " · " + report : warning + " · " + report;
             return true;
         }
         catch (Exception ex)
@@ -576,15 +598,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     {
         try
         {
-            // The new process waits for this one to exit before taking the single-instance key.
-            Process.Start(new ProcessStartInfo(EndfieldBridgeService.LaunchExecutablePath, $"{Program.RestartAfterArgument} {Environment.ProcessId}")
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                WorkingDirectory = AppContext.BaseDirectory
-            })?.Dispose();
+            Program.RestartElevated();
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        catch (Win32Exception ex) when (ex.NativeErrorCode == Program.ErrorCancelled)
         {
             _shortcuts.ReportError(T("ShortcutPanel.AdministratorApprovalWasDeclinedTheManager"));
             return;

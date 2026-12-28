@@ -141,3 +141,17 @@ J8：对话框统一设置 `DefaultContentDialogStyle` 后，模板部件名 `Cl
 ## English summary
 
 The UI tests find elements by 39 automation IDs (24 from `x:Name`, 5 explicit `SettingsSection0`–`4`, 9 set in code including the `RepositoryView*` and `FirstRunGame_<id>` families, and the `ContentDialog` template part `CloseButton`), by six language keys plus the window title, by three test-data folder names, by the `Expander` class name and by the overlay window's `IMM ` title prefix. Moving a control changes its automation ID if its `x:Name` changes, so stage J keeps the names or sets `AutomationProperties.AutomationId` explicitly. Known test changes the decided design forces: J1N sets the old IDs on `NavigationViewItem`s; J2 removes the Settings section buttons, so two Settings tests are rewritten; J3-b must switch `SelectorBar` views before looking for the download-history button; J4 collapses the paths and J2 collapses the About section, so tests expand them first; J5's `SettingsExpander` changes the class name the input-method test expands by.
+
+### 5.1.0 新增
+
+| AutomationId | 来源 | 用到的测试 |
+| --- | --- | --- |
+| `ConvertNavButton`、`ConvertSearchBox`、`ConvertSelectAllButton`、`ConvertStartButton` | `x:Name` | PluginTests、WorkspaceDensityTests |
+| `ConvertPluginUpdate`、`ConvertToolsUpdate`、`PluginJobText`、`PluginJobLog` | `SetAutomationId` | PluginTests |
+| `ConvertAiSwitch`、`ConvertAiCopyButton` | `x:Name` | PluginTests |
+| `ConvertOption_`、`ConvertHint_` 加选项名，`ConvertAgainSwitch`、`ConvertCopyDiagnosis` | `SetAutomationId` | PluginTests |
+| `OverlayPerformanceTab`、`OverlayPerformancePanel`、`OverlayOpenEffPanel` | `SetAutomationId` | |
+| `AllCharactersButton` | `x:Name` | WorkspaceDensityTests |
+| `CoverSizeButton`、`LoaderMenuButton`、`LoaderMenu` 加条目名（`Check`、`New`、`Convert` 等） | `SetAutomationId` | WorkspaceDensityTests、EffRepositoryTests |
+
+`EndfieldCompatibilityButton` 已去掉，检查改在 `LoaderMenuButton` 的菜单里。

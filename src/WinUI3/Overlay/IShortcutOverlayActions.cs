@@ -112,6 +112,17 @@ internal interface IShortcutOverlayActions
     /// </summary>
     Task RefreshGameAsync();
 
+    /// <summary>The selected repository is one of EFF.</summary>
+    bool UsesEff { get; }
+
+    bool IsChinese { get; }
+
+    /// <summary>What EFF says of the game's performance; null when it is not set up.</summary>
+    Task<IntegratedModManager.Core.Eff.EffPerformance?> ReadEffPerformanceAsync();
+
+    /// <summary>Sends the key of EFF's own panel to the chosen game window, or says why not.</summary>
+    Task OpenEffPanelAsync();
+
     /// <summary>A random Mod of the shown character this often while the game is played; null turns it off (OV-34).</summary>
     void SetTimedShuffle(int? seconds);
 

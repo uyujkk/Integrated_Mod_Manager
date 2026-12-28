@@ -122,7 +122,7 @@ public sealed class EffRepositoryTests
         string cache = Path.Combine(app.AppFolder, "cache", "eff");
 
         WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestCharacter")) is not null, "the EFF Mods");
-        AppSession.Invoke(app.Find("EndfieldCompatibilityButton"));
+        app.InvokeLoaderMenu("Check");
         app.FindByName(app.Text("Eff.FullCheck"), TimeSpan.FromSeconds(15));
         app.Capture("eff-check-quick");
         app.InvokeByName(app.Text("Eff.FullCheck"));
@@ -140,7 +140,7 @@ public sealed class EffRepositoryTests
         // On this PC only: the real library, on a folder with a Mod it accepts and one it does not.
         File.Copy(Path.Combine(tools, "eff_author_assets.dll"), Path.Combine(cache, "tools-v9.8.7", "EFF_Native_Tools", "nativepack", "eff_author_assets.dll"), overwrite: true);
         Thread.Sleep(800);
-        AppSession.Invoke(app.Find("EndfieldCompatibilityButton"));
+        app.InvokeLoaderMenu("Check");
         string full = app.Text("Eff.CheckedFully");
         WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Any(text => text.Properties.Name.ValueOrDefault?.Contains(full, StringComparison.Ordinal) == true), "the full check");
         app.Capture("eff-check-full");
@@ -362,6 +362,14 @@ public sealed class EffRepositoryTests
                 + string.Join("\n", File.ReadAllLines(Path.Combine(app.AppFolder, "app-errors.log")).Where(line => line.Contains("loaders", StringComparison.Ordinal) || line.Contains("Core/Item/Data?itemtype%5B", StringComparison.Ordinal) || line.Contains("RawFileList", StringComparison.Ordinal))));
         }
         app.Capture("online-loaders");
+
+        // The EFF zone shows only the EFF Mods of all pages; pressed again it gives the whole list back.
+        AppSession.Invoke(app.Find("OnlineEffZoneButton"));
+        WaitUntil(() => app.Find("OnlinePaginationTextBlock").Name == string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("OnlineZone.Page"), 1, 1, 12, 12), "the zone's page: " + app.Find("OnlinePaginationTextBlock").Name);
+        WaitUntil(() => Tags() is ["EFF"], "the EFF Mod alone");
+        app.Capture("online-eff-zone");
+        AppSession.Invoke(app.Find("OnlineEffZoneButton"));
+        WaitUntil(() => Tags().Contains("EFMI"), "the whole list again");
 
         FlaUI.Core.Input.Mouse.Click(OnlineTests.Visible(app, "Sample Mod 01").GetClickablePoint());
         WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == "Sample Mod 01", "the details");

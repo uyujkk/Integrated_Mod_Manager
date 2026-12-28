@@ -24,24 +24,8 @@ public sealed partial class WorkspacePage
         if (!batch && plugins.Find(mods[0].Path) is { } same && same != plugins.Job) _services.Status.Notify(T("Plugins.Queued", 1), InfoBarSeverity.Informational);
         else if (batch || plugins.Find(mods[0].Path) is null)
         {
-            if (_services.Workspace.Characters.Selected is not { } character) return;
-            string name = character.Name;
-            if (_services.Eff.FindGameFolder() is not { } game)
-            {
-                await ShowMessageAsync(T("Plugins.NoGame"), plugins.Text(action.Label));
-                return;
-            }
-            if ((_services.Eff.Repository ?? await _services.Eff.CreateRepositoryAsync()) is not { } target) return;
             // Only the context menu requests another copy. A batch may have just one box checked.
-            PluginJob[] jobs = [.. mods.Where(mod => !batch || !Directory.Exists(Path.Combine(target.SourcePath, name, mod.Name)))
-                .Select(mod => new PluginJob(plugin, action, mod.Path, name, target, game))];
-            if (jobs.Length == 0)
-            {
-                await ShowMessageAsync(T("Plugins.AllThere"), plugins.Text(action.Label));
-                return;
-            }
-            plugins.Add(jobs);
-            if (jobs.Length < mods.Count) _services.Workspace.Status = T("Plugins.Skipped", mods.Count - jobs.Length);
+            await plugins.QueueAsync(plugin, action, [.. mods.Select(mod => (mod.Path, mod.Character))], skipThere: batch);
         }
         if (!batch && plugins.Job is { IsOver: false } job && string.Equals(job.ModPath, mods[0].Path, StringComparison.OrdinalIgnoreCase)) await PluginJobDialog.ShowAsync(_services);
     }
