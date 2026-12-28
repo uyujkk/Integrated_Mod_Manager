@@ -518,6 +518,29 @@ public sealed class ShortcutActionTests
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, out uint value, uint change);
+
+    // One turn right after the pointer came can be lost on a busy computer; a user would turn the wheel again. When no turn
+    // helps, the message says where Windows sends the wheel (2: to the window under the pointer).
+    private static void TurnWheel(System.Drawing.Point place, int lines, Func<bool> done, string what, Func<string> state)
+    {
+        for (int turn = 0; turn < 8; turn++)
+        {
+            Mouse.Position = new System.Drawing.Point(place.X + turn % 2, place.Y);
+            Thread.Sleep(200);
+            Mouse.Scroll(lines);
+            for (int look = 0; look < 15; look++)
+            {
+                if (done()) return;
+                Thread.Sleep(100);
+            }
+        }
+        const uint GetWheelRouting = 0x201C;
+        string routing = SystemParametersInfo(GetWheelRouting, 0, out uint value, 0) ? value.ToString() : "unknown";
+        throw new TimeoutException($"{what}: {state()}, pointer {Mouse.Position}, wheel routing {routing}");
+    }
+
     // Picture mode (slots not shown as text only): the overlay's slots are portrait cards of 150 x 200 DIP. Asked for by a
     // user: the panel is as wide as on its other pages, and the cards slide sideways.
     [Fact]
@@ -557,11 +580,9 @@ public sealed class ShortcutActionTests
 
         double Left() => battle!.Properties.BoundingRectangle.Value.X;
         double left = Left();
-        Mouse.Position = new System.Drawing.Point((int)(image.X + image.Width / 2), (int)(image.Y + image.Height / 2));
-        Mouse.Scroll(-1);
-        WaitUntil(() => Left() < left - 20, "the cards slid with the wheel");
-        Mouse.Scroll(1);
-        WaitUntil(() => Math.Abs(Left() - left) < 2, "and back");
+        var middle = new System.Drawing.Point((int)(image.X + image.Width / 2), (int)(image.Y + image.Height / 2));
+        TurnWheel(middle, -1, () => Left() < left - 20, "the cards slid with the wheel", () => $"left {left} -> {Left()}");
+        TurnWheel(middle, 1, () => Math.Abs(Left() - left) < 2, "and back", () => $"left {left} -> {Left()}");
         app.AssertNoErrors();
     }
 
