@@ -201,6 +201,47 @@ public sealed class PluginTests
     }
 
     [Fact]
+    public void AnotherCharacterCanQueueAConversionWhileTheFirstRuns()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        // It needs no download, and works until the test lets it end.
+        string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold");
+        File.WriteAllText(Path.Combine(data, "tool"), "x");
+        File.WriteAllText(hold, "x");
+        string other = Directory.CreateDirectory(Path.Combine(app.TestData, "ModRepository", "OtherCharacter", "OtherMod")).FullName;
+        File.WriteAllText(Path.Combine(other, "other.ini"), "[TextureOverrideOther]\nhash=12345678");
+        Start(app);
+        AppSession.Invoke(app.Find("PluginInstall_" + Id, TimeSpan.FromSeconds(20)));
+        app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(20));
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        ConvertMod(app, "TestModB");
+        WaitUntil(() => Shown(app) == "Working on it", "the progress");
+        app.InvokeByName(app.Text("Plugins.InBackground"));
+
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByName("OtherCharacter")), "another character");
+        var label = app.FindByName("OtherMod", TimeSpan.FromSeconds(10));
+        var row = label;
+        while (row.ControlType != FlaUI.Core.Definitions.ControlType.ListItem) row = row.Parent;
+        var box = row.BoundingRectangle;
+        // The item padding and empty space between the name and the status are also part of the row.
+        foreach (int x in new[] { box.Left + 3, box.Left + box.Width / 2, box.Right - 28 })
+        {
+            Mouse.RightClick(new System.Drawing.Point(x, box.Top + box.Height / 2));
+            app.FindByName("Convert for the test", TimeSpan.FromSeconds(3));
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            Thread.Sleep(300);
+        }
+        label.RightClick();
+        app.InvokeByName("Convert for the test");
+        OpenDownloads(app);
+        app.FindByName("Convert for the test · OtherMod", TimeSpan.FromSeconds(10));
+        app.FindByName(app.Text("Plugins.Waiting"));
+        File.Delete(hold);
+        WaitUntil(() => File.Exists(Path.Combine(library, "OtherCharacter", "OtherMod", "mod.ini")), "the queued Mod");
+        Assert.True(File.Exists(Path.Combine(library, "TestCharacter", "TestModB", "mod.ini")));
+    }
+
+    [Fact]
     public void WorkInTheBackgroundIsFollowedAmongTheDownloads()
     {
         using AppSession app = WithBothLoaders(out string library);

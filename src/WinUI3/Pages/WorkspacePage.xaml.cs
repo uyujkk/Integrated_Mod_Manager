@@ -18,6 +18,9 @@ public sealed partial class WorkspacePage : UserControl, IModToggleView
         _services = services;
         _host = host;
         InitializeComponent();
+        // Include the ListViewItem padding even when the presenter handles the gesture first.
+        SecondLevelListView.AddHandler(Microsoft.UI.Xaml.UIElement.RightTappedEvent,
+            new Microsoft.UI.Xaml.Input.RightTappedEventHandler(OnModListRightTapped), true);
         EdgeFade.Attach(WorkspaceScrollViewer, FirstLevelListView, SecondLevelListView, ShortcutRowsScrollViewer, PersistentSlotsScrollViewer);
         ScrollGutter.Attach(FirstLevelListView, SecondLevelListView);
         // A detail tab's content comes in instead of being swapped in.

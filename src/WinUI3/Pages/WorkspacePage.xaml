@@ -354,7 +354,7 @@
                                                 <ListView.ItemTemplate>
                                                     <!-- A row: cover thumbnail, name with its tag chips and shortcut count, size, and the state as a pill. -->
                                                     <DataTemplate x:DataType="local:SecondLevelFolderItem">
-                                                        <Grid Padding="6,6" ColumnSpacing="10" RightTapped="OnSecondLevelItemRightTapped">
+                                                        <Grid Padding="6,6" ColumnSpacing="10" Background="Transparent">
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="*" />

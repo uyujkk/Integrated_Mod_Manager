@@ -383,13 +383,28 @@ public sealed partial class WorkspacePage
         }
     }
 
+    private void OnModListRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        DependencyObject? source = e.OriginalSource as DependencyObject;
+        while (source is not null && source != SecondLevelListView && source is not ListViewItem)
+            source = VisualTreeHelper.GetParent(source);
+        if (source is not ListViewItem { Content: SecondLevelFolderItem item }) return;
+
+        e.Handled = true;
+        var position = e.GetPosition(SecondLevelListView);
+        // Anchor to the list, not the template that selection or a thumbnail refresh can recycle.
+        CreateModMenu(item).ShowAt(SecondLevelListView, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = position });
+    }
+
     private void OnSecondLevelItemRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: SecondLevelFolderItem item } element)
-        {
-            return;
-        }
+        if (sender is not FrameworkElement { DataContext: SecondLevelFolderItem item } element) return;
+        e.Handled = true;
+        CreateModMenu(item).ShowAt(element);
+    }
 
+    private MenuFlyout CreateModMenu(SecondLevelFolderItem item)
+    {
         SecondLevelListView.SelectedItem = item;
         var menu = new MenuFlyout();
         // Another folder under the Mod's name is there too: the action removes it, after asking (external review P2-21).
@@ -422,8 +437,7 @@ public sealed partial class WorkspacePage
         };
         deleteItem.Click += OnDeleteSecondLevelClicked;
         menu.Items.Add(deleteItem);
-        menu.ShowAt(element);
-        e.Handled = true;
+        return menu;
     }
 
     // The page stays usable during downloads (#175). A download keeps the path of the folder it installs into, so
