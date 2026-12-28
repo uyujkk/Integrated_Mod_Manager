@@ -52,9 +52,9 @@ public sealed class SettingsLayoutTests
         using AppSession app = AppSession.Configured((shell, _) => shell["CurrentPrimarySection"] = "settings").Start();
         app.Find("AboutExpander", TimeSpan.FromSeconds(10));
 
-        // Maximized, the main column ends far above the side column unless a side group moves under it. Which groups
-        // move depends on their heights at that width (a new card or longer text changes the best choice), so this
-        // checks what the balance promises rather than naming a group.
+        // Maximized, side groups move under the main column when that evens out the ends. Which ones do, if any, depends
+        // on their heights at that width (a new card or longer text changes the best choice), so this checks what the
+        // balance promises rather than naming a group.
         app.MainWindow.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
         Thread.Sleep(1500);
         ScrollToEnd(app);
@@ -64,16 +64,22 @@ public sealed class SettingsLayoutTests
             .ToArray();
         var moved = groups.Where(group => group.Card.Left == releaseNotes.Left).ToArray();
         var kept = groups.Where(group => group.Card.Left != releaseNotes.Left).ToArray();
-        Assert.NotEmpty(moved);
         Assert.All(moved, group => Assert.True(group.Top > releaseNotes.Bottom, "Moved groups come after the main column's own groups"));
         Assert.True(moved.Zip(moved.Skip(1)).All(pair => pair.First.Card.Bottom < pair.Second.Top), "Moved groups keep their order");
-        double mainEnd = moved.Max(group => group.Card.Bottom);
-        double sideEnd = kept.Length > 0 ? kept.Max(group => group.Card.Bottom) : app.Find("OpenGitHubButton").BoundingRectangle.Bottom;
-        // Without the move, the side column would end lower by the moved groups' height and the main column at the
-        // release notes.
-        double unbalanced = sideEnd + moved.Sum(group => group.Card.Bottom - group.Top) - releaseNotes.Bottom;
-        Assert.True(Math.Abs(mainEnd - sideEnd) < unbalanced,
-            $"The columns should end closer together than without the move: main {mainEnd}, side {sideEnd}, without {unbalanced}");
+        double mainCards = app.Find("NetworkTestSettingsCard").BoundingRectangle.Bottom, sideCards = app.Find("OpenGitHubButton").BoundingRectangle.Bottom;
+        double mainEnd = moved.Length > 0 ? moved.Max(group => group.Card.Bottom) : mainCards;
+        double sideEnd = kept.Length > 0 ? kept.Max(group => group.Card.Bottom) : sideCards;
+        // No group in the other column would bring the ends closer together. The main column also ends with a line of
+        // text that is mostly empty.
+        const double EmptyLine = 45;
+        double gap = moved.Length > 0 ? moved[0].Top - mainCards : groups[0].Top - sideCards;
+        double now = Math.Abs(mainEnd - sideEnd);
+        foreach (var group in groups)
+        {
+            double shift = (group.Card.Bottom - group.Top + gap) * (moved.Contains(group) ? -1 : 1);
+            double otherwise = Math.Abs(mainEnd + shift - (sideEnd - shift));
+            Assert.True(now <= otherwise + EmptyLine, $"The columns end at {mainEnd} and {sideEnd}; with one group in the other column they would be only {otherwise} apart");
+        }
 
         // One column: every side group back in its own order, after the main column.
         app.MainWindow.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
