@@ -93,7 +93,8 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 - **EFF repositories for Endfield:** EFF is another way to load Mods in Endfield. Choose **Endfield · EFF** for a new repository, where EFF can be installed and updated in one step. It stays apart from EFMI, only one of the two is in use by default, and you are asked before switching.
 - **EFMI Mods to EFF:** install the plugin on the **Plugins** page, then convert by right-click or in a batch and follow it under **Downloads**. Your Mods stay as they are.
-- **Online cards name the loader:** Endfield Mods are marked EFF or EFMI, with a warning before one goes to the wrong repository.
+- **Online cards name the loader:** Endfield Mods are marked EFF or EFMI, with a warning before one goes to the wrong repository; the **EFF zone** gathers the EFF ones.
+- **Start as administrator:** turned on in Settings, the manager no longer has to be restarted by hand for Endfield.
 - **Copies keep your settings:** the .ini files you changed are kept when a Mod is disabled and put back when it is enabled again, in every game.
 - **Fixes:** scroll bars no longer cover buttons, the Online page no longer goes blank when the category changes, and the Downloads list no longer closes itself.
 

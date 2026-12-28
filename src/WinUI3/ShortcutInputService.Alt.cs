@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using IntegratedModManager.Core.Shortcuts;
 
@@ -5,6 +6,106 @@ namespace ModFolderCopier.WinUI;
 
 internal sealed partial class ShortcutInputService
 {
+    private PointerGuard? pointerGuard;
+
+    /// <summary>
+    /// Keeps the pointer where the user has it while Alt is held. While Alt is lifted for a key the game turns the view with the
+    /// mouse and puts the pointer in the middle of its window, and it may do so again long after Alt is back: a reload holds it up.
+    /// So this goes on until the user lets go of Alt or the game had time enough, over all keys sent meanwhile. The second key of
+    /// a switch must not take the middle for the user's place.
+    /// </summary>
+    private sealed class PointerGuard
+    {
+        private const int LiftedMilliseconds = 10_000, RestoredMilliseconds = 5_000, GoneMilliseconds = 80;
+        private readonly nint game;
+        private readonly ushort side;
+        private readonly PointerKeeper keeper;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private volatile bool lifted = true, stopped;
+        private long until = LiftedMilliseconds;
+
+        private PointerGuard(nint game, ushort side, ScreenPoint place)
+        {
+            this.game = game;
+            this.side = side;
+            keeper = new(place.X, place.Y);
+        }
+
+        /// <summary>Call before Alt is lifted: goes on with <paramref name="current"/> while it runs, or starts where the pointer is.</summary>
+        public static PointerGuard? Lift(PointerGuard? current, nint game, ushort side)
+        {
+            if (current is { stopped: false } && current.game == game && current.side == side)
+            {
+                current.lifted = true;
+                Interlocked.Exchange(ref current.until, current.clock.ElapsedMilliseconds + LiftedMilliseconds);
+                // It may have ended just now.
+                if (!current.stopped) return current;
+            }
+            current?.Stop();
+            if (!GetCursorPos(out ScreenPoint place)) return null;
+            var guard = new PointerGuard(game, side, place);
+            // A thread of its own: the window is busy showing the switch just when the pointer is pulled.
+            new Thread(guard.Run) { IsBackground = true, Name = "Pointer under Alt" }.Start();
+            return guard;
+        }
+
+        /// <summary>Alt is down again.</summary>
+        public void Restored()
+        {
+            Interlocked.Exchange(ref until, clock.ElapsedMilliseconds + RestoredMilliseconds);
+            lifted = false;
+        }
+
+        public void Stop() => stopped = true;
+
+        private void Run()
+        {
+            int pulls = 0;
+            long lastPull = 0, gone = 0;
+            string end = "stopped";
+            while (!stopped)
+            {
+                long now = clock.ElapsedMilliseconds;
+                if (now >= Interlocked.Read(ref until)) { end = "time"; break; }
+                if (GetForegroundWindow() != game) { end = "window"; break; }
+                if (lifted) gone = 0;
+                else if (!IsKeyDown(side))
+                {
+                    // The pointer is the game's again.
+                    if (gone == 0) gone = now;
+                    else if (now - gone >= GoneMilliseconds) { end = "alt"; break; }
+                }
+                else
+                {
+                    gone = 0;
+                    if (GetCursorPos(out ScreenPoint place) && Middle() is { } middle && keeper.Look((place.X, place.Y), middle) is { } home)
+                    {
+                        SetCursorPos(home.X, home.Y);
+                        pulls++;
+                        lastPull = now;
+                    }
+                }
+                Thread.Sleep(5);
+            }
+            stopped = true;
+            WriteInputDiagnostic(new { Utc = DateTimeOffset.UtcNow, PointerPutBack = pulls, LastAtMs = lastPull, WatchedMs = clock.ElapsedMilliseconds, End = end });
+        }
+
+        private (int X, int Y)? Middle()
+        {
+            if (!GetClientRect(game, out ClientBox box)) return null;
+            var middle = new ScreenPoint { X = box.Right / 2, Y = box.Bottom / 2 };
+            return ClientToScreen(game, ref middle) ? (middle.X, middle.Y) : null;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] private struct ScreenPoint { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] private struct ClientBox { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out ScreenPoint point);
+        [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out ClientBox box);
+        [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref ScreenPoint point);
+    }
+
     // A physical Alt release must win over the temporary logical key-up. Listen only during the click,
     // using the same window message mechanism as WheelPointer. No other key is stored or intercepted.
     private sealed class AltReleaseMonitor
@@ -12,9 +113,10 @@ internal sealed partial class ShortcutInputService
         private readonly nint window;
         private readonly ushort side;
         private readonly SubclassProc callback;
-        private bool lifted, released, hadPointer;
-        private ScreenPoint pointer;
+        private bool lifted, released;
         public bool Ready { get; }
+        /// <summary>The user let go of Alt while it was lifted.</summary>
+        public bool Released => released;
 
         public AltReleaseMonitor(nint window, ushort side)
         {
@@ -37,7 +139,6 @@ internal sealed partial class ShortcutInputService
         /// <summary>Alt's release, to go out in one piece with the keys: held down, the keyboard presses Alt again every 30 ms or so.</summary>
         public Input Lift()
         {
-            if (!lifted) hadPointer = GetCursorPos(out pointer);
             lifted = true;
             return AltInput(up: true);
         }
@@ -49,22 +150,6 @@ internal sealed partial class ShortcutInputService
             {
                 if (Ready) Listen(1, 0);
                 RemoveWindowSubclass(window, callback, 84);
-            }
-        }
-
-        /// <summary>
-        /// While Alt was up the game turned the view with the mouse and put the pointer in the middle of its window. It goes back
-        /// to where the user had it, on the overlay, until the game leaves it there.
-        /// </summary>
-        public async Task PutPointerBackAsync()
-        {
-            if (!lifted || released || !hadPointer) return;
-            for (int look = 0, still = 0; look < 16 && still < 4 && IsKeyDown(side); look++)
-            {
-                bool there = GetCursorPos(out ScreenPoint now) && Math.Abs(now.X - pointer.X) < 3 && Math.Abs(now.Y - pointer.Y) < 3;
-                still = there ? still + 1 : 0;
-                if (!there) SetCursorPos(pointer.X, pointer.Y);
-                await Task.Delay(15);
             }
         }
 
@@ -84,9 +169,6 @@ internal sealed partial class ShortcutInputService
         private static bool Listen(uint flags, nint target)
             => RegisterRawInputDevices([new RawInputDevice { UsagePage = 1, Usage = 6, Flags = flags, Target = target }], 1, Marshal.SizeOf<RawInputDevice>());
 
-        [StructLayout(LayoutKind.Sequential)] private struct ScreenPoint { public int X, Y; }
-        [DllImport("user32.dll")] private static extern bool GetCursorPos(out ScreenPoint point);
-        [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
         [StructLayout(LayoutKind.Sequential)] private struct RawKeyboard
         {
             public RawHeader Header;

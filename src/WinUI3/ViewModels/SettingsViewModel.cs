@@ -77,6 +77,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _checkOnStartup;
     private int _updateIntervalIndex;
     private bool _minimizeToTray;
+    private bool _startAsAdministrator;
     private bool _showTitleBarSearch = true;
     private int _searchStyleIndex = 1;
     private IReadOnlyList<string> _searchStyleOptions = [];
@@ -179,6 +180,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         get => _minimizeToTray;
         set => SetProperty(ref _minimizeToTray, value);
+    }
+
+    /// <summary>Takes effect at the next start.</summary>
+    public bool StartAsAdministrator
+    {
+        get => _startAsAdministrator;
+        set => SetProperty(ref _startAsAdministrator, value);
     }
 
     /// <summary>Whether the title bar shows the search box; Ctrl+K opens the palette either way.</summary>

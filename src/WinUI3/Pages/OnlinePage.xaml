@@ -378,6 +378,8 @@
                                             Visibility="Collapsed" />
                                     </Grid>
                                     <StackPanel x:Name="OnlineToolbarButtonsPanel" Grid.Column="3" Orientation="Horizontal" Spacing="6">
+                                        <!-- For Endfield: only the EFF Mods, gathered from all pages (OnlinePage.LoaderZone). -->
+                                        <ToggleButton x:Name="OnlineEffZoneButton" MinHeight="36" Padding="12,2" Click="OnOnlineEffZoneClicked" Visibility="Collapsed" />
                                         <!-- Show: all, installed or saved Mods on this page; accent while it narrows the list. -->
                                         <Button x:Name="OnlineWorkFilterButton" MinHeight="36" Padding="10,2" Click="OnOnlineWorkFilterClicked" Style="{StaticResource SecondaryButtonStyle}">
                                             <StackPanel Orientation="Horizontal" Spacing="8">

@@ -4,6 +4,19 @@ namespace IntegratedModManager.UI.Tests;
 // Only AppSession's disposable copy and data are used.
 public sealed class SettingsPersistenceTests
 {
+    // Off again before the app closes: started with it on, it would ask Windows for the rights.
+    [Fact]
+    public void Settings_StartingAsAdministratorIsSaved()
+    {
+        using AppSession app = AppSession.Configured((shell, _) => shell["CurrentPrimarySection"] = "settings").Start();
+        AppSession.Invoke(app.Find("StartAsAdministratorToggleSwitch", TimeSpan.FromSeconds(10)));
+        app.WaitForSaved(saved => (bool?)saved["StartAsAdministrator"] == true, "The choice should be saved");
+        app.Capture("settings-administrator");
+        AppSession.Invoke(app.Find("StartAsAdministratorToggleSwitch"));
+        app.WaitForSaved(saved => (bool?)saved["StartAsAdministrator"] != true, "The choice should be taken back");
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Settings_AChangeSurvivesClosingRightAway()
     {

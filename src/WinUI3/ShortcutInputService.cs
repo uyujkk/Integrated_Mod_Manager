@@ -118,6 +118,7 @@ internal sealed partial class ShortcutInputService : IDisposable
                 {
                     pointer = new AltReleaseMonitor(pointerWindow, alt);
                     if (!pointer.Ready || !IsKeyDown(alt)) throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+                    pointerGuard = PointerGuard.Lift(pointerGuard, target.Handle, alt);
                     lift = [pointer.Lift()];
                 }
             }
@@ -175,7 +176,7 @@ internal sealed partial class ShortcutInputService : IDisposable
             }
             if (pointer is not null)
             {
-                // Let pending physical release events reach the UI thread before restoring the pointer.
+                // Let pending physical release events reach the UI thread before restoring Alt.
                 await Task.Delay(20);
                 if (!pointer.RestoreAndClose())
                 {
@@ -183,7 +184,8 @@ internal sealed partial class ShortcutInputService : IDisposable
                     report = T(language, "ShortcutInput.ReleaseRejected");
                     failure = report;
                 }
-                else await pointer.PutPointerBackAsync();
+                if (pointer.Released || !released) pointerGuard?.Stop();
+                else pointerGuard?.Restored();
             }
             WriteInputDiagnostic(new { Utc = DateTimeOffset.UtcNow, TargetPid = target.ProcessId,
                 Mode = mode.ToString(), Keys = plan.Keys.Select(k => $"0x{k:X2}").ToArray(),
@@ -345,7 +347,11 @@ internal sealed partial class ShortcutInputService : IDisposable
         catch { /* A local diagnostic failure must not interrupt key release. */ }
     }
 
-    public void Dispose() => lifetime.Cancel();
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        pointerGuard?.Stop();
+    }
 
     [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public InputUnion Data; }
     [StructLayout(LayoutKind.Explicit)] private struct InputUnion

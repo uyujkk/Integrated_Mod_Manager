@@ -187,6 +187,8 @@ internal static class FeatureCatalog
             "SearchStyleSettingsCard", null, "", null),
         new("Tray", 7, PrimarySection.Settings, "\uE8B7", T("Features.Tray"), T("Features.Tray.Where"), T("Features.Tray.Words"),
             "TraySettingsCard", null, "", null),
+        new("StartAsAdministrator", 7, PrimarySection.Settings, "\uE7EF", T("Settings.StartAsAdministrator"), T("Features.StartAsAdministrator.Where"), T("Features.StartAsAdministrator.Words"),
+            "AdministratorSettingsCard", null, "", null),
         new("AppUpdate", 7, PrimarySection.Settings, "\uE777", T("Features.AppUpdate"), T("Features.AppUpdate.Where"), T("Features.AppUpdate.Words"),
             "CheckUpdatesButton", null, "", null),
         new("NetworkProxy", 7, PrimarySection.Settings, "\uE909", T("Features.NetworkProxy"), T("Features.NetworkProxy.Where"), T("Features.NetworkProxy.Words"),

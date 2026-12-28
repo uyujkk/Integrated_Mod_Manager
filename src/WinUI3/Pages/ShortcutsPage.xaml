@@ -77,38 +77,44 @@
 
             <!-- The bindings, then the settings: one column at every width, so the setting cards have room. -->
             <StackPanel x:Name="ShortcutsBodyPanel" Spacing="12">
-                <StackPanel x:Name="ShortcutsBindingsPanel" Spacing="4">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ShortcutsBindingsTitleTextBlock" Style="{StaticResource ShortcutsGroupTitleStyle}" VerticalAlignment="Center" />
-                        <ToggleSwitch x:Name="ShortcutHideUnsupportedToggle" Grid.Column="1" MinWidth="0" Toggled="OnHideUnsupportedToggled" />
-                        <Button x:Name="ShortcutsBindingsMoreButton" Grid.Column="2" VerticalAlignment="Center" Background="Transparent" BorderThickness="0">
-                            <FontIcon Glyph="&#xE712;" FontSize="16" />
-                            <Button.Flyout>
-                                <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                    <MenuFlyoutItem x:Name="ShortcutsOpenIniMenuItem" Click="OnOpenIniClicked">
-                                        <MenuFlyoutItem.Icon>
-                                            <FontIcon Glyph="&#xE8A5;" />
-                                        </MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                </MenuFlyout>
-                            </Button.Flyout>
-                        </Button>
-                    </Grid>
-                    <TextBlock x:Name="ShortcutsReadOnlyHintTextBlock" Style="{StaticResource ShortcutsCaptionStyle}" />
-                    <TextBlock x:Name="ShortcutsHiddenNoteTextBlock" Style="{StaticResource ShortcutsCaptionStyle}" Visibility="Collapsed" />
-                    <StackPanel x:Name="ShortcutBindingsList" Spacing="4" Margin="0,4,0,0" />
-                    <!-- Nothing to show: say what to do next. -->
-                    <local:EmptyState x:Name="ShortcutsEmptyState" Glyph="&#xE765;" Visibility="Collapsed">
-                        <local:EmptyState.Actions>
-                            <Button x:Name="ShortcutsEmptyStateButton" Click="OnEmptyStateActionClicked" />
-                        </local:EmptyState.Actions>
-                    </local:EmptyState>
-                </StackPanel>
+                <!-- The overlay is the place to send them from; here they are folded. -->
+                <toolkit:SettingsExpander x:Name="ShortcutsBindingsExpander" Expanded="OnBindingsExpanded">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE92E;" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.ItemsHeader>
+                        <StackPanel x:Name="ShortcutsBindingsPanel" Margin="16,8,16,16" Spacing="4">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="ShortcutHideUnsupportedToggle" MinWidth="0" Toggled="OnHideUnsupportedToggled" />
+                                <Button x:Name="ShortcutsBindingsMoreButton" Grid.Column="1" VerticalAlignment="Center" Background="Transparent" BorderThickness="0">
+                                    <FontIcon Glyph="&#xE712;" FontSize="16" />
+                                    <Button.Flyout>
+                                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                            <MenuFlyoutItem x:Name="ShortcutsOpenIniMenuItem" Click="OnOpenIniClicked">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE8A5;" />
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </Grid>
+                            <TextBlock x:Name="ShortcutsReadOnlyHintTextBlock" Style="{StaticResource ShortcutsCaptionStyle}" />
+                            <TextBlock x:Name="ShortcutsHiddenNoteTextBlock" Style="{StaticResource ShortcutsCaptionStyle}" Visibility="Collapsed" />
+                            <StackPanel x:Name="ShortcutBindingsList" Spacing="4" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </toolkit:SettingsExpander.ItemsHeader>
+                </toolkit:SettingsExpander>
+                <!-- Nothing to show: say what to do next. -->
+                <local:EmptyState x:Name="ShortcutsEmptyState" Glyph="&#xE765;" Visibility="Collapsed">
+                    <local:EmptyState.Actions>
+                        <Button x:Name="ShortcutsEmptyStateButton" Click="OnEmptyStateActionClicked" />
+                    </local:EmptyState.Actions>
+                </local:EmptyState>
 
                 <StackPanel x:Name="ShortcutsSettingsColumn" Spacing="4">
                     <toolkit:SettingsExpander x:Name="ShortcutsOverlayExpander">

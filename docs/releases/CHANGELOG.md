@@ -8,9 +8,9 @@ This document records version changes in Integrated Mod Manager. Unpublished ver
 
 ## v5.1.0（正式版 / Stable）
 
-终末地支持 EFF。新建“终末地 · EFF”仓库时可以安装和更新 EFF，换装、槽位、预设、搭配和浮窗都能用；默认和 EFMI 只用一边，启动前可以选 Vulkan 或 DX11。在线页标明 Mod 的加载方式，放错仓库会提醒。新增“插件”页，第一个插件把 EFMI Mod 转成 EFF 的，可以批量排队。复制方式停用 Mod 时保留改过的 .ini，更新 Mod 时副本一起换新。“下载”列表不再自己关掉（以上 #302）。滚动条不再压住按钮，在线页换分类时不再空白（#304）。
+终末地支持 EFF。新建“终末地 · EFF”仓库时可以安装和更新 EFF，换装、槽位、预设、搭配和浮窗都能用；默认和 EFMI 只用一边，启动前可以选 Vulkan 或 DX11。在线页标明 Mod 的加载方式，放错仓库会提醒。新增“插件”页，第一个插件把 EFMI Mod 转成 EFF 的，可以批量排队。复制方式停用 Mod 时保留改过的 .ini，更新 Mod 时副本一起换新。“下载”列表不再自己关掉（以上 #302）。滚动条不再压住按钮，在线页换分类时不再空白；在线页新增“EFF 专区”，可以设置每次以管理员身份启动，导航栏和按键列表默认收起（#304）。
 
-EFF for Endfield. A new Endfield · EFF repository can install and update EFF; switching, slots, presets, outfits and the overlay work with it. By default only EFF or EFMI is in use, and the launch settings choose Vulkan or DX11. Online cards name the loader and warn before a Mod goes to the wrong repository. The new Plugins page starts with a plugin that converts EFMI Mods to EFF, also in a batch. Copies keep the .ini files you changed when a Mod is disabled and are renewed when it is updated. The Downloads list no longer closes itself (all #302). Scroll bars no longer cover buttons, and the Online page no longer goes blank when the category changes (#304).
+EFF for Endfield. A new Endfield · EFF repository can install and update EFF; switching, slots, presets, outfits and the overlay work with it. By default only EFF or EFMI is in use, and the launch settings choose Vulkan or DX11. Online cards name the loader and warn before a Mod goes to the wrong repository. The new Plugins page starts with a plugin that converts EFMI Mods to EFF, also in a batch. Copies keep the .ini files you changed when a Mod is disabled and are renewed when it is updated. The Downloads list no longer closes itself (all #302). Scroll bars no longer cover buttons, and the Online page no longer goes blank when the category changes; it has an EFF zone, the manager can start as administrator every time, and the navigation and the key bindings start folded (#304).
 
 ## v5.0.0（正式版 / Stable）
 

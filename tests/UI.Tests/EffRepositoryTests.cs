@@ -363,6 +363,14 @@ public sealed class EffRepositoryTests
         }
         app.Capture("online-loaders");
 
+        // The EFF zone shows only the EFF Mods of all pages; pressed again it gives the whole list back.
+        AppSession.Invoke(app.Find("OnlineEffZoneButton"));
+        WaitUntil(() => app.Find("OnlinePaginationTextBlock").Name == string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("OnlineZone.Page"), 1, 1, 12, 12), "the zone's page: " + app.Find("OnlinePaginationTextBlock").Name);
+        WaitUntil(() => Tags() is ["EFF"], "the EFF Mod alone");
+        app.Capture("online-eff-zone");
+        AppSession.Invoke(app.Find("OnlineEffZoneButton"));
+        WaitUntil(() => Tags().Contains("EFMI"), "the whole list again");
+
         FlaUI.Core.Input.Mouse.Click(OnlineTests.Visible(app, "Sample Mod 01").GetClickablePoint());
         WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == "Sample Mod 01", "the details");
         WaitUntil(() => app.Find("OnlineDetailPaneStatusTextBlock").Name.Contains(app.Text("Eff.TagEff"), StringComparison.Ordinal), "the loader in the details");

@@ -154,6 +154,11 @@ public sealed partial class MainWindow
                 _services.Tray.SetVisible(_shell.MinimizeToTray);
                 SaveShellConfig();
                 break;
+            case nameof(SettingsViewModel.StartAsAdministrator):
+                if (_isApplyingTraySetting) return;
+                _shell.StartAsAdministrator = SettingsView.StartAsAdministrator;
+                SaveShellConfig();
+                break;
             case nameof(SettingsViewModel.ShowTitleBarSearch):
                 if (_isApplyingTitleBarSearchSetting) return;
                 _shell.ShowTitleBarSearch = SettingsView.ShowTitleBarSearch;

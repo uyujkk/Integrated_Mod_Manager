@@ -599,15 +599,9 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     {
         try
         {
-            // The new process waits for this one to exit before taking the single-instance key.
-            Process.Start(new ProcessStartInfo(EndfieldBridgeService.LaunchExecutablePath, $"{Program.RestartAfterArgument} {Environment.ProcessId}")
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                WorkingDirectory = AppContext.BaseDirectory
-            })?.Dispose();
+            Program.RestartElevated();
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        catch (Win32Exception ex) when (ex.NativeErrorCode == Program.ErrorCancelled)
         {
             _shortcuts.ReportError(T("ShortcutPanel.AdministratorApprovalWasDeclinedTheManager"));
             return;

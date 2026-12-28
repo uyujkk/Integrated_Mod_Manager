@@ -209,7 +209,7 @@ public sealed class ShortcutActionTests
         Thread? eff = null;
         try
         {
-            using var target = TestTargetWindow.Start(keyLog: log, chords: true);
+            using var target = TestTargetWindow.Start(keyLog: log, chords: true, pullsPointer: true);
             using AppSession app = AppSession.Configured((shell, session) =>
             {
                 plugin = Path.Combine(session.TestData, "Endfield Game", "plugin");
@@ -250,12 +250,22 @@ public sealed class ShortcutActionTests
             app.Capture("eff-keys-note");
             string Style() => File.Exists(state) ? File.ReadAllLines(state).LastOrDefault(line => line.StartsWith("$style=", StringComparison.Ordinal)) ?? string.Empty : string.Empty;
 
+            System.Drawing.Rectangle row = skirt.BoundingRectangle;
+            var place = new System.Drawing.Point(row.Left + row.Width / 3, row.Top + row.Height / 2);
             using (new HeldAlt())
             {
+                Mouse.Position = place;
                 skirt.Patterns.Invoke.Pattern.Invoke();
                 skirt.Patterns.Invoke.Pattern.Invoke();
                 WaitUntil(() => (style = Style()) == "$style=2" && StatusText(overlay).Contains(app.Text("Eff.ReloadConfirmed"), StringComparison.Ordinal), $"both steps, {style}, {StatusText(overlay)}");
+                // The game pulls the pointer to its middle for each reload key, also when Alt is back already. Reported from the game.
+                Thread.Sleep(1000);
+                System.Drawing.Point now = Mouse.Position;
+                Assert.True(Math.Abs(now.X - place.X) <= 3 && Math.Abs(now.Y - place.Y) <= 3, $"the pointer is at {now} instead of {place}");
             }
+            string sent = Path.Combine(app.AppFolder, "diagnostics", "shortcut-input.jsonl");
+            WaitUntil(() => File.ReadAllLines(sent).Any(line => line.Contains("\"PointerPutBack\":", StringComparison.Ordinal)), "the note on the pointer");
+            Assert.DoesNotContain(File.ReadAllLines(sent), line => line.Contains("\"PointerPutBack\":0,", StringComparison.Ordinal));
             Assert.True(File.Exists(Path.Combine(plugin, "mods", "Coat", "mod.ini")));
             Assert.DoesNotContain(TestTargetWindow.KeysIn(log), line => line.EndsWith("/D1", StringComparison.Ordinal) || line.EndsWith("/ShiftKey", StringComparison.Ordinal) || line.EndsWith("/ControlKey", StringComparison.Ordinal));
 

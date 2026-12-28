@@ -252,9 +252,13 @@ public sealed class SmokeTests
         AppSession.Invoke(app.Find("ShortcutsNavButton"));
 
         app.FindByName(string.Format(app.Text("ShortcutPanel.ReadBindingsInGameConditionsAre"), 2), TimeSpan.FromSeconds(15));
+        // The bindings are folded, and the ones that cannot be sent hidden, until the user wants them.
+        Assert.False(app.Shows("ShortcutHideUnsupportedToggle"), "the bindings are folded");
+        app.Expand("ShortcutsBindingsExpander");
+        app.Capture("shortcuts-bindings");
         AppSession.Invoke(app.Find("ShortcutHideUnsupportedToggle"));
 
-        app.WaitForSaved(saved => saved["ShortcutHideUnsupported"]!.GetValue<bool>(), "Hiding unsendable bindings should be saved");
+        app.WaitForSaved(saved => !saved["ShortcutHideUnsupported"]!.GetValue<bool>() && (bool?)saved["ShortcutShowUnsupported"] == true, "Showing unsendable bindings should be saved");
         app.AssertNoErrors();
     }
 

@@ -28,9 +28,9 @@ The left navigation contains, from top to bottom:
 
 ![Dashboard: the First steps card at the top (three of five done), the active repository and quick actions](../../assets/screenshots/dashboard-v5.0.0.png)
 
-On wide windows, **Collapse** at the foot of the navigation turns it into an icon rail, and the choice is saved; narrow windows use the rail automatically.
+The navigation starts folded to its icons. On wide windows the button at its top opens and folds it, and the choice is saved; narrow windows always use the icons.
 
-Repositories, Online, Updates and Shortcuts each show one tip at the top the first time you open them, saying where the page's buttons are; its ✕ closes it for good. The **?** button beside the search box in the title bar opens the guide for the page on screen.
+After a first install, Repositories, Online, Updates and Shortcuts each show one tip at the top, saying where the page's buttons are. It is gone for good once you click its ✕ or go to another page. The **?** button beside the search box in the title bar opens the guide for the page on screen.
 
 ## 2. Installation, startup and upgrades
 

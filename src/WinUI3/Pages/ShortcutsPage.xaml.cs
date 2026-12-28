@@ -129,7 +129,7 @@ public sealed partial class ShortcutsPage : UserControl
         AutomationProperties.SetName(ShortcutModPicker, T("ShortcutPanel.ModCurrentRepository"));
         AutomationProperties.SetName(ShortcutTargetPicker, T("ShortcutPanel.TargetGameWindow"));
 
-        ShortcutsBindingsTitleTextBlock.Text = T("ShortcutPanel.KeyBindings");
+        ShortcutsBindingsExpander.Header = T("ShortcutPanel.KeyBindings");
         SetToggleText(ShortcutHideUnsupportedToggle, T("ShortcutPanel.HideBindingsThatCannotBeSent"));
         ShortcutHideUnsupportedToggle.OnContent = ShortcutHideUnsupportedToggle.OffContent = T("ShortcutPanel.HideBindingsThatCannotBeSent");
         ToolTipService.SetToolTip(ShortcutsBindingsMoreButton, T("ShortcutPanel.MoreActions"));
@@ -613,6 +613,7 @@ public sealed partial class ShortcutsPage : UserControl
         bool noMods = ViewModel.ModsRead && ViewModel.ModOptions.Count == 0;
         bool noBindings = !noMods && ViewModel.SelectedMod is { } mod && ViewModel.LoadedPath == mod.Path && ViewModel.Detected.Count == 0;
         ShortcutsEmptyState.Visibility = noMods || noBindings ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutsBindingsExpander.Visibility = noMods || noBindings ? Visibility.Collapsed : Visibility.Visible;
         if (noMods)
         {
             ShortcutsEmptyState.Title = T("ShortcutPanel.NoModsTitle");
@@ -633,6 +634,7 @@ public sealed partial class ShortcutsPage : UserControl
         try { ShortcutHideUnsupportedToggle.IsOn = ViewModel.HideUnsupported; }
         finally { _syncing = false; }
         ShortcutsOpenIniMenuItem.IsEnabled = ViewModel.Detected.Count > 0;
+        ShortcutsBindingsExpander.Description = T("ShortcutPanel.BindingsSummary", ViewModel.VisibleShortcuts().Length);
     }
 
     private void SyncPrivilege()
@@ -693,11 +695,13 @@ public sealed partial class ShortcutsPage : UserControl
 
     private static bool SameNumber(double a, double b) => a.Equals(b) || (double.IsNaN(a) && double.IsNaN(b));
 
-    // Only while the page is on screen; it renders again when shown.
+    private void OnBindingsExpanded(object? sender, EventArgs e) => RenderBindings();
+
+    // Only while the page is on screen and the list open; it renders again when shown.
     private void RenderBindings()
     {
         // On screen: loaded, and not hidden while another section is shown (the window keeps a shown page).
-        if (!_built || !IsLoaded || Visibility != Visibility.Visible) return;
+        if (!_built || !IsLoaded || Visibility != Visibility.Visible || !ShortcutsBindingsExpander.IsExpanded) return;
         DetectedModShortcut[] visible = ViewModel.VisibleShortcuts();
         if (_shownBindings.SequenceEqual(visible)) return;
         _shownBindings = visible;

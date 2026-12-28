@@ -8,14 +8,14 @@ The Shortcuts page reads the `[Key…]` bindings in a Mod's INI files and sends 
 
 ## Getting started
 
-The page is one column of cards. At the top are the Mod, the target game window and the input switch, then a status bar and the Mod's key bindings, each key drawn as a key cap with its action, source section and conditions. Below them are cards you can open: **In-game overlay**, **Overlay appearance**, **State slots and presets**, **Character follow** and **Sending**. A closed card shows its current state in its header; the overlay's **Open** button sits in the header of **In-game overlay**.
+The page is one column of cards. At the top are the Mod, the target game window and the input switch, then a status bar and the Mod's key bindings. They are folded at first; opened, each key is drawn as a key cap with its action, source section and conditions. The overlay's **Keys** page lists them too. Below them are cards you can open: **In-game overlay**, **Overlay appearance**, **State slots and presets**, **Character follow** and **Sending**. A closed card shows its current state in its header; the overlay's **Open** button sits in the header of **In-game overlay**.
 
 1. Open Shortcuts in the left navigation and pick a Mod from the current repository.
 2. Pick the target game window and turn on input. When the game is already running, the manager selects its window automatically (Endfield `Endfield.exe`, plus Genshin Impact, Star Rail and Zenless Zone Zero; the current repository's game comes first). Opening the overlay, or turning input on from it, looks again, so the game may start after the manager. Turning input on stays a manual step.
    - **On with the game:** when the window of one of these games comes to the front, input is switched on. Switched off on the overlay, it stays off until you come back to the game the next time. To do without, turn off **Switch sending on when the game comes back** under **Sending**. Even while input is on, keys are sent only when you click one, switch a slot or refresh the game.
 3. Click a key button to send it. Num5 sends numeric keypad 5, which is different from 5 on the number row.
 
-**Endfield requires running the manager as administrator.** `Endfield.exe` always runs elevated, and Windows silently drops simulated keys sent to it from a non-elevated program. The manager detects this before sending and shows a notice; click "Restart manager as administrator" (one UAC prompt). While elevated, Windows blocks drag-and-drop from File Explorer into the manager, so use the file picker to import Mods.
+**Endfield requires running the manager as administrator.** `Endfield.exe` always runs elevated, and Windows silently drops simulated keys sent to it from a non-elevated program. The manager detects this before sending and shows a notice; click "Restart manager as administrator" (one UAC prompt). To run it that way every time, turn on **Settings › Appearance and Language › Start as administrator**: Windows asks at each start, and if you decline, the manager opens without the rights. While elevated, Windows blocks drag-and-drop from File Explorer into the manager, so use the file picker to import Mods.
 
 ## Overlay
 
@@ -144,7 +144,7 @@ References and the portraits of the squad bar are stored only in the app's `char
 
 ## Why some bindings can't be clicked
 
-Bindings that can't be sent show the reason and the original text. You can also hide them with "Hide bindings that cannot be sent".
+Bindings that can't be sent are hidden by default. Open **Key bindings** on the Shortcuts page and turn off "Hide bindings that cannot be sent" to see them with the reason and the original text.
 
 | Reason | Example | What to do |
 | --- | --- | --- |

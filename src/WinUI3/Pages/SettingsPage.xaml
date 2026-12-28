@@ -123,6 +123,12 @@
                     </toolkit:SettingsCard.HeaderIcon>
                     <ToggleSwitch x:Name="MinimizeToTrayToggleSwitch" IsOn="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" />
                 </toolkit:SettingsCard>
+                <toolkit:SettingsCard x:Name="AdministratorSettingsCard">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE7EF;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="StartAsAdministratorToggleSwitch" IsOn="{x:Bind ViewModel.StartAsAdministrator, Mode=TwoWay}" />
+                </toolkit:SettingsCard>
 
                 <!-- How the app looks for updates, and what the latest release says. -->
                 <TextBlock x:Name="SettingsUpdateOptionsTitleTextBlock" Style="{StaticResource SettingsGroupTitleStyle}" />

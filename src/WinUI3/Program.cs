@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using IntegratedModManager.Core.Ai;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
+using IntegratedModManager.Core.Shortcuts;
 using IntegratedModManager.EndfieldLaunch;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -43,6 +44,9 @@ public static class Program
             return 0;
         }
 
+        // Only once no other window of this copy runs: a second start brings that one forward and asks nothing.
+        if (StartsAsAdministrator(args)) return 0;
+
         Application.Start(callbackParams =>
         {
             var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
@@ -67,6 +71,47 @@ public static class Program
     internal static string EndfieldLaunchDataDirectory => Path.Combine(AppContext.BaseDirectory, "backups", "endfield-launch");
 
     internal const string RestartAfterArgument = "--restart-after";
+
+    // The user's choice in Settings. When Windows does not give the rights, the app opens without them.
+    private static bool StartsAsAdministrator(string[] args)
+    {
+        if (!StartupElevation.IsNeeded(StartupElevation.IsChosen(Path.Combine(AppContext.BaseDirectory, "beta-shell.json")),
+            ShortcutPrivilegePolicy.IsElevated(ShortcutProcessSecurity.Current.Integrity), args.Contains(RestartAfterArgument),
+            Environment.GetEnvironmentVariable("IMM_UPDATE_TRIAL") is { Length: > 0 })) return false;
+        // Windows shows its question only in the taskbar while the program that asks has no window in front.
+        nint window = CreateWindowEx(0x80, "STATIC", null, 0x80000000, 0, 0, 0, 0, 0, 0, 0, 0);
+        try
+        {
+            if (window != 0)
+            {
+                ShowWindow(window, 5);
+                SetForegroundWindow(window);
+            }
+            RestartElevated();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled) { return false; }
+        catch (Exception ex)
+        {
+            WriteStartupNote("Start as administrator failed", ex);
+            return false;
+        }
+        finally { if (window != 0) DestroyWindow(window); }
+    }
+
+    internal const int ErrorCancelled = 1223;
+
+    /// <summary>
+    /// Starts the app as administrator; it waits for this process to end before it takes the single-instance key. Throws
+    /// <see cref="ErrorCancelled"/> when the user declined.
+    /// </summary>
+    internal static void RestartElevated()
+        => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(EndfieldBridgeService.LaunchExecutablePath, $"{RestartAfterArgument} {Environment.ProcessId}")
+        {
+            UseShellExecute = true,
+            Verb = "runas",
+            WorkingDirectory = AppContext.BaseDirectory
+        })?.Dispose();
 
     // A restart (for example, elevating for the shortcut panel) must not be redirected
     // back to the instance that is still shutting down and saving its config.
@@ -160,6 +205,19 @@ public static class Program
             // Startup diagnostics must not change startup behaviour.
         }
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowEx(uint exStyle, string className, string? title, uint style, int x, int y, int width, int height,
+        nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(nint window);
 
     [DllImport("Microsoft.ui.xaml.dll")]
     private static extern void XamlCheckProcessRequirements();

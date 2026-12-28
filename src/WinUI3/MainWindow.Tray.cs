@@ -9,6 +9,7 @@ public sealed partial class MainWindow
     {
         _isApplyingTraySetting = true;
         SettingsView.MinimizeToTray = _shell.MinimizeToTray;
+        SettingsView.StartAsAdministrator = _shell.StartAsAdministrator;
         _isApplyingTraySetting = false;
     }
 

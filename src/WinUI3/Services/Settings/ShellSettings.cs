@@ -69,6 +69,7 @@ internal sealed class ShellSettings
     /// <summary>config.ini's older dark-theme switch.</summary>
     public bool? LegacyDarkTheme { get; set; }
     public bool MinimizeToTray { get; set; }
+    public bool StartAsAdministrator { get; set; }
     public bool ShowTitleBarSearch { get; set; } = true;
     /// <summary>The search lists every feature with where it is (detailed) or only pages and commands until typed (brief).</summary>
     public bool DetailedSearch { get; set; } = true;
@@ -77,6 +78,8 @@ internal sealed class ShellSettings
     /// <summary>The saved manual proxy address; used only when <see cref="NetworkProxy"/> is manual.</summary>
     public string? NetworkProxyAddress { get; set; }
     public HashSet<string> ClosedPageHints { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The pages whose hint was not seen yet.</summary>
+    public PageHints PageHints { get; set; } = PageHints.Load(firstInstall: false, saved: null);
     /// <summary>Features picked from the search before: they are used directly instead of shown.</summary>
     public HashSet<string> GuidedFeatures { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool SearchUsed { get; set; }
@@ -85,7 +88,7 @@ internal sealed class ShellSettings
     /// <summary>The overlay's pages still to be explained when they are first shown.</summary>
     public HashSet<string> OverlayPageHints { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShortcutsVisited { get; set; }
-    public bool NavigationCollapsed { get; set; }
+    public bool NavigationCollapsed { get; set; } = true;
     public InterfaceDensity InterfaceDensity { get; set; } = InterfaceDensity.Comfortable;
     /// <summary>Set while the Updates page's view is restored from the file, which is not a change to save.</summary>
     public bool RestoringUpdatesView { get; set; }

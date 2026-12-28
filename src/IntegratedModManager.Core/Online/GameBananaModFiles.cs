@@ -36,15 +36,19 @@ public sealed class GameBananaModFiles(string? cachePath = null)
         {
             IReadOnlyDictionary<int, IReadOnlyList<OnlineModFile>> files =
                 ParseFiles(await GetAsync(client, BatchUrl([.. batch.Select(mod => mod.Id)]), cancellationToken), [.. batch.Select(mod => mod.Id)]);
-            await Task.WhenAll(batch.Where(mod => files.ContainsKey(mod.Id)).Select(async mod =>
+            // What was found is kept also when the site stops answering in the middle.
+            try
             {
-                OnlineModFile[] present = [.. files[mod.Id].Where(file => !file.Archived)];
-                if (present.Length == 0) present = [.. files[mod.Id]];
-                ModLoaderKind[] kinds = await Task.WhenAll(present.Select(file => LookAtFileAsync(client, file.Id, cancellationToken)));
-                _mods[mod.Id] = ModLoaderDetection.Combine(Together(kinds), mod.Title + "\n" + string.Join("\n", present.Select(file => file.Words)));
-                found?.Invoke(mod.Id);
-            }));
-            Save();
+                await Task.WhenAll(batch.Where(mod => files.ContainsKey(mod.Id)).Select(async mod =>
+                {
+                    OnlineModFile[] present = [.. files[mod.Id].Where(file => !file.Archived)];
+                    if (present.Length == 0) present = [.. files[mod.Id]];
+                    ModLoaderKind[] kinds = await Task.WhenAll(present.Select(file => LookAtFileAsync(client, file.Id, cancellationToken)));
+                    _mods[mod.Id] = ModLoaderDetection.Combine(Together(kinds), mod.Title + "\n" + string.Join("\n", present.Select(file => file.Words)));
+                    found?.Invoke(mod.Id);
+                }));
+            }
+            finally { Save(); }
         }
     }
 

@@ -257,6 +257,8 @@ public sealed partial class OnlinePage
         AutomationProperties.SetName(OnlineDownloadOptionsButton, T("Common.DownloadOptions"));
         SetOnlineHint(OnlineDownloadOptionsButton, T("OnlineFilters.DownloadOptionsHint"));
 
+        ApplyOnlineEffZoneButton();
+
         string sort = OnlineSortName(page.SortMode);
         SetOnlineHint(OnlineSortComboBox, T("OnlineFilters.SortHint", sort));
         OnlineSortChangedDot.Visibility = page.SortMode != DefaultOnlineSortMode ? Visibility.Visible : Visibility.Collapsed;
@@ -267,9 +269,9 @@ public sealed partial class OnlinePage
         AutomationProperties.SetName(OnlineActiveFiltersPanel, T("OnlineFilters.ActiveName"));
         AutomationProperties.SetName(OnlineSearchTextBox, T("OnlineLibrary.SearchThisPageByCharacterMod"));
 
-        SetOnlineHint(OnlinePrevPageButton, page.HasPreviousPage
+        SetOnlineHint(OnlinePrevPageButton, page.HasPreviousPage && !ShowsOnlineZone
             ? T("OnlineFilters.PreviousPageHint", page.CurrentPage - 1, page.TotalPages) : T("Localization.PreviousPage"));
-        SetOnlineHint(OnlineNextPageButton, page.HasNextPage
+        SetOnlineHint(OnlineNextPageButton, page.HasNextPage && !ShowsOnlineZone
             ? T("OnlineFilters.NextPageHint", page.CurrentPage + 1, page.TotalPages) : T("Localization.NextPage"));
         SetOnlineHint(RefreshOnlineButton, T("Localization.RefreshOnlineModList"));
         SetOnlineHint(OnlineListLayoutButton, T("OnlineCards.ListView"));

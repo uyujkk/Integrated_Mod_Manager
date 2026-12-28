@@ -908,7 +908,8 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         DetectedModShortcut[] visible = current is null ? [] : _shortcuts.VisibleShortcuts();
         string? empty = current is null ? (_modOptions.Length == 0 ? T("Overlay.EmptyNoEnabledMods") : T("ShortcutPanel.SelectAMod"))
             : !currentEnabled ? T("Overlay.ModNotEnabled", current.Label)
-            : visible.Length == 0 ? T("ShortcutPanel.NoBindingsTitle") : null;
+            : visible.Length > 0 ? null
+            : _shortcuts.Detected.Count > 0 ? T("ShortcutPanel.BindingsThatCannotBeSentAre", _shortcuts.Detected.Count) : T("ShortcutPanel.NoBindingsTitle");
         _emptyText!.Text = empty ?? string.Empty;
         string listSignature = $"{currentEnabled}|{empty}";
         if (_bindings.SequenceEqual(visible) && listSignature == _listSignature) return;
