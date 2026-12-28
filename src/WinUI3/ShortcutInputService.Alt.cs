@@ -12,7 +12,8 @@ internal sealed partial class ShortcutInputService
         private readonly nint window;
         private readonly ushort side;
         private readonly SubclassProc callback;
-        private bool lifted, released;
+        private bool lifted, released, hadPointer;
+        private ScreenPoint pointer;
         public bool Ready { get; }
 
         public AltReleaseMonitor(nint window, ushort side)
@@ -30,9 +31,13 @@ internal sealed partial class ShortcutInputService
             return packet;
         }
 
+        /// <summary>Alt is down again though the keys need it up: its keyboard repeats it, and it was not let go.</summary>
+        public bool IsBack => lifted && !released && IsKeyDown(side);
+
         /// <summary>Alt's release, to go out in one piece with the keys: held down, the keyboard presses Alt again every 30 ms or so.</summary>
         public Input Lift()
         {
+            if (!lifted) hadPointer = GetCursorPos(out pointer);
             lifted = true;
             return AltInput(up: true);
         }
@@ -44,6 +49,22 @@ internal sealed partial class ShortcutInputService
             {
                 if (Ready) Listen(1, 0);
                 RemoveWindowSubclass(window, callback, 84);
+            }
+        }
+
+        /// <summary>
+        /// While Alt was up the game turned the view with the mouse and put the pointer in the middle of its window. It goes back
+        /// to where the user had it, on the overlay, until the game leaves it there.
+        /// </summary>
+        public async Task PutPointerBackAsync()
+        {
+            if (!lifted || released || !hadPointer) return;
+            for (int look = 0, still = 0; look < 16 && still < 4 && IsKeyDown(side); look++)
+            {
+                bool there = GetCursorPos(out ScreenPoint now) && Math.Abs(now.X - pointer.X) < 3 && Math.Abs(now.Y - pointer.Y) < 3;
+                still = there ? still + 1 : 0;
+                if (!there) SetCursorPos(pointer.X, pointer.Y);
+                await Task.Delay(15);
             }
         }
 
@@ -63,6 +84,9 @@ internal sealed partial class ShortcutInputService
         private static bool Listen(uint flags, nint target)
             => RegisterRawInputDevices([new RawInputDevice { UsagePage = 1, Usage = 6, Flags = flags, Target = target }], 1, Marshal.SizeOf<RawInputDevice>());
 
+        [StructLayout(LayoutKind.Sequential)] private struct ScreenPoint { public int X, Y; }
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out ScreenPoint point);
+        [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
         [StructLayout(LayoutKind.Sequential)] private struct RawKeyboard
         {
             public RawHeader Header;

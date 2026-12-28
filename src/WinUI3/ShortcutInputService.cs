@@ -47,18 +47,19 @@ internal sealed partial class ShortcutInputService : IDisposable
 
     /// <summary>
     /// Sends the keys and throws, with the report, when Windows rejected their release: a key the caller relies on, such
-    /// as the loader's reload key, is then not taken for sent (external review P2-16).
+    /// as the loader's reload key, is then not taken for sent (external review P2-16). <paramref name="arrived"/> tells when the
+    /// loader has the key: under a held Alt it is then up at once, and until then it is pressed again.
     /// </summary>
     public async Task SendCompletelyAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
-        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English, nint pointerWindow = 0)
+        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English, nint pointerWindow = 0, Func<bool>? arrived = null)
     {
-        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language, pointerWindow);
+        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language, pointerWindow, arrived);
         if (!released) throw new InvalidOperationException(report);
     }
 
     // Released: every key pressed was released as well.
     private async Task<(string Report, bool Released)> SendWithResultAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
-        ShortcutInputMode mode, string language, nint pointerWindow = 0)
+        ShortcutInputMode mode, string language, nint pointerWindow = 0, Func<bool>? arrived = null)
     {
         if (busy) throw new InvalidOperationException(T(language, "ShortcutInput.Busy"));
         if (lifetime.IsCancellationRequested) throw new OperationCanceledException();
@@ -133,12 +134,23 @@ internal sealed partial class ShortcutInputService : IDisposable
             pressed.AddRange(sendKeys.Take((int)downSent - lift.Length));
             if (downSent != down.Length)
                 throw new InvalidOperationException(T(language, "ShortcutInput.InputRejected", downSent, down.Length, lastError));
-            long until = Environment.TickCount64 + Math.Clamp(holdMilliseconds, 60, 2000);
+            bool watched = pointer is not null && arrived is not null;
+            long until = Environment.TickCount64 + (watched ? 900 : Math.Clamp(holdMilliseconds, 60, 2000)), again = Environment.TickCount64 + 130;
             while (Environment.TickCount64 < until)
             {
-                await Task.Delay(20, lifetime.Token);
+                await Task.Delay(watched ? 5 : 20, lifetime.Token);
+                if (watched && arrived!()) break;
                 if (!Matches(target) || GetForegroundWindow() != target.Handle)
                     throw new InvalidOperationException(T(language, "ShortcutInput.FocusChanged"));
+                // EFF takes its key only with Alt up, and the keyboard may have brought Alt back before EFF looked.
+                if (watched && Environment.TickCount64 >= again)
+                {
+                    Input[] press = [.. up, pointer!.Lift(), .. down.Skip(lift.Length)];
+                    if (SendInput((uint)press.Length, press, Marshal.SizeOf<Input>()) != press.Length)
+                        throw new InvalidOperationException(T(language, "ShortcutInput.InputRejected", 0, press.Length, Marshal.GetLastWin32Error()));
+                    again = Environment.TickCount64 + 130;
+                }
+                else if (watched && pointer!.IsBack) SendInput(1, [pointer.Lift()], Marshal.SizeOf<Input>());
                 keyStateObserved = keyStateObserved == true || plan.Keys.All(k => (GetAsyncKeyState(k) & 0x8000) != 0);
             }
             report = keyStateObserved == true
@@ -171,6 +183,7 @@ internal sealed partial class ShortcutInputService : IDisposable
                     report = T(language, "ShortcutInput.ReleaseRejected");
                     failure = report;
                 }
+                else await pointer.PutPointerBackAsync();
             }
             WriteInputDiagnostic(new { Utc = DateTimeOffset.UtcNow, TargetPid = target.ProcessId,
                 Mode = mode.ToString(), Keys = plan.Keys.Select(k => $"0x{k:X2}").ToArray(),

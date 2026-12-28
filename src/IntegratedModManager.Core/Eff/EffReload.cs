@@ -44,6 +44,13 @@ public static partial class EffReload
 
     public static string LogBeside(string anchor) => Path.Combine(Path.GetDirectoryName(anchor) ?? string.Empty, "eff_log.txt");
 
+    /// <summary>How long EFF's log is now, for <see cref="HasBegunAReload"/>.</summary>
+    public static long LogLength(string anchor) => LengthOf(LogBeside(anchor));
+
+    /// <summary>EFF's log says something of a reload since it had this length: the key arrived.</summary>
+    public static bool HasBegunAReload(string anchor, long from)
+        => ReadFrom(LogBeside(anchor), LogLength(anchor) < from ? 0 : from).Contains("[DEMAND-F10-", StringComparison.Ordinal);
+
     /// <summary>
     /// Sends the key and waits for EFF's answer. With <paramref name="again"/> the key goes out up to twice more while EFF's log
     /// says nothing of a reload: while the user holds Alt, the keyboard's own repeats of it can hide the key.
