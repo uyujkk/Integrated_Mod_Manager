@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Presets;
 
 namespace IntegratedModManager.Core.Eff;
@@ -16,7 +17,7 @@ public enum EffReloadStatus
     NoAnswer,
     KeyNotSent,
 
-    /// <summary>The game holds a file of the Mod open, so its folder could not be taken out for a moment.</summary>
+    /// <summary>The Mod could not be taken out for a moment: another program holds its mod.ini, or its link.</summary>
     FolderInUse
 }
 
@@ -29,13 +30,16 @@ public sealed record EffReloadResult(EffReloadStatus Status, string? Detail, IRe
 /// what EFF answered and not a guess.
 /// <para>
 /// On its reload key EFF keeps the values it has in memory for a Mod that was there before, whatever state.ini says. Only
-/// a Mod it did not have reads the file. New values therefore take two reloads: one with the Mod's folder under a name
-/// EFF passes over, and one with it back and the values written.
+/// a Mod it did not have reads the file. New values therefore take two reloads: one with the Mod out of its sight, and one
+/// with it back and the values written. Its mod.ini gets another name for that, which is also how EFF Mod Manager turns a
+/// Mod off: the folder itself cannot be renamed while the game has the character's textures open. A link is renamed itself,
+/// so that nothing changes in the library.
 /// </para>
 /// </summary>
 public static partial class EffReload
 {
     public const string HoldPrefix = ".imm-hold-";
+    public const string HeldName = EffModManifest.FileName + ".imm-hold";
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
 
     public static string LogBeside(string anchor) => Path.Combine(Path.GetDirectoryName(anchor) ?? string.Empty, "eff_log.txt");
@@ -61,8 +65,8 @@ public static partial class EffReload
 
     /// <summary>
     /// Has EFF read the values of Mods it has loaded: see the class. <paramref name="written"/> are the state files with the
-    /// values; they are checked, and written again if EFF saved over them, while the folders are out of its sight. The
-    /// folders are back under their names whatever happens.
+    /// values; they are checked, and written again if EFF saved over them, while the Mods are out of its sight. Everything has
+    /// its name back whatever happens.
     /// </summary>
     public static async Task<EffReloadResult> ReadValuesAgainAsync(string anchor, IReadOnlyList<ModPersistentFileEdit> written,
         Func<CancellationToken, Task> sendKey, TimeSpan? timeout = null, CancellationToken cancellationToken = default, TimeSpan? poll = null)
@@ -71,36 +75,45 @@ public static partial class EffReload
         string[] folders = [.. written.Select(edit => TopFolder(modsRoot, edit.Path)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(Directory.Exists)];
         if (folders.Length == 0) return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
-        var held = new List<(string Folder, string Hold)>();
+        var held = new List<(string Path, string Hold)>();
         try
         {
             foreach (string folder in folders)
             {
-                string hold = Path.Combine(modsRoot, HoldPrefix + Path.GetFileName(folder));
-                if (Directory.Exists(hold) || !await MoveAsync(folder, hold, cancellationToken)) return new(EffReloadStatus.FolderInUse, Path.GetFileName(folder), []);
-                held.Add((folder, hold));
+                (string Path, string Hold)[] parts = DirectoryLinkDeployment.IsDirectoryLink(folder)
+                    ? [(folder, Path.Combine(modsRoot, HoldPrefix + Path.GetFileName(folder)))]
+                    : [.. EffModManifest.FindRoots(folder).Select(root => (Path.Combine(root, EffModManifest.FileName), Path.Combine(root, HeldName)))];
+                foreach ((string path, string hold) in parts)
+                {
+                    if (!await MoveAsync(path, hold, cancellationToken)) return new(EffReloadStatus.FolderInUse, Path.GetFileName(folder), []);
+                    held.Add((path, hold));
+                }
             }
             EffReloadResult without = await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
             if (without.Status != EffReloadStatus.Confirmed) return without;
             foreach (ModPersistentFileEdit edit in written)
             {
-                (string folder, string hold) = held.FirstOrDefault(pair => string.Equals(pair.Folder, TopFolder(modsRoot, edit.Path), StringComparison.OrdinalIgnoreCase));
-                if (hold is null) continue;
-                string state = Path.Combine(hold, Path.GetRelativePath(folder, edit.Path));
+                if (TopFolder(modsRoot, edit.Path) is not { } folder) continue;
+                (string link, string hold) = held.FirstOrDefault(pair => string.Equals(pair.Path, folder, StringComparison.OrdinalIgnoreCase));
+                string state = link is null ? edit.Path : Path.Combine(hold, Path.GetRelativePath(folder, edit.Path));
                 if (!File.Exists(state) || !(await File.ReadAllBytesAsync(state, cancellationToken)).AsSpan().SequenceEqual(edit.UpdatedBytes))
                     await File.WriteAllBytesAsync(state, edit.UpdatedBytes, cancellationToken);
             }
         }
         finally
         {
-            foreach ((string folder, string hold) in held) await MoveAsync(hold, folder, CancellationToken.None);
+            var missing = new List<string>();
+            foreach ((string path, string hold) in held)
+                if (!await MoveAsync(hold, path, CancellationToken.None)) missing.Add(hold);
+            // Never report a successful reload while any manifest is still set aside.
+            if (missing.Count > 0) throw new IOException(string.Join(Environment.NewLine, missing));
         }
         return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
     }
 
     /// <summary>
-    /// Puts back folders a stopped run left under the other name, so a Mod is never missing for good. One whose name is
-    /// taken again stays; both are then the user's to look at.
+    /// Puts back what a stopped run left under the other name, so a Mod is never missing for good. One whose name is taken
+    /// again stays; both are then the user's to look at.
     /// </summary>
     public static int Recover(string modsRoot)
     {
@@ -111,6 +124,13 @@ public static partial class EffReload
             string folder = Path.Combine(modsRoot, Path.GetFileName(hold)[HoldPrefix.Length..]);
             if (Directory.Exists(folder)) continue;
             Directory.Move(hold, folder);
+            recovered++;
+        }
+        foreach (string hold in Directory.EnumerateFiles(modsRoot, HeldName, new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).ToArray())
+        {
+            string path = Path.Combine(Path.GetDirectoryName(hold)!, EffModManifest.FileName);
+            if (File.Exists(path)) continue;
+            File.Move(hold, path);
             recovered++;
         }
         return recovered;
@@ -156,7 +176,8 @@ public static partial class EffReload
         {
             try
             {
-                Directory.Move(from, to);
+                if (File.Exists(from)) File.Move(from, to);
+                else Directory.Move(from, to);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

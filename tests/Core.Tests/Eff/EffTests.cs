@@ -364,13 +364,17 @@ public sealed class EffTests : IDisposable
         string log = Path.Combine(_root, "plugin", "eff_log.txt");
         File.WriteAllText(log, "[DEMAND-F10-COMMIT] an old one\n");
         Mod(Deployed(), state: State("$style=2\n"));
+        // The game has the textures of a character on the screen open, and shares them for renaming, as EFF does.
+        Directory.CreateDirectory(Path.Combine(Deployed(), "textures"));
+        File.WriteAllText(Path.Combine(Deployed(), "textures", "body.dds"), "a picture");
+        using var open = new FileStream(Path.Combine(Deployed(), "textures", "body.dds"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         byte[] wanted = File.ReadAllBytes(Path.Combine(Deployed(), "state.ini"));
         var seen = new List<string>();
         Task Key(CancellationToken _)
         {
             seen.Add(string.Join(",", EffModManifest.FindRoots(Path.Combine(_root, "plugin", "mods")).Select(Path.GetFileName)));
             // A game that saves its old value over the file as the Mod leaves.
-            if (seen.Count == 1) File.WriteAllText(Path.Combine(_root, "plugin", "mods", EffReload.HoldPrefix + "Coat", "state.ini"), State("$style=0\n"));
+            if (seen.Count == 1) File.WriteAllText(Path.Combine(_root, "plugin", "mods", "Coat", "state.ini"), State("$style=0\n"));
             File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n");
             return Task.CompletedTask;
         }
@@ -395,6 +399,51 @@ public sealed class EffTests : IDisposable
         Directory.Move(Deployed(), Path.Combine(_root, "plugin", "mods", EffReload.HoldPrefix + "Coat"));
         Assert.Equal(1, EffReload.Recover(Path.Combine(_root, "plugin", "mods")));
         Assert.True(Directory.Exists(Deployed()));
+        File.Move(Path.Combine(Deployed(), "mod.ini"), Path.Combine(Deployed(), EffReload.HeldName));
+        Assert.Equal(1, EffReload.Recover(Path.Combine(_root, "plugin", "mods")));
+        Assert.True(File.Exists(Path.Combine(Deployed(), "mod.ini")));
+    }
+
+    [Fact]
+    public void AModWhoseTexturesTheGameHasOpenIsRemovedAndPutBack()
+    {
+        Install();
+        string mods = Path.Combine(_root, "plugin", "mods"), library = Directory.CreateDirectory(Path.Combine(_root, "library")).FullName;
+        Mod(Deployed());
+        Directory.CreateDirectory(Path.Combine(Deployed(), "textures", "deep"));
+        string picture = Path.Combine(Deployed(), "textures", "deep", "body.dds");
+        File.WriteAllText(picture, "a picture");
+        string before = ModInstallTransactions.StateOf(Deployed());
+        string backup = ModInstallTransactions.Create(Path.Combine(_root, "kept"), "Disable", "eff", mods, library, [Deployed()]);
+        using (new FileStream(picture, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.Throws<IOException>(() => Directory.Move(Deployed(), Deployed("Other")));
+            Assert.Equal(new TargetRemoval(true, null), ModInstallTransactions.RemoveAsBackedUp(backup, Deployed()));
+            Assert.Empty(Directory.GetFileSystemEntries(mods));
+        }
+        ModInstallTransactions.Rollback(backup, ModInstallTransactions.ReadManifest(backup), mods, library);
+        Assert.Equal(before, ModInstallTransactions.StateOf(Deployed()));
+
+        // An undo while it is open, and a program that shares nothing: then all of it stays.
+        using (new FileStream(picture, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            ModInstallTransactions.Rollback(backup, ModInstallTransactions.ReadManifest(backup), mods, library);
+        Assert.Equal(["Coat"], Directory.GetFileSystemEntries(mods).Select(Path.GetFileName));
+        using (new FileStream(picture, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<Exception>(() => ModInstallTransactions.RemoveAsBackedUp(backup, Deployed()));
+        Assert.Equal(before, ModInstallTransactions.StateOf(Deployed()));
+        Assert.Equal(["Coat"], Directory.GetFileSystemEntries(mods).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void AModLeftAsideIsOutOfEffsSight()
+    {
+        Install();
+        string mods = Path.Combine(_root, "plugin", "mods"), library = Directory.CreateDirectory(Path.Combine(_root, "library")).FullName;
+        Mod(Deployed());
+        string backup = ModInstallTransactions.Create(Path.Combine(_root, "kept"), "Disable", "eff", mods, library, [Deployed()]);
+        TargetRemoval removal = ModInstallTransactions.RemoveAsBackedUp(backup, Deployed(), _ => throw new IOException("in use"));
+        Assert.True(removal.Removed && Directory.Exists(removal.LeftAt));
+        Assert.Empty(EffModManifest.FindLoaded(mods));
     }
 
     [Theory]
