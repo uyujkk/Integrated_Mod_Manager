@@ -38,6 +38,8 @@
             <Setter Property="IsItemClickEnabled" Value="False" />
         </Style>
 
+        <!-- The lists are locked for the moment a Mod is enabled or read again; fading every row would flicker. The toolbar's progress bar shows longer work. -->
+        <x:Double x:Key="ListViewItemDisabledThemeOpacity">1</x:Double>
         <Style x:Key="AppListViewItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />

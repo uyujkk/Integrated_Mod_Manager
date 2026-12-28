@@ -165,7 +165,7 @@ public sealed partial class WorkspacePage
 
     private void OnFirstLevelSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        SelectCharacter(FirstLevelListView.SelectedItem as FirstLevelFolderItem);
+        if (!_showingListsReadAgain) SelectCharacter(FirstLevelListView.SelectedItem as FirstLevelFolderItem);
     }
 
     private void OnFirstLevelSearchTextChanged(object sender, TextChangedEventArgs e)
@@ -747,8 +747,9 @@ public sealed partial class WorkspacePage
         }
     }
 
-    // The scan is WorkspaceService's (stage J finish, step 7b); the page clears its lists and details first, redraws the
-    // characters once they are in, and selects the previous character and Mod again.
+    // The scan is WorkspaceService's (stage J finish, step 7b). Reading the shown folder again leaves everything in place
+    // until the scan is in and then changes only what differs, so that nothing flickers. For another folder the page
+    // clears its lists and details first, redraws the characters once they are in, and selects the previous ones again.
     internal async Task RefreshListsAsync()
     {
         using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.Refresh, _services.Workspace.Characters.All.Sum(first => first.Children.Count));
@@ -759,7 +760,10 @@ public sealed partial class WorkspacePage
             FindDescendantScrollViewer(FirstLevelListView)?.VerticalOffset ?? 0);
         string? previousMod = _services.Workspace.CurrentModPath;
         string? previousCategory = (_services.Workspace.Characters.Selected)?.Path;
-        _modIniReferencedImagesCache.Clear();
+        bool keepShown = _services.Workspace.Characters.All.Count > 0
+            && string.Equals(_loadedFirstLevelSourceDir, scanSourceDir, StringComparison.OrdinalIgnoreCase);
+        bool charactersRedrawn = true;
+        if (!keepShown) _modIniReferencedImagesCache.Clear();
         WorkspaceScanResult? result = await _services.Workspace.ScanAsync(
             cleared: () =>
             {
@@ -780,8 +784,10 @@ public sealed partial class WorkspacePage
                 HideWorkspaceScanError();
                 _loadedFirstLevelSourceDir = scanSourceDir;
                 timing?.SetCounts(_services.Workspace.Characters.All.Sum(first => first.Children.Count));
-                ApplyFirstLevelFilter();
-            });
+                if (keepShown) charactersRedrawn = ShowListsReadAgain();
+                else ApplyFirstLevelFilter();
+            },
+            keepShown);
         if (result is null)
         {
             if (!_services.Workspace.IsScanning) _pendingRefreshScrollSnapshot = null;
@@ -797,7 +803,8 @@ public sealed partial class WorkspacePage
 
         FirstCountTextBlock.Text = result.CharacterCount.ToString();
         SecondCountTextBlock.Text = result.ModCount.ToString();
-        if (_services.Workspace.Characters.Visible.Count > 0)
+        if (keepShown) RefreshRepositoryCountsV4();
+        else if (_services.Workspace.Characters.Visible.Count > 0)
         {
             if (_services.Workspace.Characters.ShowsAll) ShowAllCharacters();
             else SelectFirstLevelByPath(previousCategory);
@@ -805,12 +812,58 @@ public sealed partial class WorkspacePage
             if (_services.Workspace.Characters is { Selected: null, ShowsAll: false }) FirstLevelListView.SelectedIndex = 0;
         }
 
-        if (scrollSnapshot is { } snapshot
+        if (charactersRedrawn && scrollSnapshot is { } snapshot
             && RepositoryWorkspacePolicy.ShouldRestoreCharacterScrollOffset(
                 snapshot.SourceDir, Paths.Source, snapshot.Search, FirstLevelSearchTextBox.Text, snapshot.Offset))
         {
             QueueRestoreFirstLevelScrollOffset(snapshot.Offset);
         }
+    }
+
+    private bool _showingListsReadAgain;
+
+    // The folder shown was read again: the rows that are still there stay, with their pictures, the selection and the
+    // place in the list. Returns whether the character list was drawn anew and lost its place.
+    private bool ShowListsReadAgain()
+    {
+        CharacterListViewModel characters = _services.Workspace.Characters;
+        string? characterPath = characters.Selected?.Path, modPath = _services.Workspace.CurrentModPath;
+        _modIniReferencedImagesCache.Clear();
+        bool redrawn = false;
+        void OnChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+            => redrawn |= args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset;
+        characters.Visible.CollectionChanged += OnChanged;
+        _showingListsReadAgain = true;
+        FirstLevelFolderItem? character;
+        try
+        {
+            characters.ApplyFilter(FirstLevelSearchTextBox.Text, gently: true);
+            character = characters.ShowsAll ? null : characters.FindVisible(characterPath);
+            FirstLevelListView.SelectedItem = character;
+        }
+        finally
+        {
+            _showingListsReadAgain = false;
+            characters.Visible.CollectionChanged -= OnChanged;
+        }
+        if (character is null && !characters.ShowsAll)
+        {
+            // The character is gone or hidden by the search: the first one shown takes its place.
+            if (characters.Visible.Count > 0) FirstLevelListView.SelectedIndex = 0;
+            else SelectCharacter(null);
+            return redrawn;
+        }
+
+        characters.Selected = character;
+        _services.Workspace.SecondLevelItems.Update(characters.ShowsAll ? characters.All.SelectMany(item => item.Children) : character!.Children);
+        RefreshRepositoryModView(gently: true);
+        // Its state, files or bindings may be new. Another Mod was selected already when this one is gone.
+        if (GetSelectedSecondLevelItem() is { } mod) ApplySecondLevelSelectionState(mod, preserveStatus: true);
+        else if (modPath is not null) ApplySecondLevelSelectionState(null, preserveStatus: true);
+        UpdateCharacterHeaderActions();
+        RefreshAllCharactersButton();
+        RefreshShownRowsV4();
+        return redrawn;
     }
 
     // A page made after the scan (stage J finish, step 7b) draws what it found: the counts, the characters and the first
@@ -1269,6 +1322,8 @@ public sealed partial class WorkspacePage
         }
     }
 
+    private string? _shownPreviewStamp;
+
     private async Task<bool> SetPreviewImageAsync(string? imagePath, int requestVersion, bool updateCoverImage = true)
     {
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
@@ -1284,15 +1339,21 @@ public sealed partial class WorkspacePage
             return false;
         }
 
-        BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(imagePath);
-        if (requestVersion != _previewImageRequestVersion)
+        // The same picture stays as it is; drawing it anew would flicker.
+        string stamp = ImageService.StampOf(imagePath);
+        if (PreviewImage.Source is null || _shownPreviewStamp != stamp)
         {
-            return false;
+            BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(imagePath);
+            if (requestVersion != _previewImageRequestVersion)
+            {
+                return false;
+            }
+            (PreviewImage.Source, _shownPreviewStamp) = (bitmap, stamp);
         }
 
         _repositoryShownPreviewPath = imagePath;
-        PreviewImage.Source = bitmap;
-        if (updateCoverImage && GetSelectedSecondLevelItem() is { } selected) selected.CoverImageSource = bitmap;
+        if (updateCoverImage && GetSelectedSecondLevelItem() is { } selected && (selected.CoverImageSource is null || selected.CoverStamp != stamp))
+            (selected.CoverStamp, selected.CoverDecodeWidth, selected.CoverImageSource) = (stamp, 0, PreviewImage.Source);
         PreviewHintTextBlock.Visibility = Visibility.Collapsed;
         UpdateRepositoryPreviewCaption(GetSelectedSecondLevelItem());
         return true;

@@ -125,6 +125,7 @@ public sealed partial class ConvertPage : UserControl
         ConvertRepositoryPicker.Visibility = sources.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         _filling = false;
         string? there = _services.Eff.Repository?.SourcePath;
+        string language = _services.Language.Current.ToString();
         List<ConvertItem> items = [];
         if (source is not null)
         {
@@ -137,13 +138,18 @@ public sealed partial class ConvertPage : UserControl
                     return found.Categories.SelectMany(category => category.Mods).Where(mod => EffModManifest.Read(mod.ModPath) is null)
                         .Select(mod => new ConvertItem(mod.ModPath, [.. mod.Files])).ToList();
                 });
-                await Task.Run(() => MarkThere(items, there));
+                await Task.Run(() =>
+                {
+                    MarkThere(items, there);
+                    foreach (ConvertItem item in items) item.Stamp = language + "|" + string.Join('|', item.Files.Select(file => file + "?" + File.GetLastWriteTimeUtc(file).Ticks));
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { AppLog.LogApplicationIssue("List the Mods to convert", ex); }
         }
         if (scan != _scan) return;
         HashSet<string> chosen = [.. Chosen.Select(item => item.Path)];
-        _items = items;
+        // What is as it was keeps its row, its picture and its details, so that coming back does not draw the list anew.
+        _items = RepositoryRefresh.Keep([.. _items], items, item => item.Path + "|" + item.Stamp, (shown, found) => shown.IsThere = found.IsThere);
         ShowStates();
         FillFilter();
         Filter(chosen);
@@ -176,8 +182,8 @@ public sealed partial class ConvertPage : UserControl
         chosen ??= [.. Chosen.Select(item => item.Path)];
         bool all = ConvertFilterBox.SelectedIndex == 1;
         _filling = true;
-        _shown.ReplaceAll(_items.Where(item => (all || !item.IsThere) && RepositoryWorkspacePolicy.MatchesQuery(item.Name, item.Character, ConvertSearchBox.Text)));
-        foreach (ConvertItem item in _shown.Where(item => chosen.Contains(item.Path))) ConvertList.SelectedItems.Add(item);
+        _shown.Update(_items.Where(item => (all || !item.IsThere) && RepositoryWorkspacePolicy.MatchesQuery(item.Name, item.Character, ConvertSearchBox.Text)));
+        foreach (ConvertItem item in _shown.Where(item => chosen.Contains(item.Path) && !ConvertList.SelectedItems.Contains(item))) ConvertList.SelectedItems.Add(item);
         _filling = false;
         ConvertEmptyText.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ConvertEmptyText.Text = Source is null ? T("Convert.NoRepository") : _items.Count == 0 ? T("Convert.NoMods") : ConvertSearchBox.Text.Trim().Length > 0 ? T("RepositoryWorkspace.NoMatchingModsTryAnotherSearch") : T("Convert.AllDone");

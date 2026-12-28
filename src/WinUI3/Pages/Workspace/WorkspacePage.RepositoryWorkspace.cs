@@ -946,7 +946,8 @@ public sealed partial class WorkspacePage
         })) _repositoryRefreshQueued = false;
     }
 
-    internal void RefreshRepositoryModView()
+    // Gently after the shown folder was read again: the rows that stay are not drawn anew.
+    internal void RefreshRepositoryModView(bool gently = false)
     {
         if (!_repositoryV4Ready) return;
         using var timing = _host.MeasureRepositoryUi(RepositoryPerformanceOperation.Filter, _services.Workspace.SecondLevelItems.Count);
@@ -963,7 +964,7 @@ public sealed partial class WorkspacePage
         try
         {
             foreach (var mod in visible) mod.CoverPlaceholder = T("RepositoryWorkspace.NoPreviewImage");
-            _modList.ShowMods(visible);
+            _modList.ShowMods(visible, gently);
             SecondLevelListView.SelectedItem = visible.Contains(_modList.SelectedMod) ? _modList.SelectedMod : null;
             UpdateRepositoryCoverSelectionV4();
         }
@@ -1244,15 +1245,33 @@ public sealed partial class WorkspacePage
         if (sender is FrameworkElement { DataContext: SecondLevelFolderItem mod }) SecondLevelListView.SelectedItem = mod;
     }
 
+    // Rows that stay are not prepared again by the lists: what they show is looked up again here, and changes only when
+    // it is different.
+    private void RefreshShownRowsV4()
+    {
+        for (int index = 0; index < _modList.VisibleMods.Count; index++)
+        {
+            SecondLevelFolderItem mod = _modList.VisibleMods[index];
+            if (SecondLevelListView.ContainerFromIndex(index) is null && _repositoryCoverRepeater?.TryGetElement(index) is null) continue;
+            LoadRepositoryCoverV4(mod);
+            _ = EnsureModSizeAsync(mod);
+            _ = EnsureModShortcutCountAsync(mod);
+        }
+    }
+
     private async void LoadRepositoryCoverV4(SecondLevelFolderItem mod)
     {
         try
         {
             int decode = _modList.View == RepositoryWorkspaceView.Covers ? _coverDecodeWidth : 420;
-            if (mod.CoverImageSource is not null && mod.CoverDecodeWidth >= decode || !_repositoryCoversLoading.Add(mod)) return;
+            if (mod.CoverIsCurrent && mod.CoverImageSource is not null && mod.CoverDecodeWidth >= decode || !_repositoryCoversLoading.Add(mod)) return;
             try
             {
-                if (ModPreviewImagePolicy.GetPreviewCandidates(mod.Files, _host.ImageExtensions).Count == 0) return;
+                if (ModPreviewImagePolicy.GetPreviewCandidates(mod.Files, _host.ImageExtensions).Count == 0)
+                {
+                    if (mod.CoverImageSource is not null) (mod.CoverStamp, mod.CoverImageSource) = (null, null);
+                    return;
+                }
                 IReadOnlySet<string>? iniReferenced = await EnsureModIniReferencedImagesAsync(mod.Path, mod.Files);
                 string? path = ModPreviewImagePolicy.SelectPreviewImage(
                     mod.Files,
@@ -1260,8 +1279,13 @@ public sealed partial class WorkspacePage
                     PreferredLocalPreviewFile(mod.Path),
                     iniReferenced);
                 if (path is null || !File.Exists(path) || new FileInfo(path).Length > ImageService.MaxImageBytes) return;
-                BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(path, decodePixelWidth: decode);
-                (mod.CoverDecodeWidth, mod.CoverImageSource) = (decode, bitmap);
+                string stamp = ImageService.StampOf(path);
+                if (mod.CoverImageSource is null || mod.CoverStamp != stamp || mod.CoverDecodeWidth < decode)
+                {
+                    BitmapImage bitmap = await ImageService.LoadLocalBitmapAsync(path, decodePixelWidth: decode);
+                    (mod.CoverStamp, mod.CoverDecodeWidth, mod.CoverImageSource) = (stamp, decode, bitmap);
+                }
+                mod.CoverIsCurrent = true;
             }
             catch (Exception exception) { _host.LogApplicationIssue("Repository cover", exception); }
             finally { _repositoryCoversLoading.Remove(mod); }
@@ -1446,6 +1470,7 @@ public sealed partial class WorkspacePage
                 if (!string.IsNullOrWhiteSpace(previewPath) && File.Exists(previewPath))
                 {
                     targetMod.CoverImageSource = await ImageService.LoadLocalBitmapAsync(previewPath, decodePixelWidth: 420);
+                    targetMod.CoverStamp = ImageService.StampOf(previewPath);
                 }
 
                 if (string.Equals(GetSelectedSecondLevelItem()?.Path, modPath, StringComparison.OrdinalIgnoreCase))
@@ -1542,6 +1567,7 @@ public sealed partial class WorkspacePage
             RememberLocalPreviewFile(mod.Path, preferredFileName);
             mod.CoverImageSource = PreviewImage.Source
                 ?? await ImageService.LoadLocalBitmapAsync(shown, decodePixelWidth: 420);
+            mod.CoverStamp = ImageService.StampOf(shown);
             if (string.Equals(GetSelectedSecondLevelItem()?.Path, mod.Path, StringComparison.OrdinalIgnoreCase))
             {
                 UpdateRepositoryPreviewCaption(mod);

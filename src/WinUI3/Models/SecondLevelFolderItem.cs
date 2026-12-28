@@ -34,6 +34,19 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
 
     public List<string> Files { get; }
 
+    /// <summary>Takes the files and the state of a newer reading of the same folder; its size is summed again.</summary>
+    public void TakeOver(SecondLevelFolderItem found)
+    {
+        if (!Files.SequenceEqual(found.Files))
+        {
+            Files.Clear();
+            Files.AddRange(found.Files);
+        }
+        State = found.State;
+        SizeBytes = null;
+        CoverIsCurrent = false;
+    }
+
     public string State
     {
         get => _state;
@@ -59,6 +72,12 @@ public sealed class SecondLevelFolderItem : System.ComponentModel.INotifyPropert
         get => _coverSelectionThickness;
         set { if (_coverSelectionThickness == value) return; _coverSelectionThickness = value; Changed(nameof(CoverSelectionThickness)); }
     }
+
+    /// <summary>Which file the cover shows, and which version of it (<see cref="ImageService.StampOf"/>).</summary>
+    public string? CoverStamp { get; set; }
+
+    /// <summary>False after the folder was read again, until the cover was compared with the picture there now.</summary>
+    public bool CoverIsCurrent { get; set; }
 
     /// <summary>How wide the cover was decoded; a larger card loads it anew.</summary>
     public int CoverDecodeWidth { get; set; }

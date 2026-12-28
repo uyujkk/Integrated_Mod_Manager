@@ -143,6 +143,13 @@ internal sealed class ImageService
         return width * height * 4L;
     }
 
+    /// <summary>Tells a picture file from another and from an older version of itself.</summary>
+    public static string StampOf(string path)
+    {
+        var file = new FileInfo(path);
+        return $"{path}|{file.LastWriteTimeUtc.Ticks}|{file.Length}";
+    }
+
     public static async Task<BitmapImage> LoadLocalBitmapAsync(string path, int decodePixelWidth = 0)
     {
         using var file = ImageFileReadPolicy.OpenRead(path);

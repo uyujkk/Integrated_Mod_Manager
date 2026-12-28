@@ -99,14 +99,20 @@ internal sealed partial class WorkspaceService(AppServices services)
     /// Scans the repository's Mod folder into <see cref="Characters"/>. <paramref name="cleared"/> runs once the old
     /// lists are cleared, <paramref name="loaded"/> once the new ones are in (the workspace page redraws there); the
     /// result line follows. Returns null when the paths are not usable or a newer scan replaced this one.
+    /// With <paramref name="keepShown"/> the same folder is read again: its lists stay until the new ones are in, and
+    /// what is still there keeps its entry.
     /// </summary>
-    public async Task<WorkspaceScanResult?> ScanAsync(Action? cleared = null, Action? loaded = null)
+    public async Task<WorkspaceScanResult?> ScanAsync(Action? cleared = null, Action? loaded = null, bool keepShown = false)
     {
         _scanCancellation?.Cancel();
         int generation = ++_scanGeneration;
-        Characters.All.Clear();
-        Characters.Visible.Clear();
-        cleared?.Invoke();
+        void Clear()
+        {
+            Characters.All.Clear();
+            Characters.Visible.Clear();
+            cleared?.Invoke();
+        }
+        if (!keepShown) Clear();
 
         string sourceDir = Paths.Source.Trim();
         string targetDir = Paths.Target.Trim();
@@ -114,6 +120,7 @@ internal sealed partial class WorkspaceService(AppServices services)
         // clear it (core review of c11cd84, finding 23).
         if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir))
         {
+            if (keepShown) Clear();
             Status = T("LocalLibrary.ChooseAValidModStorageFolder");
             SetScanning(false);
             return null;
@@ -121,6 +128,7 @@ internal sealed partial class WorkspaceService(AppServices services)
 
         if (!string.IsNullOrWhiteSpace(targetDir) && !Directory.Exists(targetDir))
         {
+            if (keepShown) Clear();
             Status = T("LocalLibrary.TheTargetFolderDoesNotExist");
             SetScanning(false);
             return null;
@@ -143,12 +151,14 @@ internal sealed partial class WorkspaceService(AppServices services)
             if (cancellation.IsCancellationRequested || generation != _scanGeneration
                 || !string.Equals(sourceDir, Paths.Source.Trim(), StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(targetDir, Paths.Target.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
-            Characters.Load(result.Items);
+            Characters.Load(keepShown
+                ? RepositoryRefresh.Keep([.. Characters.All], result.Items, character => character.Path, (shown, found) => shown.TakeOver(found))
+                : result.Items);
             loaded?.Invoke();
             _ = RefreshCharacterFolderAvatarsAsync();
             if (_services.Repositories.Selected is { SourcePath: { Length: > 0 } scannedSource } scanned
                 && string.Equals(Path.GetFullPath(scannedSource).TrimEnd('\\'), Path.GetFullPath(sourceDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                _ = _services.Slots.SeedDefaultSlotsAsync(scanned, result.Items);
+                _ = _services.Slots.SeedDefaultSlotsAsync(scanned, [.. Characters.All]);
             Status = result.Warnings == 0
                 ? T("LocalLibrary.LoadedFirstLevelFoldersAndSecond", Characters.All.Count, result.SecondCount)
                 : T("LocalLibrary.LoadedCategoriesAndModsScanCache", Characters.All.Count, result.SecondCount, result.Warnings);

@@ -72,7 +72,7 @@ internal sealed partial class WorkspaceService
 
         (IReadOnlyList<OnlineCharacterOption> catalog, _) = await GetCharacterAvatarCatalogAsync(repository);
         var bindings = new Dictionary<string, string>(repository.CharacterAvatarBindings ?? [], StringComparer.OrdinalIgnoreCase);
-        item.AvatarImageSource = null;
+        (item.AvatarStamp, item.AvatarImageSource) = (null, null);
         await ApplyCharacterAvatarAsync(item, CharacterFolderAvatars.Resolve(item.Path, catalog, bindings), _characterAvatarCancellation.Token);
     }
 
@@ -80,6 +80,8 @@ internal sealed partial class WorkspaceService
     {
         try
         {
+            string? stamp = avatar.FilePath is { } file ? File.Exists(file) ? ImageService.StampOf(file) : null : avatar.ImageUrl;
+            if (stamp is not null && stamp == item.AvatarStamp && item.AvatarImageSource is not null) return;
             BitmapImage? bitmap = avatar switch
             {
                 { FilePath: { } path } => await ImageService.LoadLocalBitmapAsync(path, CharacterAvatarDecodeWidth),
@@ -88,7 +90,7 @@ internal sealed partial class WorkspaceService
             };
             if (!cancellationToken.IsCancellationRequested)
             {
-                item.AvatarImageSource = bitmap;
+                (item.AvatarStamp, item.AvatarImageSource) = (stamp, bitmap);
                 _avatarLoaded(item);
             }
         }

@@ -14,6 +14,8 @@ public sealed partial class PluginsPage : UserControl
     private bool _loading;
     // The plugin that is being installed, updated, cleaned or removed; one at a time.
     private string? _busy;
+    // How much each plugin takes, as last measured: a card made anew shows it at once.
+    private readonly Dictionary<string, long> _sizes = [];
 
     internal PluginsPage(AppServices services)
     {
@@ -106,11 +108,10 @@ public sealed partial class PluginsPage : UserControl
         if (installed is null) status.Text = T("Plugins.DownloadSize", OnlineDownloadService.FormatFileSize(offer!.File.Size));
         else
         {
-            status.Text = T("Plugins.Installed", installed.Version);
             Button clean = Add("PluginClean", T("Plugins.Clean"), false, () => CleanAsync(installed));
-            clean.Visibility = Visibility.Collapsed;
             ToolTipService.SetToolTip(clean, T("Plugins.CleanHint"));
             Add("PluginRemove", T("Plugins.Remove"), false, () => RemoveAsync(installed));
+            ShowSize(installed, status, clean, _sizes.GetValueOrDefault(installed.Id));
             _ = ShowSizeAsync(installed, status, clean);
         }
 
@@ -121,14 +122,20 @@ public sealed partial class PluginsPage : UserControl
         return card;
     }
 
+    private void ShowSize(PluginInfo plugin, TextBlock status, Button clean, long bytes)
+    {
+        status.Text = bytes > 0 ? T("Plugins.InstalledSize", plugin.Version, OnlineDownloadService.FormatFileSize(bytes)) : T("Plugins.Installed", plugin.Version);
+        ToolTipService.SetToolTip(status, bytes > 0 ? _services.Plugins.DataFolder(plugin.Id) : null);
+        clean.Visibility = bytes > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async Task ShowSizeAsync(PluginInfo plugin, TextBlock status, Button clean)
     {
         try
         {
-            if (await _services.Plugins.DataBytesAsync(plugin.Id) is not (> 0 and var bytes)) return;
-            status.Text = T("Plugins.InstalledSize", plugin.Version, OnlineDownloadService.FormatFileSize(bytes));
-            ToolTipService.SetToolTip(status, _services.Plugins.DataFolder(plugin.Id));
-            clean.Visibility = Visibility.Visible;
+            long bytes = await _services.Plugins.DataBytesAsync(plugin.Id);
+            _sizes[plugin.Id] = bytes;
+            ShowSize(plugin, status, clean, bytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.LogApplicationIssue("Measure a plugin's files", ex); }
     }

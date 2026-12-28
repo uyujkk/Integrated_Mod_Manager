@@ -220,7 +220,11 @@ public sealed partial class UpdatesPage : UserControl
             showFailed.Visibility = Visibility.Collapsed;
             UpdatesCheckInfoBar.IsOpen = true;
         }
-        else if (failed > 0 && state != ModUpdateCheckState.Checking)
+        else if (state == ModUpdateCheckState.Checking)
+        {
+            // What the last check said stays until this one is done: closing and opening it would move the page twice.
+        }
+        else if (failed > 0)
         {
             UpdatesCheckInfoBar.Severity = InfoBarSeverity.Warning;
             UpdatesCheckInfoBar.Title = T("Updates.ModChecksFailedPleaseRetry", failed);
@@ -233,9 +237,11 @@ public sealed partial class UpdatesPage : UserControl
         {
             UpdatesCheckInfoBar.IsOpen = false;
         }
-        UpdatesStatusDetailsPanel.Visibility = UpdatesCheckInfoBar.IsOpen || UpdatesCheckProgressBar.Visibility == Visibility.Visible
-            ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesStatusDetailsPanel.Visibility = UpdatesCheckInfoBar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private IReadOnlyList<TrackedModRow>? _shownTracked;
+    private string? _shownTrackedLook;
 
     // Tracked Mods: filters, search and order come from the view model; the repeater only builds visible rows.
     private void RenderTrackedMods()
@@ -262,6 +268,12 @@ public sealed partial class UpdatesPage : UserControl
         LayoutTrackedModsToolbar();
 
         IReadOnlyList<TrackedModRow> visible = ViewModel.VisibleTrackedMods;
+        // The same rows stay: building them anew flickers and loads their pictures again.
+        // Their buttons also depend on whether the Mod is being replaced, still there, and in one of the repositories.
+        string look = $"{_services.Language.Current}|{_services.Appearance.ThemeKey}|{entries.Count == 0}|"
+            + string.Join('|', visible.Select(row => $"{ViewModel.IsReplacing(row.Path)}{Directory.Exists(row.Path)}{_services.Tracking.RepositoryHolding(row.Path) is not null}"));
+        if (_shownTracked is { } shown && _shownTrackedLook == look && shown.SequenceEqual(visible)) return;
+        (_shownTracked, _shownTrackedLook) = (visible, look);
         TrackedModsRepeater.ItemTemplate ??= new DelegateElementFactory(item => CreateTrackedModRow((TrackedModRow)item));
         TrackedModsRepeater.ItemsSource = visible;
 
@@ -496,11 +508,13 @@ public sealed partial class UpdatesPage : UserControl
         ViewModel.ModUpdateIntervalIndex = ModUpdateIntervalComboBox.SelectedIndex;
     }
 
+    private List<DownloadTaskItem>? _shownHistory;
+    private string? _shownHistoryLook;
+
     // Download history: finished, failed and canceled downloads. Running ones are followed in the
     // navigation's task flyout, so the view only points there.
     private void RenderDownloadHistory()
     {
-        _downloadTaskCards.Clear();
         IList<DownloadTaskItem> tasks = _services.Downloads.Tasks;
         DownloadTaskItem[] finished = [.. tasks.Where(item => DownloadProgressPolicy.IsTerminal(item.State))];
         _downloadHistoryIds.Clear();
@@ -528,6 +542,17 @@ public sealed partial class UpdatesPage : UserControl
         DownloadHistoryFilterSegmented.Visibility = finished.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         List<DownloadTaskItem> visible = [.. finished.Where(task => UpdatesListPolicy.Matches(task.State, ViewModel.HistoryFilter))];
+        // The same rows stay and only say what is new: this runs whenever any download changes.
+        string look = $"{_services.Language.Current}|{_services.Appearance.ThemeKey}|{finished.Length == 0}|{string.Join('|', visible.Select(task => task.State))}";
+        if (_shownHistory is { } shown && _shownHistoryLook == look && shown.SequenceEqual(visible))
+        {
+            foreach (DownloadTaskItem task in visible)
+                if (_downloadTaskCards.TryGetValue(task.Id, out DownloadTaskCardView? view))
+                    DownloadTaskViews.Refresh(task, view, _services.Language, _services.Downloads.IsRetryBlocked());
+            return;
+        }
+        (_shownHistory, _shownHistoryLook) = (visible, look);
+        _downloadTaskCards.Clear();
         DownloadHistoryRepeater.ItemTemplate ??= new DelegateElementFactory(item => CreateDownloadHistoryRow((DownloadTaskItem)item));
         DownloadHistoryRepeater.ItemsSource = visible;
         if (finished.Length == 0)

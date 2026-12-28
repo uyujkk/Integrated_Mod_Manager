@@ -130,8 +130,9 @@
                                 <TextBlock x:Name="ConvertModulesTitle" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
                                 <Button x:Name="ConvertCheckButton" Grid.Column="1" Click="OnCheckClicked" Style="{StaticResource SecondaryButtonStyle}" />
                                 <Button x:Name="ConvertManageButton" Grid.Column="2" Click="OnManageClicked" Style="{StaticResource SecondaryButtonStyle}" />
+                                <!-- Lies in the gap below instead of taking a row, so nothing moves when it comes and goes. -->
+                                <ProgressBar x:Name="ConvertModulesBar" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Margin="0,0,0,-6" Visibility="Collapsed" />
                             </Grid>
-                            <ProgressBar x:Name="ConvertModulesBar" Visibility="Collapsed" />
                             <TextBlock x:Name="ConvertModulesText" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                             <StackPanel x:Name="ConvertModules" Spacing="6" />
                             <TextBlock x:Name="ConvertStorageText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />

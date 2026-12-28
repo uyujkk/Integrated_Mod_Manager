@@ -73,4 +73,26 @@ public sealed class BatchObservableCollectionTests
         collection.CollectionChanged += (_, _) => { };
         collection.ReplaceAll([1]); Assert.Equal(1, Assert.Single(collection));
     }
+    [Fact]
+    public void AFewChangesKeepTheOtherRows()
+    {
+        var collection = new BatchObservableCollection<int>(); collection.ReplaceAll([1, 2, 3, 4]);
+        List<NotifyCollectionChangedAction> actions = [];
+        collection.CollectionChanged += (_, e) => actions.Add(e.Action);
+        Assert.False(collection.Update([1, 2, 3, 4])); Assert.Empty(actions);
+        Assert.True(collection.Update([0, 1, 3, 4, 5])); Assert.Equal([0, 1, 3, 4, 5], collection);
+        Assert.Equal([NotifyCollectionChangedAction.Remove, NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Add], actions);
+        Assert.Throws<ArgumentNullException>(() => collection.Update(null!));
+    }
+    [Theory]
+    [InlineData(new[] { 4, 3, 2, 1 })] [InlineData(new[] { 7, 8 })] [InlineData(new int[0])] [InlineData(new[] { 1, 1, 2, 3, 4 })]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 })]
+    public void OtherOrdersAndManyChangesMakeOneReset(int[] values)
+    {
+        var collection = new BatchObservableCollection<int>(); collection.ReplaceAll([1, 2, 3, 4]);
+        List<NotifyCollectionChangedAction> actions = [];
+        collection.CollectionChanged += (_, e) => actions.Add(e.Action);
+        Assert.True(collection.Update(values)); Assert.Equal(values, collection);
+        Assert.Equal([NotifyCollectionChangedAction.Reset], actions);
+    }
 }

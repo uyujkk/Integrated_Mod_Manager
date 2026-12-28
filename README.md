@@ -96,7 +96,7 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 - **Online cards name the loader:** Endfield Mods are marked EFF or EFMI, with a warning before one goes to the wrong repository; the **EFF zone** gathers the EFF ones.
 - **Start as administrator:** turned on in Settings, the manager no longer has to be restarted by hand for Endfield.
 - **Copies keep your settings:** the .ini files you changed are kept when a Mod is disabled and put back when it is enabled again, in every game.
-- **Fixes:** scroll bars no longer cover buttons, the Online page no longer goes blank when the category changes, and the Downloads list no longer closes itself.
+- **Fixes:** scroll bars no longer cover buttons, the Online page no longer goes blank when the category changes, the Repositories page stays still during a refresh, and the Downloads list no longer closes itself.
 
 EFF's author warns that using it may get an account banned. Try it with a second account first.
 

@@ -26,6 +26,9 @@ public sealed class ConvertItem(string path, List<string> files) : INotifyProper
 
     public bool ImageAsked { get; set; }
 
+    /// <summary>The language and the versions of its files the row was made from; another one makes a new row.</summary>
+    public string Stamp { get; set; } = string.Empty;
+
     public ImageSource? Image
     {
         get => _image;

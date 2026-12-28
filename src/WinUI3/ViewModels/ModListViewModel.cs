@@ -46,9 +46,11 @@ public sealed partial class ModListViewModel : ObservableObject
     public void MarkCatalogChanged() => CatalogRevision++;
 
     /// <summary>Shows these Mods and records which catalog they came from.</summary>
-    public void ShowMods(IEnumerable<SecondLevelFolderItem> visible)
+    /// <param name="gently">The same Mods were read again: the rows that stay are not drawn anew.</param>
+    public void ShowMods(IEnumerable<SecondLevelFolderItem> visible, bool gently = false)
     {
-        VisibleMods.ReplaceAll(visible);
+        if (gently) VisibleMods.Update(visible);
+        else VisibleMods.ReplaceAll(visible);
         ViewRevision = CatalogRevision;
     }
 
