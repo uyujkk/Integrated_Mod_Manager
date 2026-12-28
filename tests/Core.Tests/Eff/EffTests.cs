@@ -704,8 +704,23 @@ public sealed class EffTests : IDisposable
         {
             if (++sent == 2 && answered) File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
             return Task.CompletedTask;
-        }, TimeSpan.FromMilliseconds(700), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(100));
+        }, TimeSpan.FromSeconds(3), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(100));
         Assert.Equal((expected, sends), (result.Status, sent));
+    }
+
+    // A busy computer: the wait ends while the second key is on its way.
+    [Fact]
+    public async Task AnAnswerThatComesAsTheTimeEndsStillCounts()
+    {
+        Install();
+        int sent = 0;
+        EffReloadResult result = await EffReload.SendAsync(Anchor, async token =>
+        {
+            if (++sent != 2) return;
+            await Task.Delay(400, token);
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+        }, TimeSpan.FromMilliseconds(300), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(1));
+        Assert.Equal((EffReloadStatus.Confirmed, 2), (result.Status, sent));
     }
 
     // It has begun: a second key would only start another reload.

@@ -76,7 +76,8 @@ public static partial class EffReload
             try { await sendKey(cancellationToken); }
             catch (Exception ex) when (ex is not OperationCanceledException) { return new(EffReloadStatus.KeyNotSent, ex.Message, []); }
         }
-        return new(EffReloadStatus.NoAnswer, null, []);
+        // The last key may have gone out just before the time was up, with its answer already there.
+        return Answer(ReadFrom(log, LengthOf(log) < from ? 0 : from)) ?? new(EffReloadStatus.NoAnswer, null, []);
     }
 
     /// <summary>
