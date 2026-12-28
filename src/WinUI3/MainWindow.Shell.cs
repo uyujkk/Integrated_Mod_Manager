@@ -375,26 +375,44 @@ public sealed partial class MainWindow
         }
     }
 
-    // Opening the pane in the wide layout is the user's choice and is remembered; the narrower
-    // layouts close it themselves, which is not.
-    private bool _applyingPaneState;
-
-    private void OnShellNavigationDisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args)
+    // Only the menu button is the user's choice, and it is remembered in the wide layout. The control also opens the pane
+    // by itself when the window gets wide; that used to be saved as the choice and is put back instead.
+    private void OnShellNavigationLoaded(object sender, RoutedEventArgs e)
     {
-        if (args.DisplayMode != NavigationViewDisplayMode.Expanded) return;
-        _applyingPaneState = true;
-        sender.IsPaneOpen = !_shell.NavigationCollapsed;
-        _applyingPaneState = false;
+        ShellNavigationView.Loaded -= OnShellNavigationLoaded;
+        if (FindNamed<Button>(ShellNavigationView, "TogglePaneButton") is { } toggle) toggle.Click += OnShellNavigationToggleClicked;
+        ApplyNavigationChoice();
     }
 
-    private void OnShellNavigationPaneToggled(NavigationView sender, object args)
+    private void OnShellNavigationToggleClicked(object sender, RoutedEventArgs e)
     {
-        if (_applyingPaneState || sender.DisplayMode != NavigationViewDisplayMode.Expanded) return;
-        bool collapsed = !sender.IsPaneOpen;
-        if (collapsed == _shell.NavigationCollapsed) return;
-        _shell.NavigationCollapsed = collapsed;
+        if (ShellNavigationView.DisplayMode != NavigationViewDisplayMode.Expanded) return;
+        _shell.NavigationCollapsed = !_shell.NavigationCollapsed;
+        ApplyNavigationChoice();
         UpdateShellLayout();
         SaveShellConfig();
+    }
+
+    private void OnShellNavigationDisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) => ApplyNavigationChoice();
+
+    private void OnShellNavigationPaneToggled(NavigationView sender, object args) => ApplyNavigationChoice();
+
+    // Later: the control may still be opening or closing the pane, and a click on the menu button is told about after it.
+    private void ApplyNavigationChoice() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_services.IsClosing || ShellNavigationView.DisplayMode != NavigationViewDisplayMode.Expanded) return;
+        if (ShellNavigationView.IsPaneOpen == _shell.NavigationCollapsed) ShellNavigationView.IsPaneOpen = !_shell.NavigationCollapsed;
+    });
+
+    private static T? FindNamed<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T found && found.Name == name) return found;
+            if (FindNamed<T>(child, name) is { } inner) return inner;
+        }
+        return null;
     }
 
     // The title bar search box is the entry to the Ctrl+K palette, which has the search itself.

@@ -45,13 +45,15 @@
                 </Grid>
             </TitleBar>
 
-            <!-- Left navigation like Windows Settings: labelled from 1440 px wide (unless the user
-                 collapsed it), icons below that. Item names are the old button names, so they keep
+            <!-- Left navigation like Windows Settings: icons, or labels from 1440 px wide once
+                 the user opened it. Item names are the old button names, so they keep
                  their automation ids. Downloads opens a flyout instead of a page. -->
             <NavigationView
                 x:Name="ShellNavigationView"
                 Grid.Row="1"
                 PaneDisplayMode="Auto"
+                IsPaneOpen="False"
+                Loaded="OnShellNavigationLoaded"
                 IsBackButtonVisible="Collapsed"
                 IsSettingsVisible="False"
                 IsTitleBarAutoPaddingEnabled="False"

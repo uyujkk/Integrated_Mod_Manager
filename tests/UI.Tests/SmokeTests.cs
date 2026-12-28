@@ -90,6 +90,36 @@ public sealed class SmokeTests
         app.AssertNoErrors();
     }
 
+    // The control opens its pane by itself in a wide window, which was saved as if the user had opened it.
+    [Fact]
+    public void Navigation_StaysClosedUntilTheUserOpensIt()
+    {
+        using AppSession app = AppSession.Configured().Start();
+        bool IsOpen() => app.Find("DashboardNavButton").BoundingRectangle.Width > 2 * app.Find("DashboardNavButton").BoundingRectangle.Height;
+        app.Resize(1000, 800);
+        app.Resize(1600, 900);
+        Assert.False(IsOpen());
+        app.Restart();
+        app.Resize(1600, 900);
+        Assert.False(IsOpen());
+        Assert.NotEqual(true, app.ReadSaved()["NavigationExpanded"]?.GetValue<bool>());
+
+        AppSession.Invoke(app.Find("TogglePaneButton"));
+        app.WaitForSaved(shell => shell["NavigationExpanded"]?.GetValue<bool>() == true, "the opened navigation");
+        Thread.Sleep(600);
+        Assert.True(IsOpen());
+        app.Restart();
+        app.Resize(1000, 800);
+        app.Resize(1600, 900);
+        Assert.True(IsOpen());
+
+        AppSession.Invoke(app.Find("TogglePaneButton"));
+        app.WaitForSaved(shell => shell["NavigationExpanded"] is null, "the closed navigation");
+        Thread.Sleep(600);
+        Assert.False(IsOpen());
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void Navigation_EveryPageOpensWithoutErrors()
     {
