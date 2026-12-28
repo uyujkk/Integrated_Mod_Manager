@@ -681,7 +681,7 @@ public sealed partial class WorkspacePage
         RefreshAllCharactersButton();
         UpdateCoverSizeButton();
         RepositoryModTitleTextBlock.Text = ModListTitle();
-        _repositoryModSearch!.PlaceholderText = T(_services.Workspace.Characters.ShowsAll ? "RepositoryWorkspace.SearchMods" : "RepositoryWorkspace.SearchThisCharacterSMods");
+        _repositoryModSearch!.PlaceholderText = ModSearchHint();
         if (_localTagsButton is not null) _localTagsButton.Content = T("Common.Tags");
         AutomationProperties.SetName(_repositoryModSearch, T("RepositoryWorkspace.SearchMods"));
         FirstLevelSearchTextBox.PlaceholderText = T("RepositoryWorkspace.SearchCharacters");
@@ -1324,12 +1324,7 @@ public sealed partial class WorkspacePage
     {
         int shortcuts = mod is null ? 0 : ModShortcutCount(mod);
         if (ShortcutTab is not null) ShortcutTab.Header = shortcuts > 0 ? T("Common.Shortcuts") + " · " + shortcuts : T("Common.Shortcuts");
-        _repositoryInfoKeys?.SetValue(TextBlock.TextProperty, shortcuts switch
-        {
-            0 => T("RepositoryWorkspace.InfoNone"),
-            1 => T("RepositoryWorkspace.ShortcutCountOne"),
-            _ => T("RepositoryWorkspace.ShortcutCount", shortcuts)
-        });
+        _repositoryInfoKeys?.SetValue(TextBlock.TextProperty, shortcuts == 0 ? T("RepositoryWorkspace.InfoNone") : T("RepositoryWorkspace.InfoSlots", shortcuts));
     }
 
     private void UpdateRepositoryInfoSlots(int slots, string? current)

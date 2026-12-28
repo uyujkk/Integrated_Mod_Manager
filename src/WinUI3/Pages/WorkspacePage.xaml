@@ -395,6 +395,7 @@
                                                                 <TextBlock FontWeight="SemiBold" MaxLines="1" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
                                                                 <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind DetailLineVisibility, Mode=OneWay}">
                                                                     <TextBlock Style="{StaticResource CaptionTextStyle}" Text="{x:Bind CharacterText, Mode=OneWay}" Visibility="{x:Bind CharacterVisibility, Mode=OneWay}" VerticalAlignment="Center" />
+                                                                    <TextBlock Style="{StaticResource CaptionTextStyle}" Text="{x:Bind KeysText, Mode=OneWay}" VerticalAlignment="Center" />
                                                                     <ItemsRepeater ItemsSource="{x:Bind Tags, Mode=OneWay}">
                                                                         <ItemsRepeater.Layout>
                                                                             <StackLayout Orientation="Horizontal" Spacing="4" />
@@ -407,7 +408,6 @@
                                                                             </DataTemplate>
                                                                         </ItemsRepeater.ItemTemplate>
                                                                     </ItemsRepeater>
-                                                                    <TextBlock Style="{StaticResource CaptionTextStyle}" Text="{x:Bind KeysText, Mode=OneWay}" VerticalAlignment="Center" />
                                                                 </StackPanel>
                                                             </StackPanel>
                                                             <TextBlock

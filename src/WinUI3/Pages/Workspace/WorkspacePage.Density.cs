@@ -75,13 +75,17 @@ public sealed partial class WorkspacePage
         _coverSizeButton.Visibility = _modList.View == RepositoryWorkspaceView.Covers ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(_coverSizeButton, T("RepositoryWorkspace.CoverSize"));
         ToolTipService.SetToolTip(_coverSizeButton, T("RepositoryWorkspace.CoverSize"));
+        ArrangeModCard();
     }
 
     // The state chips lie left of the search while that leaves it room; the switch for several Mods is then in the heading.
     private void ArrangeModCard()
     {
         if (_localSearchRow is null || ModCard.ActualWidth <= 0) return;
-        bool wide = ModCard.ActualWidth >= 660;
+        // 150 for typing, and what the buttons beside it take in this language.
+        double needed = WidthOf(RepositoryStateChipsPanel) + ModCardGrid.ColumnSpacing + 150 + ModCard.Padding.Left + ModCard.Padding.Right + 2
+            + _localSearchRow.Children.OfType<Button>().Where(button => button.Visibility == Visibility.Visible).Sum(button => WidthOf(button) + _localSearchRow.ColumnSpacing);
+        bool wide = ModCard.ActualWidth >= needed;
         if (wide == _modCardWide) return;
         _modCardWide = wide;
         Place(RepositoryStateRow, wide ? 1 : 2, 0, wide ? 1 : 2);
@@ -113,6 +117,7 @@ public sealed partial class WorkspacePage
         else PopulateSecondLevelList(character);
         UpdateCharacterHeaderActions();
         RefreshAllCharactersButton();
+        _repositoryModSearch?.SetValue(TextBox.PlaceholderTextProperty, ModSearchHint());
     }
 
     private void RefreshAllCharactersButton()
@@ -124,6 +129,8 @@ public sealed partial class WorkspacePage
         AllCharactersCountTextBlock.Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         AutomationProperties.SetName(AllCharactersButton, T("RepositoryWorkspace.AllCharacters") + " · " + count);
     }
+
+    private string ModSearchHint() => T(_services.Workspace.Characters.ShowsAll ? "RepositoryWorkspace.SearchMods" : "RepositoryWorkspace.SearchThisCharacterSMods");
 
     private string ModListTitle() => _services.Workspace.Characters.ShowsAll ? T("RepositoryWorkspace.AllCharacters")
         : _services.Workspace.Characters.Selected is { } role ? role.Name : T("RepositoryWorkspace.ModFiles");

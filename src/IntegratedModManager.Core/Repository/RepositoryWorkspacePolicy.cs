@@ -165,18 +165,23 @@ public static class RepositoryWorkspacePolicy
 
     /// <summary>
     /// Cards keep the minimum of their size and stretch to fill the row (up to eight). The picture is 16:9 across the
-    /// whole card, but the card is never higher than the view, so a short window still shows a whole row.
+    /// whole card, but the card is never higher than the view, so a short window still shows a whole row; it then holds
+    /// more and narrower cards instead of pictures with empty sides.
     /// </summary>
     public static RepositoryCoverGrid CoverGrid(double viewerWidth, double viewerHeight, RepositoryCoverSize size = RepositoryCoverSize.Medium)
     {
         double width = double.IsFinite(viewerWidth) ? viewerWidth : 0;
         double height = double.IsFinite(viewerHeight) ? viewerHeight : 0;
         double gallery = Math.Max(140, width - 24);
-        double smallest = size switch { RepositoryCoverSize.Small => 200, RepositoryCoverSize.Large => 480, _ => 320 };
+        double smallest = size switch { RepositoryCoverSize.Small => 200, RepositoryCoverSize.Large => 440, _ => 280 };
         int columns = Math.Clamp((int)Math.Floor((gallery + 8) / (smallest + 8)), 1, 8);
-        double card = Math.Floor((gallery - (columns - 1) * 8) / columns);
-        double itemHeight = Math.Min(Math.Round((card - 14) * 9 / 16) + CoverTextHeight, Math.Max(140, height - 8));
-        return new(gallery, columns, Math.Min(smallest, gallery), itemHeight, itemHeight - CoverTextHeight, card);
+        double highest = Math.Max(140, height - 8);
+        double Card(int count) => Math.Floor((gallery - (count - 1) * 8) / count);
+        double Height(double card) => Math.Round((card - 14) * 9 / 16) + CoverTextHeight;
+        int natural = columns;
+        while (columns < 8 && Height(Card(columns)) > highest && Card(columns + 1) >= 200) columns++;
+        double card = Card(columns), itemHeight = Math.Min(Height(card), highest);
+        return new(gallery, columns, columns > natural ? card - 8 : Math.Min(smallest, gallery), itemHeight, itemHeight - CoverTextHeight, card);
     }
 
     public static ModListEmptyKind EmptyKind(int totalMods, int visibleMods, bool hasCharacter)

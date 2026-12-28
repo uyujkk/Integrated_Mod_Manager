@@ -338,7 +338,7 @@ public sealed partial class ConvertPage : UserControl
             AddModule(Plugins.Text(plugin.Name), plugin.Version.ToString(), newer is not null ? T("Convert.HasNewer") : _offers is null ? T("Convert.NotChecked") : T("Convert.UpToDate"), newer is not null, update);
             IReadOnlyList<PluginModule>? modules = _modules.GetValueOrDefault(plugin.Id);
             foreach (PluginModule module in modules ?? [])
-                AddModule(module.Name, module.Version.Length > 0 ? module.Version : "—", module.Version.Length == 0 ? T("Convert.FirstTime", module.Newest) : module.Newest.Length > 0 ? T("Plugins.UpdateTo", module.Newest) : T("Convert.UpToDate"), module.Newest.Length > 0, null, inner: true);
+                AddModule(module.Name, module.Version.Length > 0 ? module.Version : "—", module.Version.Length == 0 ? T("Convert.FirstTime", module.Newest) : module.Newest.Length > 0 ? T("Plugins.UpdateTo", module.Newest) : char.IsAsciiDigit(module.Version[0]) ? T("Convert.UpToDate") : string.Empty, module.Newest.Length > 0, null, inner: true);
             // Newer versions also come by themselves with the next conversion.
             if (modules?.Any(module => module.Newest.Length > 0) == true)
                 ConvertModules.Children.Add(Action("ConvertToolsUpdate", T(modules.Any(module => module.Version.Length == 0) ? "Convert.GetTools" : "Convert.UpdateTools"), () => PrepareAsync(plugin)));
