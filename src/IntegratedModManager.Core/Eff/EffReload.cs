@@ -44,21 +44,30 @@ public static partial class EffReload
 
     public static string LogBeside(string anchor) => Path.Combine(Path.GetDirectoryName(anchor) ?? string.Empty, "eff_log.txt");
 
-    /// <summary>Sends the key once and waits for EFF's answer.</summary>
+    /// <summary>
+    /// Sends the key and waits for EFF's answer. With <paramref name="again"/> the key goes out up to twice more while EFF's log
+    /// says nothing of a reload: while the user holds Alt, the keyboard's own repeats of it can hide the key.
+    /// </summary>
     public static async Task<EffReloadResult> SendAsync(string anchor, Func<CancellationToken, Task> sendKey, TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default, TimeSpan? poll = null)
+        CancellationToken cancellationToken = default, TimeSpan? poll = null, TimeSpan? again = null)
     {
         string log = LogBeside(anchor);
         long from = LengthOf(log);
         try { await sendKey(cancellationToken); }
         catch (Exception ex) when (ex is not OperationCanceledException) { return new(EffReloadStatus.KeyNotSent, ex.Message, []); }
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        int repeats = 0;
         while (clock.Elapsed < (timeout ?? DefaultTimeout))
         {
-            await Task.Delay(poll ?? TimeSpan.FromMilliseconds(150), cancellationToken);
+            await Task.Delay(poll ?? TimeSpan.FromMilliseconds(50), cancellationToken);
             // A shorter file is a new one: EFF starts another when it is full.
             if (LengthOf(log) < from) from = 0;
-            if (Answer(ReadFrom(log, from)) is { } answer) return answer;
+            string gained = ReadFrom(log, from);
+            if (Answer(gained) is { } answer) return answer;
+            if (again is not { } pause || repeats == 2 || clock.Elapsed < pause * (repeats + 1) || gained.Contains("[DEMAND-F10-", StringComparison.Ordinal)) continue;
+            repeats++;
+            try { await sendKey(cancellationToken); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return new(EffReloadStatus.KeyNotSent, ex.Message, []); }
         }
         return new(EffReloadStatus.NoAnswer, null, []);
     }
@@ -69,12 +78,12 @@ public static partial class EffReload
     /// its name back whatever happens.
     /// </summary>
     public static async Task<EffReloadResult> ReadValuesAgainAsync(string anchor, IReadOnlyList<ModPersistentFileEdit> written,
-        Func<CancellationToken, Task> sendKey, TimeSpan? timeout = null, CancellationToken cancellationToken = default, TimeSpan? poll = null)
+        Func<CancellationToken, Task> sendKey, TimeSpan? timeout = null, CancellationToken cancellationToken = default, TimeSpan? poll = null, TimeSpan? again = null)
     {
         string modsRoot = Path.TrimEndingDirectorySeparator(EffStateEngine.ModsRoot(anchor));
         string[] folders = [.. written.Select(edit => TopFolder(modsRoot, edit.Path)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(Directory.Exists)];
-        if (folders.Length == 0) return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
+        if (folders.Length == 0) return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll, again);
         var held = new List<(string Path, string Hold)>();
         try
         {
@@ -89,7 +98,7 @@ public static partial class EffReload
                     held.Add((path, hold));
                 }
             }
-            EffReloadResult without = await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
+            EffReloadResult without = await SendAsync(anchor, sendKey, timeout, cancellationToken, poll, again);
             if (without.Status != EffReloadStatus.Confirmed) return without;
             foreach (ModPersistentFileEdit edit in written)
             {
@@ -108,7 +117,7 @@ public static partial class EffReload
             // Never report a successful reload while any manifest is still set aside.
             if (missing.Count > 0) throw new IOException(string.Join(Environment.NewLine, missing));
         }
-        return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll);
+        return await SendAsync(anchor, sendKey, timeout, cancellationToken, poll, again);
     }
 
     /// <summary>

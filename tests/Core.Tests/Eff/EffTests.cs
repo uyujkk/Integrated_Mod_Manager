@@ -654,4 +654,72 @@ public sealed class EffTests : IDisposable
         using (new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)) Assert.True(EffInstallation.IsRunning(Anchor));
         Assert.False(EffInstallation.IsRunning(Anchor));
     }
+
+    [Fact]
+    public void ASwitchStepsThroughItsValuesWithoutItsKey()
+    {
+        string cycle = ModShortcutScanner.ParseText(Ini).Single(item => item.Section == "KeyStyle").Cycle;
+        Assert.Equal("$style=0,1,2", cycle);
+        ModPersistentValue Now(string variable, string value) => new("mod.ini", variable, @"$\eff\coat\" + variable[1..], value) { StateFile = "whole" };
+        string? Next(string at) => EffSwitch.Next(cycle, [Now("$other", "7"), Now("$style", at)])?.Single().Value;
+        Assert.Equal(["1", "2", "0", null], new[] { "0", "1.0", "2", "5" }.Select(Next));
+        // Not told apart, or not there: the key has to do it.
+        Assert.Null(EffSwitch.Next(cycle, [Now("$style", "0"), Now("$style", "1")]));
+        Assert.Null(EffSwitch.Next(cycle, []));
+
+        IReadOnlyList<ModPersistentValue> both = EffSwitch.Next("$a=0,1\n$b=1,0", [Now("$b", "1"), Now("$a", "0")])!;
+        Assert.Equal([("$a", "1"), ("$b", "0")], both.Select(value => (value.Variable, value.Value)));
+        // Only these are written, not the file a slot keeps.
+        Assert.All(both, value => Assert.Null(value.StateFile));
+    }
+
+    [Theory]
+    [InlineData("type=cycle\n$a=0,1\nlabel=hat", "$a=0,1")]
+    [InlineData("type=cycle\n$a=0,1\n$b=2,3", "$a=0,1\n$b=2,3")]
+    [InlineData("type=cycle\n$a=0,1\n$b=2,3,4", "")]
+    [InlineData("type=cycle\n$a=0,1\ncondition=$b == 1", "")]
+    [InlineData("type=cycle\n$a=0,$b", "")]
+    [InlineData("type=hold\n$a=0,1", "")]
+    [InlineData("type=toggle\n$a=1", "")]
+    public void OnlyPlainSwitchesAreSetByValue(string body, string expected) => Assert.Equal(expected, EffSwitch.Read(body.Split('\n')));
+
+    [Theory]
+    [InlineData("CTRL+COMMA", 0xBC)]
+    [InlineData("CTRL+LEFTBRACKET", 0xDB)]
+    public void EffsNamesOfKeysCanBeSent(string key, int code)
+    {
+        Assert.True(ShortcutKeyPlan.TryCreate(key, out ShortcutKeyPlan? plan));
+        Assert.Equal([(ushort)0x11, (ushort)code], plan!.Keys);
+    }
+
+    // Held down, the keyboard repeats Alt, which can hide the reload key from EFF.
+    [Theory]
+    [InlineData(false, 3, EffReloadStatus.NoAnswer)]
+    [InlineData(true, 2, EffReloadStatus.Confirmed)]
+    public async Task AHiddenReloadKeyGoesOutAgain(bool answered, int sends, EffReloadStatus expected)
+    {
+        Install();
+        int sent = 0;
+        EffReloadResult result = await EffReload.SendAsync(Anchor, _ =>
+        {
+            if (++sent == 2 && answered) File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(700), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(100));
+        Assert.Equal((expected, sends), (result.Status, sent));
+    }
+
+    // It has begun: a second key would only start another reload.
+    [Fact]
+    public async Task AReloadThatHasBegunGetsNoSecondKey()
+    {
+        Install();
+        int sent = 0;
+        await EffReload.SendAsync(Anchor, _ =>
+        {
+            sent++;
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-PREPARED] generation=2\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(500), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(50));
+        Assert.Equal(1, sent);
+    }
 }

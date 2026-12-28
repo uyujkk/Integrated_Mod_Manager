@@ -158,7 +158,7 @@ public sealed class ShortcutActionTests
             ArmOnTestWindow(overlay);
             string key = binding.Split(' ')[^1].ToUpperInvariant();
             AutomationElement hair = AppSession.FindIn(overlay, cf => cf.ByControlType(ControlType.Button).And(cf.ByName(key + " · ", FlaUI.Core.Definitions.PropertyConditionFlags.MatchSubstring)), "the binding");
-            Keyboard.Press(VirtualKeyShort.ALT);
+            HeldAlt held = new();
             try
             {
                 hair.Patterns.Invoke.Pattern.Invoke();
@@ -168,12 +168,107 @@ public sealed class ShortcutActionTests
                 Assert.True((GetAsyncKeyState(0x12) & 0x8000) != 0, "Alt must still be down");
                 Assert.DoesNotContain("error:", StatusText(overlay), StringComparison.Ordinal);
             }
-            finally { Keyboard.Release(VirtualKeyShort.ALT); }
+            finally { held.Dispose(); }
             Thread.Sleep(400);
             Assert.Equal([expected, expected], TestTargetWindow.KeysIn(log).Where(line => line.EndsWith(expected[expected.IndexOf('/')..], StringComparison.Ordinal)));
             app.AssertNoErrors();
         }
         finally { File.Delete(log); }
+    }
+
+    // Alt as a hand holds it: the keyboard presses it again every 33 ms. Reported from the game, where every click failed.
+    private sealed class HeldAlt : IDisposable
+    {
+        private readonly CancellationTokenSource _up = new();
+        private readonly Thread _keyboard;
+
+        public HeldAlt()
+        {
+            Keyboard.Press(VirtualKeyShort.ALT);
+            _keyboard = new(() => { while (!_up.Token.WaitHandle.WaitOne(33)) Keyboard.Press(VirtualKeyShort.ALT); });
+            _keyboard.Start();
+            Thread.Sleep(300);
+        }
+
+        public void Dispose()
+        {
+            _up.Cancel();
+            _keyboard.Join();
+            Keyboard.Release(VirtualKeyShort.ALT);
+            _up.Dispose();
+        }
+    }
+
+    // Asked for by a user: in the open world, where Alt shows the pointer, a Mod's keys are the game's too. An EFF switch
+    // clicked then changes by its value; only the reload key reaches the game. Without Alt its key is sent as before.
+    [Fact]
+    public void Overlay_AnEffSwitchClickedWithAltHeldSendsNoneOfItsKeys()
+    {
+        string log = Path.Combine(Path.GetTempPath(), "imm-ui-keys-" + Guid.NewGuid().ToString("N") + ".txt"), plugin = string.Empty;
+        using var done = new CancellationTokenSource();
+        Thread? eff = null;
+        try
+        {
+            using var target = TestTargetWindow.Start(keyLog: log, chords: true);
+            using AppSession app = AppSession.Configured((shell, session) =>
+            {
+                plugin = Path.Combine(session.TestData, "Endfield Game", "plugin");
+                string library = Path.Combine(session.TestData, "EffRepository");
+                foreach (string folder in new[] { Path.Combine(library, "TestCharacter", "Coat"), Path.Combine(plugin, "mods", "Coat") })
+                {
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllText(Path.Combine(folder, "mod.ini"), "[Mod]\nformat=3\nid=Test_Coat\ncontrols=ini\n\n[Constants]\npersist $style=0\n\n[KeyStyle]\nkey=Ctrl+Shift+1\ntype=cycle\n"
+                        + "$style=0,1,2\nlabel=skirt\n\n[ReplaceCoat]\ntarget.path=assets/a.prefab\ntarget.asset=Coat\n");
+                }
+                File.WriteAllText(Path.Combine(plugin, "eff.ini"), "[Hotkeys]\nreload=F10\n");
+                shell["Repositories"]!.AsArray().Add(new JsonObject
+                {
+                    ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = library, ["TargetPath"] = Path.Combine(plugin, "mods"),
+                    ["PersistentUserIniPath"] = Path.Combine(plugin, "eff.ini"), ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield",
+                    ["OnlineCategoryId"] = "42770"
+                });
+                shell["SelectedRepositoryId"] = "ui-eff";
+                shell["CopyDeployments"] = new JsonArray(new JsonObject
+                {
+                    ["RepositoryId"] = "ui-eff", ["SourceRelativePath"] = @"TestCharacter\Coat", ["DeployedPath"] = Path.Combine(plugin, "mods", "Coat"), ["Origin"] = "Copied"
+                });
+            }).Start();
+            string state = Path.Combine(plugin, "mods", "Coat", "state.ini"), style = string.Empty;
+            // EFF's part: it answers each reload key in its log.
+            eff = new(() =>
+            {
+                for (int answered = 0; !done.Token.WaitHandle.WaitOne(30);)
+                    for (int keys = TestTargetWindow.KeysIn(log).Count(line => line.EndsWith("/F10", StringComparison.Ordinal)); answered < keys; answered++)
+                        File.AppendAllText(Path.Combine(plugin, "eff_log.txt"), $"[DEMAND-F10-COMMIT] generation={answered}\n");
+            });
+            eff.Start();
+            Window overlay = OpenOverlay(app);
+            ArmOnTestWindow(overlay);
+            AppSession.ShowOverlayPage(overlay, "OverlayKeysTab");
+            Assert.Equal(app.Text("Eff.WorldKeysNote"), AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayWorldKeysNote"), "the note on the keys").Name);
+            AutomationElement skirt = AppSession.FindIn(overlay, cf => cf.ByControlType(ControlType.Button).And(cf.ByName("Ctrl+Shift+1 · ", PropertyConditionFlags.MatchSubstring)), "the switch");
+            app.Capture("eff-keys-note");
+            string Style() => File.Exists(state) ? File.ReadAllLines(state).LastOrDefault(line => line.StartsWith("$style=", StringComparison.Ordinal)) ?? string.Empty : string.Empty;
+
+            using (new HeldAlt())
+            {
+                skirt.Patterns.Invoke.Pattern.Invoke();
+                skirt.Patterns.Invoke.Pattern.Invoke();
+                WaitUntil(() => (style = Style()) == "$style=2" && StatusText(overlay).Contains(app.Text("Eff.ReloadConfirmed"), StringComparison.Ordinal), $"both steps, {style}, {StatusText(overlay)}");
+            }
+            Assert.True(File.Exists(Path.Combine(plugin, "mods", "Coat", "mod.ini")));
+            Assert.DoesNotContain(TestTargetWindow.KeysIn(log), line => line.EndsWith("/D1", StringComparison.Ordinal) || line.EndsWith("/ShiftKey", StringComparison.Ordinal) || line.EndsWith("/ControlKey", StringComparison.Ordinal));
+
+            skirt.Patterns.Invoke.Pattern.Invoke();
+            WaitUntil(() => TestTargetWindow.KeysIn(log).Contains("Shift, Control/D1"), "the key itself without Alt: " + string.Join(", ", TestTargetWindow.KeysIn(log)));
+            app.AssertNoErrors();
+        }
+        finally
+        {
+            done.Cancel();
+            eff?.Join();
+            File.Delete(log);
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
@@ -413,10 +508,10 @@ public sealed class ShortcutActionTests
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);
 
-    // Picture mode (slots not shown as text only): the overlay's slots are portrait cards of 150 x 200 DIP, and the panel
-    // widens to fit three of them while pictures show, without saving the extra width as the panel's own.
+    // Picture mode (slots not shown as text only): the overlay's slots are portrait cards of 150 x 200 DIP. Asked for by a
+    // user: the panel is as wide as on its other pages, and the cards slide sideways.
     [Fact]
-    public void Overlay_PictureModeShowsLargeSlotCardsAndWidensThePanel()
+    public void Overlay_PictureModeShowsLargeSlotCardsThatSlideInAPanelOfTheSameWidth()
     {
         using AppSession app = AppSession.Configured((shell, session) =>
         {
@@ -432,12 +527,16 @@ public sealed class ShortcutActionTests
         app.Start();
         Window overlay = OpenOverlay(app);
         double scale = GetDpiForWindow(overlay.Properties.NativeWindowHandle.Value) / 96.0;
+        double Width() => overlay.Properties.BoundingRectangle.Value.Width;
+        double width = Width();
         AppSession.ShowOverlayPage(overlay, "OverlayPresetsTab");
 
         AutomationElement? battle = null;
         WaitUntil(() => (battle = overlay.FindAllDescendants(cf => cf.ByName("Battle").And(cf.ByControlType(ControlType.Button)))
             .FirstOrDefault(button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is not null)) is not null, "the Battle picture card");
-        WaitUntil(() => overlay.Properties.BoundingRectangle.Value.Width >= 579 * scale, "the panel widened for pictures");
+        Thread.Sleep(400);
+        Assert.Equal(width, Width());
+        app.Capture("preset-pictures");
         // The picture fills its 150 x 200 card along the edge that limits it (this one is wider than tall).
         var image = battle!.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image))!.Properties.BoundingRectangle.Value;
         Assert.InRange(image.Width, 148 * scale, 151 * scale);
@@ -445,7 +544,14 @@ public sealed class ShortcutActionTests
         // The slot without a picture (the current one, marked with a dot) stays a text button.
         Assert.Contains(overlay.FindAllDescendants(cf => cf.ByName("● Everyday").And(cf.ByControlType(ControlType.Button))),
             button => button.FindFirstDescendant(cf => cf.ByControlType(ControlType.Image)) is null);
-        Assert.Null(app.ReadSaved()["OverlayPlacements"]?.AsArray().FirstOrDefault(placement => (double?)placement!["Width"] > 420));
+
+        double Left() => battle!.Properties.BoundingRectangle.Value.X;
+        double left = Left();
+        Mouse.Position = new System.Drawing.Point((int)(image.X + image.Width / 2), (int)(image.Y + image.Height / 2));
+        Mouse.Scroll(-1);
+        WaitUntil(() => Left() < left - 20, "the cards slid with the wheel");
+        Mouse.Scroll(1);
+        WaitUntil(() => Math.Abs(Left() - left) < 2, "and back");
         app.AssertNoErrors();
     }
 

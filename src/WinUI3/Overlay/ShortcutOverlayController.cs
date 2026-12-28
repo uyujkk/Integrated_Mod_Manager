@@ -911,6 +911,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _listSignature = listSignature;
         _buttonList.Children.Clear();
         if (empty is not null) _buttonList.Children.Add(_emptyLabel!);
+        if (currentEnabled && _bindings.Any(shortcut => shortcut.Cycle.Length > 0)) _buttonList.Children.Add(WorldKeysNote());
         foreach (var shortcut in _bindings)
         {
             if (!_bindingControls.TryGetValue(shortcut, out Button? control))
@@ -922,6 +923,14 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         if (_bindingControls.Count > 768) _bindingControls.Clear();
         _scroll?.ChangeView(null, 0, null, true);
         QueueFit();
+    }
+
+    // Above the switches of an EFF Mod. One converted from a Mod with a menu got keys nobody chose for the open world.
+    private FrameworkElement WorldKeysNote()
+    {
+        var text = new TextBlock { Text = T("Eff.WorldKeysNote"), FontSize = 12, Foreground = TextBrush, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(text, "OverlayWorldKeysNote");
+        return Label(text);
     }
 
     private string _listSignature = string.Empty;
@@ -1508,6 +1517,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         AutomationProperties.SetAutomationId(_slotSwitchOnButton, "OverlaySlotSwitchOnButton");
         panel.Children.Add(_slotSwitchOnButton);
         ScrollGutter.AttachRow(_slotScroll);
+        ScrollGutter.SlideWithWheel(_slotScroll);
         panel.Children.Add(_slotScroll);
         _galleryButton = ActionButton(T("PresetPreview.PickByPicture"), () => _ = _actions.RunAsync("Overlay slot gallery", _actions.ShowSlotGalleryAsync));
         _frameButton = ActionButton(T("PresetPreview.FrameCharacter"), () => _ = _actions.RunAsync("Frame slot preview", _actions.FrameCurrentSlotPictureAsync));
@@ -1527,10 +1537,9 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         _slotSignature = string.Empty;
     }
 
-    // Slot pictures in the overlay: portrait cards, since a framed character is taller than wide. Three cards fit side by
-    // side once the panel is PictureModeWidth wide; it widens to that only while pictures are shown.
-    internal const double SlotPictureWidth = 150, SlotPictureHeight = 200, PictureModeWidth = 580;
-    private bool _slotPicturesShown;
+    // Slot pictures in the overlay: portrait cards, since a framed character is taller than wide. The panel stays as wide as
+    // on its other pages, and the row of cards slides sideways.
+    internal const double SlotPictureWidth = 150, SlotPictureHeight = 200;
 
     // Slots of the Mod chosen in the overlay; rebuilt only when they change.
     private void UpdateSlotSection()
@@ -1542,12 +1551,7 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
         string? relative = _actions.ModRelativePath(modPath);
         ModPersistentSlot? current = _actions.CurrentSlot(slots);
         string signature = $"{switching}|{compactSlots}|{relative}|{current?.Id}|{saved.Length}|" + string.Join(",", slots.Select(slot => slot.Id + slot.Name + slot.PreviewFile));
-        if (signature == _slotSignature)
-        {
-            // The window may be newer than the section (built before the window opened): give it the width again.
-            ApplyPictureWidth();
-            return;
-        }
+        if (signature == _slotSignature) return;
         _slotSignature = signature;
         CurrentSlotId = current?.Id;
 
@@ -1591,7 +1595,5 @@ internal sealed partial class ShortcutOverlayController : IShortcutOverlay
             _slotList.Children.Add(button);
         }
         _slotScroll.MinHeight = anyPreview ? SlotPictureHeight + 60 : 40;
-        _slotPicturesShown = anyPreview;
-        ApplyPictureWidth();
     }
 }

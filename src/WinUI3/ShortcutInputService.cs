@@ -50,9 +50,9 @@ internal sealed partial class ShortcutInputService : IDisposable
     /// as the loader's reload key, is then not taken for sent (external review P2-16).
     /// </summary>
     public async Task SendCompletelyAsync(ShortcutTarget target, ShortcutKeyPlan plan, int holdMilliseconds,
-        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English)
+        ShortcutInputMode mode = ShortcutInputMode.ScanCode, string language = UiLanguagePolicy.English, nint pointerWindow = 0)
     {
-        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language);
+        (string report, bool released) = await SendWithResultAsync(target, plan, holdMilliseconds, mode, language, pointerWindow);
         if (!released) throw new InvalidOperationException(report);
     }
 
@@ -97,6 +97,7 @@ internal sealed partial class ShortcutInputService : IDisposable
             if (!Matches(target) || GetForegroundWindow() != target.Handle)
                 throw new InvalidOperationException(T(language, "ShortcutInput.CannotFocusTarget"));
             ushort[] sendKeys = [.. plan.Keys];
+            Input[] lift = [];
             if (pointerWindow != 0 && IsKeyDown(0x12))
             {
                 // Alt exposes the pointer. Reuse it for Alt chords, otherwise temporarily lift only that side.
@@ -115,12 +116,8 @@ internal sealed partial class ShortcutInputService : IDisposable
                 else
                 {
                     pointer = new AltReleaseMonitor(pointerWindow, alt);
-                    if (!pointer.Ready || !IsKeyDown(alt) || !pointer.Lift())
-                        throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
-                    await Task.Delay(20, lifetime.Token);
-                    if (!IsTargetForeground(target)) throw new InvalidOperationException(T(language, "ShortcutInput.FocusChanged"));
-                    if (HeldModifiers() != 0 || IsKeyDown(0x5B) || IsKeyDown(0x5C) || plan.Keys.Concat(plan.ForbiddenKeys).Any(k => IsKeyDown(k)))
-                        throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+                    if (!pointer.Ready || !IsKeyDown(alt)) throw new InvalidOperationException(T(language, "ShortcutInput.ReleaseKeysFirst"));
+                    lift = [pointer.Lift()];
                 }
             }
             else await WaitForReleaseAsync(target, plan, language);
@@ -129,11 +126,11 @@ internal sealed partial class ShortcutInputService : IDisposable
                 throw new InvalidOperationException(T(language, "ShortcutInput.NumLockNeeded"));
             uint thread = GetWindowThreadProcessId(target.Handle, out _);
             nint layout = GetKeyboardLayout(thread);
-            down = sendKeys.Select(k => KeyInput(k, false, mode, layout)).ToArray();
+            down = [.. lift, .. sendKeys.Select(k => KeyInput(k, false, mode, layout))];
             up = sendKeys.Reverse().Select(k => KeyInput(k, true, mode, layout)).ToArray();
             downSent = SendInput((uint)down.Length, down, Marshal.SizeOf<Input>());
             lastError = downSent == down.Length ? 0 : Marshal.GetLastWin32Error();
-            pressed.AddRange(sendKeys.Take((int)downSent));
+            pressed.AddRange(sendKeys.Take((int)downSent - lift.Length));
             if (downSent != down.Length)
                 throw new InvalidOperationException(T(language, "ShortcutInput.InputRejected", downSent, down.Length, lastError));
             long until = Environment.TickCount64 + Math.Clamp(holdMilliseconds, 60, 2000);
@@ -188,6 +185,16 @@ internal sealed partial class ShortcutInputService : IDisposable
     }
 
     private static string T(string language, string key, params object?[] values) => UiText.Format(language, key, values);
+
+    /// <summary>The window that listens for the release of Alt while a key goes out under it.</summary>
+    public nint PointerWindow { get; set; }
+
+    /// <summary>Waits a moment until at most Alt is held, which shows the game's pointer.</summary>
+    internal static async Task WaitForPointerKeyOnlyAsync()
+    {
+        long until = Environment.TickCount64 + 5000;
+        while (((HeldModifiers() & ~HotkeyChord.Alt) != 0 || IsKeyDown(0x5B) || IsKeyDown(0x5C)) && Environment.TickCount64 < until) await Task.Delay(15);
+    }
 
     /// <summary>A key is held that would change the chord; it goes out once that is let go.</summary>
     public event Action? WaitingForRelease;

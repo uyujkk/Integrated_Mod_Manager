@@ -39,6 +39,16 @@ internal static class ScrollGutter
         Update();
     }
 
+    /// <summary>The mouse wheel slides the row while there is more in that direction; then it moves the page around it.</summary>
+    public static void SlideWithWheel(ScrollViewer row) => row.PointerWheelChanged += (_, e) =>
+    {
+        int turn = e.GetCurrentPoint(row).Properties.MouseWheelDelta;
+        double to = Math.Clamp(row.HorizontalOffset - turn, 0, row.ScrollableWidth);
+        if (Math.Abs(to - row.HorizontalOffset) < .5) return;
+        row.ChangeView(to, null, null);
+        e.Handled = true;
+    };
+
     private static void OnFirstSize(object sender, SizeChangedEventArgs e)
     {
         var list = (ListViewBase)sender;

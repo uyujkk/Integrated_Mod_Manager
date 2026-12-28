@@ -177,6 +177,8 @@ To convert older EFMI Mods, follow these steps.
 3. Open **Downloads** at the bottom left to follow progress. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
 4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. Use the right-click action to make another copy.
 
+**Clashing keys**: some EFMI Mods are switched in a menu of their own. After a conversion each switch has a key, such as Ctrl+Shift+1 or Alt+5. In the open world most of these are the game's shortcuts too, so pressing them also dodges or uses a skill. Click the switch on the overlay with Alt held, which sends none of these keys; to use the keyboard, open a menu or the character page first.
+
 Removing the plugin from **Plugins** removes its downloaded tools and keeps converted Mods in the repository.
 
 ## 5. Single-Mod state slots

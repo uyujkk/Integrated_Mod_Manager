@@ -32,7 +32,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     private Action<string, Exception> _reportFailure = (_, _) => { };
     private Func<string, Func<Task>, Task> _runUiAction = (_, action) => action();
     private readonly ShortcutInputService _shortcutInput = new();
-    private readonly Queue<(DetectedModShortcut Shortcut, string Path)> _clickedShortcuts = new();
+    private readonly Queue<(DetectedModShortcut Shortcut, string Path, bool ByValue)> _clickedShortcuts = new();
     private bool _sendingClicked;
     private readonly ModShortcutScanCache _shortcutScanCache = new();
     // The overlay: its window, content and look (stage J5b); this service answers its requests (IShortcutOverlayActions).
@@ -54,7 +54,7 @@ internal sealed partial class ShortcutPanelService(AppServices services)
         Func<string?> currentModPath, Action refreshSlotControls, Func<ShortcutsPage?> page, Action<string, Exception> log,
         Action<string, Exception> reportFailure, Func<string, Func<Task>, Task> runUiAction)
     {
-        _windowHandle = windowHandle;
+        _windowHandle = _shortcutInput.PointerWindow = windowHandle;
         _dispatcher = dispatcher;
         _activate = activate;
         _closeWindow = closeWindow;
@@ -370,16 +370,27 @@ internal sealed partial class ShortcutPanelService(AppServices services)
     // drops the ones waiting, which would fail or arrive in a game the user has left.
     private async Task SendShortcutFromPanelAsync(DetectedModShortcut shortcut)
     {
-        if (_sendingClicked) { _clickedShortcuts.Enqueue((shortcut, _shortcuts.LoadedPath)); return; }
+        // Endfield shows the pointer in the open world only while Alt is down, and there a Mod's keys are the game's as well:
+        // Shift dodges, numbers use skills. An EFF switch is then set by its value instead of its key.
+        bool byValue = shortcut.Cycle.Length > 0 && ShortcutInputService.IsKeyDown(0x12);
+        if (_sendingClicked) { _clickedShortcuts.Enqueue((shortcut, _shortcuts.LoadedPath, byValue)); return; }
         if (_shortcuts.SendInProgress) return;
         _shortcuts.SendInProgress = _sendingClicked = true;
         try
         {
-            (DetectedModShortcut Shortcut, string Path) next = (shortcut, _shortcuts.LoadedPath);
+            (DetectedModShortcut Shortcut, string Path, bool ByValue) next = (shortcut, _shortcuts.LoadedPath, byValue);
             // Another Mod shown meanwhile: the clicks were for the one before.
             do
             {
-                if (next.Path != _shortcuts.LoadedPath || !await SendClickedAsync(next.Shortcut)) break;
+                if (next.Path != _shortcuts.LoadedPath) break;
+                if (next.ByValue)
+                {
+                    // Those clicked meanwhile share one reload.
+                    List<DetectedModShortcut> switches = [next.Shortcut];
+                    while (_clickedShortcuts.TryPeek(out var more) && more.ByValue && more.Path == next.Path) switches.Add(_clickedShortcuts.Dequeue().Shortcut);
+                    if (!await _services.Slots.StepSwitchesAsync(next.Path, switches)) break;
+                }
+                else if (!await SendClickedAsync(next.Shortcut)) break;
             }
             while (!_services.IsClosing && _clickedShortcuts.TryDequeue(out next));
         }

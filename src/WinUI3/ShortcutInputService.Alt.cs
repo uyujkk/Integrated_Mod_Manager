@@ -23,18 +23,23 @@ internal sealed partial class ShortcutInputService
             if (SetWindowSubclass(window, callback, 84, 0)) Ready = Listen(0x100, window);
         }
 
-        private bool SetAlt(bool up)
+        private Input AltInput(bool up)
         {
             Input packet = KeyInput(side, up, ShortcutInputMode.ScanCode, GetKeyboardLayout(0));
             packet.Data.Keyboard.Extra = Marker;
-            return SendInput(1, [packet], Marshal.SizeOf<Input>()) == 1;
+            return packet;
         }
 
-        public bool Lift() => lifted = !released && SetAlt(true);
+        /// <summary>Alt's release, to go out in one piece with the keys: held down, the keyboard presses Alt again every 30 ms or so.</summary>
+        public Input Lift()
+        {
+            lifted = true;
+            return AltInput(up: true);
+        }
 
         public bool RestoreAndClose()
         {
-            try { return !lifted || released || IsKeyDown(side) || SetAlt(false); }
+            try { return !lifted || released || IsKeyDown(side) || SendInput(1, [AltInput(up: false)], Marshal.SizeOf<Input>()) == 1; }
             finally
             {
                 if (Ready) Listen(1, 0);

@@ -98,7 +98,6 @@ internal sealed partial class ShortcutOverlayController
             scroll.Visibility = key == page ? Visibility.Visible : Visibility.Collapsed;
         SelectPageItem();
         if (page != OverlayPage.Mods) EndGallerySearch();
-        ApplyPictureWidth();
         MarkPlace();
         // A page that was collapsed has no extent until the next layout; scroll it back after that.
         if (_pages.TryGetValue(page, out ScrollViewer? shown) && _pageOffsets.TryGetValue(page, out double offset) && offset > 0)
@@ -116,9 +115,6 @@ internal sealed partial class ShortcutOverlayController
         try { _pageBar.SelectedItem = item; }
         finally { _syncing = syncing; }
     }
-
-    // Slot pictures widen the panel, but only while the Presets page shows them.
-    private void ApplyPictureWidth() => Window?.SetPictureWidth(_slotPicturesShown && Page == OverlayPage.Presets && !ToolbarShown ? PictureModeWidth : null);
 
     // What the shown page holds: the window is as tall as the controls, this and the footer (QueueFit).
     private FrameworkElement? ShownPageContent => _pages.TryGetValue(Page, out ScrollViewer? scroll) ? scroll.Content as FrameworkElement : null;

@@ -2323,6 +2323,8 @@
   "ShortcutInput.CannotFocusTarget": "无法激活目标窗口，请先切换到游戏。",
   "ShortcutInput.ReleaseKeysFirst": "请先松开键盘上的按键。",
   "Eff.SharedBinding": "{0} 由多个已启用的 Mod 共用（{1}），可能同时触发。",
+  "Eff.WorldKeysNote": "大世界里，这些键多半也是游戏自己的快捷键，在键盘上直接按会冲突。按住 Alt 点下面的开关不会发这些键，Mod 会重新载入一下，闪一下是正常的。想用键盘按，请先打开菜单或角色界面。",
+  "Eff.SwitchUnknownValue": "不知道“{0}”现在是哪一档，没有切换。请在菜单或角色界面里点一次。",
   "ShortcutInput.SendsOnRelease": "松开 Alt 等按键就会发送。",
   "ShortcutInput.NumLockNeeded": "扫描码小键盘数字需要 Num Lock 开启，请点击“切换 Num Lock”或改用虚拟键模式。",
   "ShortcutInput.FocusChanged": "焦点发生变化，已释放按键。",

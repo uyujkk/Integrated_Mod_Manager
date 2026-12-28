@@ -27,11 +27,11 @@ public sealed class OverlayWheelTests
     private static void WaitUntil(Func<bool> condition, string what, Func<string>? state = null, int seconds = 15)
     {
         // One wheel closes when the next one opens: what is read just then may be gone, and is read again,
-        // as is a file the app is just replacing.
+        // as is a file the app is just replacing. A busy computer may take too long to answer once.
         bool Holds()
         {
             try { return condition(); }
-            catch (Exception ex) when (ex is FlaUI.Core.Exceptions.PropertyNotSupportedException or COMException or IOException) { return false; }
+            catch (Exception ex) when (ex is FlaUI.Core.Exceptions.PropertyNotSupportedException or COMException or IOException or TimeoutException) { return false; }
         }
         var watch = Stopwatch.StartNew();
         while (!Holds())
