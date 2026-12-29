@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using IntegratedModManager.Core.Deployment;
 
 namespace IntegratedModManager.Core.Plugins;
 
@@ -9,6 +10,9 @@ namespace IntegratedModManager.Core.Plugins;
 /// <param name="Version">The one that is there, or words for it; empty when there is none yet.</param>
 /// <param name="Newest">A newer one, or the one to get; empty when nothing is to be done.</param>
 public sealed record PluginModule(string Name, string Version, string Newest);
+
+/// <summary>One of several Mods that were made of one folder.</summary>
+public sealed record PluginMod(string Name, string Folder);
 
 /// <summary>One line of a plugin's answer.</summary>
 /// <param name="Text">One plain sentence, in the language it was asked in.</param>
@@ -33,6 +37,9 @@ public sealed record PluginAnswer(int? Progress, string Text, string Result, str
     /// <summary>Choices ("option=value") that may help, when it failed.</summary>
     public IReadOnlyList<string> Hints { get; init; } = [];
 
+    /// <summary>The new Mods when the folder held several; empty when there is only the one in <see cref="Folder"/>.</summary>
+    public IReadOnlyList<PluginMod> Mods { get; init; } = [];
+
     /// <summary>The answer to "state": the programs it works with. Null when the plugin does not know the question.</summary>
     public IReadOnlyList<PluginModule>? Modules { get; init; }
 
@@ -53,6 +60,9 @@ public sealed record PluginAnswer(int? Progress, string Text, string Result, str
             {
                 Step = step <= steps ? step : 0, Steps = step <= steps ? steps : 0, Log = Value("log"), Output = Value("output"),
                 Hints = [.. Value("hints").Split(' ', StringSplitOptions.RemoveEmptyEntries)],
+                // A name is a folder's name, not a way to another place.
+                Mods = root.TryGetProperty("mods", out JsonElement mods) && mods.ValueKind == JsonValueKind.Array
+                    ? [.. PluginInfo.Items(root, "mods").Select(mod => new PluginMod(PluginInfo.String(mod, "name"), PluginInfo.String(mod, "folder"))).Where(mod => mod.Folder.Length > 0 && CharacterFolderPlanner.IsSafeFolderName(mod.Name))] : [],
                 Modules = root.TryGetProperty("modules", out JsonElement modules) && modules.ValueKind == JsonValueKind.Array
                     ? [.. PluginInfo.Items(root, "modules").Select(module => new PluginModule(PluginInfo.String(module, "name"), PluginInfo.String(module, "version"), PluginInfo.String(module, "newest"))).Where(module => module.Name.Length > 0)] : null
             };

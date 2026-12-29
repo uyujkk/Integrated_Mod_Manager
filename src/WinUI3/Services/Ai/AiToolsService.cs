@@ -137,7 +137,7 @@ internal sealed class AiToolsService(AppServices services)
         if (repository is null) return AiToolAnswer.Error("There is no library of this kind.");
         string? converted = eff ? null : services.Eff.Repository?.SourcePath;
         (string Id, bool There)[] mods = await Task.Run(() => Mods(repository.SourcePath).Where(mod => EffModManifest.Read(mod.Path) is not null == eff && RepositoryWorkspacePolicy.MatchesQuery(mod.Name, mod.Character, search))
-            .Select(mod => (mod.Character + "/" + mod.Name, converted is not null && Directory.Exists(Path.Combine(converted, mod.Character, mod.Name)))).ToArray());
+            .Select(mod => (mod.Character + "/" + mod.Name, converted is not null && PluginResults.Exists(converted, mod.Character, mod.Path))).ToArray());
         return AiToolAnswer.Of(eff ? new { count = mods.Length, mods = mods.Take(MostListed).Select(mod => (object)new { mod = mod.Id }) }
             : new { count = mods.Length, mods = mods.Take(MostListed).Select(mod => (object)new { mod = mod.Id, converted = mod.There }) });
     }

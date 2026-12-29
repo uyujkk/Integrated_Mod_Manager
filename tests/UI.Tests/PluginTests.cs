@@ -40,6 +40,11 @@ public sealed class PluginTests
                 if (value("--mod").EndsWith("TestModA") && Array.IndexOf(a, "care=careful") < 0) { Console.WriteLine("{\"result\": \"failed\", \"text\": \"This one cannot be converted\", \"detail\": \"made up\", \"hints\": \"care=careful other=x\"}"); return 1; }
                 string made = Path.Combine(value("--out"), "made"); Directory.CreateDirectory(made);
                 File.WriteAllText(Path.Combine(made, "mod.ini"), "[Mod]\nformat=3\nid=made\ncontrols=ini\n\n[ReplaceMade]\ntarget.path=assets/a.prefab\ntarget.asset=Made\n\n[KeySwitch1]\nkey=ALT+1\ntype=cycle\n$coat=0,1\nlabel=toggle_1\n\n[Parameter_coat]\nvariable=$coat\ndefault=0\npersist=true\n");
+                if (Array.IndexOf(a, "--several") >= 0 && Directory.Exists(Path.Combine(value("--mod"), "Red"))) {
+                    string blue = Path.Combine(value("--out"), "blue"); Directory.CreateDirectory(blue); File.WriteAllText(Path.Combine(blue, "mod.ini"), File.ReadAllText(Path.Combine(made, "mod.ini")).Replace("id=made", "id=blue"));
+                    Console.WriteLine("{\"result\": \"done\", \"text\": \"2 of 2 Mods converted\", \"mods\": [{\"name\": \"Red\", \"folder\": \"" + made.Replace("\\", "/") + "\"}, {\"name\": \"Blue\", \"folder\": \"" + blue.Replace("\\", "/") + "\"}]}");
+                    return 0;
+                }
                 Console.WriteLine("{\"result\": \"partly\", \"text\": \"Converted, but without 1 switch\", \"folder\": \"" + made.Replace("\\", "/") + "\"}");
                 return 0;
             }
@@ -522,6 +527,16 @@ public sealed class PluginTests
         ConvertBatch(app, onlyB: true);
         app.FindByName(app.Text("Plugins.AllThere"));
         Assert.Equal(["TestModB"], Directory.GetFileSystemEntries(Path.Combine(library, "TestCharacter")).Select(Path.GetFileName));
+
+        // A folder with two Mods in it gives two, and is known as converted afterwards.
+        Directory.Delete(Path.Combine(library, "TestCharacter", "TestModB"), recursive: true);
+        foreach (string part in new[] { "Red", "Blue" }) Directory.CreateDirectory(Path.Combine(app.TestData, "ModRepository", "TestCharacter", "TestModB", part));
+        AppSession.Invoke(app.FindByName(app.Text("Dialogs.OK")));
+        ConvertBatch(app, onlyB: true);
+        app.FindByName(Format("Plugins.Finished", "TestModB", "2 of 2 Mods converted"), TimeSpan.FromSeconds(20));
+        Assert.Equal(["TestModB - Blue", "TestModB - Red"], Directory.GetFileSystemEntries(Path.Combine(library, "TestCharacter")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        ConvertBatch(app, onlyB: true);
+        app.FindByName(app.Text("Plugins.AllThere"));
     }
 
     [Fact]

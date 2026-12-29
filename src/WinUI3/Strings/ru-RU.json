@@ -1099,7 +1099,6 @@
   "OnlineCharacters.ShowAllCharacters": "Показать всех персонажей",
   "OnlineCharacters.SortByName": "Сортировать персонажей по имени",
   "OnlineCharacters.TheModSCharacterIsUnknown": "Персонаж мода неизвестен; выберите место назначения.",
-  "OnlineCharacters.TheRepositoryMixesChineseAndEnglish": "В репозитории смешаны китайские и английские имена папок, поэтому имя новой папки нельзя выбрать автоматически.",
   "OnlineDetails.GameBananaPageNotice": "Это веб-страница GameBanana, открытая внутри менеджера. Данные входа хранятся только на этом компьютере, их можно удалить в настройках.",
   "OnlineDetails.LikeOnGameBanana": "Поставить лайк на GameBanana",
   "OnlineDetails.GameBananaLikeHint": "Войдите на сайте, чтобы поставить или убрать лайк.",

@@ -157,7 +157,7 @@ public sealed partial class ConvertPage : UserControl
 
     private static void MarkThere(IEnumerable<ConvertItem> items, string? library)
     {
-        foreach (ConvertItem item in items) item.IsThere = library is not null && Directory.Exists(Path.Combine(library, item.Character, item.Name));
+        foreach (ConvertItem item in items) item.IsThere = library is not null && PluginResults.Exists(library, item.Character, item.Path);
     }
 
     private void ShowStates()

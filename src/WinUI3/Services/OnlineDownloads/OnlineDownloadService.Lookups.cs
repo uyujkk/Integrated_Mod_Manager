@@ -249,7 +249,7 @@ internal sealed partial class OnlineDownloadService
         }
         (string? chinese, string? english) = GetCharacterFolderNames(mod);
         return CharacterFolderPlanner.Plan(repositoryPath,
-            Directory.GetDirectories(repositoryPath),
+            CharacterFolderPlanner.CharacterFolders(Directory.GetDirectories(repositoryPath), aliases),
             Directory.GetFiles(repositoryPath).Select(Path.GetFileName).OfType<string>().ToArray(),
             aliases, mod.CharacterName, chinese, english, IsChineseUi,
             OnlineCategoryPlacement.NonCharacterFolderNames(CurrentOnlineCategories()));
@@ -260,7 +260,6 @@ internal sealed partial class OnlineDownloadService
         CharacterFolderReason.Ambiguous => T("OnlineCharacters.SeveralFoldersMayBelongToChoose", character),
         CharacterFolderReason.UnknownCharacter => T("OnlineCharacters.TheModSCharacterIsUnknown"),
         CharacterFolderReason.MultipleCharacters => T("OnlineCharacters.CoversSeveralCharactersChooseADestination", character),
-        CharacterFolderReason.MixedNamingLanguage => T("OnlineCharacters.TheRepositoryMixesChineseAndEnglish"),
         CharacterFolderReason.NoNameInLanguage => T("OnlineCharacters.NoNameForInTheRepository", character),
         CharacterFolderReason.InvalidName => T("OnlineCharacters.CannotBeUsedAsAFolder", character),
         CharacterFolderReason.NameConflict => T("OnlineCharacters.AFileWithThatNameAlready"),

@@ -188,6 +188,29 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void WhatWasMadeOfAFolderWithSeveralModsIsFoundAgain()
+    {
+        string library = Path.Combine(_root, "eff"), hero = Directory.CreateDirectory(Path.Combine(library, "Hero")).FullName;
+        string Source(params string[] parts) => Directory.CreateDirectory(Path.Combine([_root, "efmi", .. parts])).FullName;
+        string coats = Source("Coats"), coat = Source("Coat");
+        Source("Coats", "Download", "Red");
+        Assert.False(PluginResults.Exists(library, "Hero", coats));
+        Assert.False(PluginResults.Exists(library, "Nobody", coats));
+
+        string red = PluginResults.Place(hero, "Coats", "Red");
+        Assert.Equal(Path.Combine(hero, "Coats - Red"), red);
+        Directory.CreateDirectory(red);
+        Assert.True(PluginResults.Exists(library, "Hero", coats));
+        Assert.Equal(Path.Combine(hero, "Coats - Red (2)"), PluginResults.Place(hero, "Coats", "Red"));
+
+        // A Mod of its own with such a name is not one made of "Coat".
+        Directory.CreateDirectory(Path.Combine(hero, "Coat - Blue"));
+        Assert.False(PluginResults.Exists(library, "Hero", coat));
+        Directory.CreateDirectory(PluginResults.Place(hero, "Coat", string.Empty));
+        Assert.True(PluginResults.Exists(library, "Hero", coat));
+    }
+
+    [Fact]
     public void AnAnswerIsReadyOrAsksFirst()
     {
         Assert.True(PluginAnswer.Parse("""{"ready": true}""")!.Ready);
@@ -199,6 +222,10 @@ public sealed class PluginTests : IDisposable
         Assert.Equal((0, 0, null), (odd.Step, odd.Steps, odd.Modules));
         Assert.Equal([new PluginModule("Studio", "1.8.0", ""), new PluginModule("Tools", "", "2.0.41")],
             PluginAnswer.Parse("""{"result": "done", "modules": [{"name": "Studio", "version": "1.8.0"}, {"name": "Tools", "version": "", "newest": "2.0.41"}, {"version": "3"}]}""")!.Modules!);
+        // Several Mods of one folder; one whose name leads elsewhere is not taken.
+        Assert.Equal([new PluginMod("Long Coat", "C:/made/a")],
+            PluginAnswer.Parse("""{"result": "done", "folder": "C:/made/a", "mods": [{"name": "Long Coat", "folder": "C:/made/a"}, {"name": "..\\other", "folder": "C:/made/b"}, {"name": "Short"}]}""")!.Mods);
+        Assert.Empty(step.Mods);
         Assert.Null(PluginAnswer.Parse("{broken"));
         Assert.Null(PluginAnswer.Parse("text"));
     }

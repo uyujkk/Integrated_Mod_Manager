@@ -43,8 +43,6 @@ public sealed class CharacterFolderPlannerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(new[] { "莱万汀", "Laevatain" }, CharacterFolderReason.MixedNamingLanguage)]
-    [InlineData(new[] { "莱万汀", "祀", "Laevatain" }, CharacterFolderReason.MixedNamingLanguage)]
     [InlineData(new[] { "Perlica A", "Perlica B" }, CharacterFolderReason.Ambiguous)]
     public void UncertainRepositoriesAskTheUser(string[] names, CharacterFolderReason reason)
     {
@@ -86,6 +84,17 @@ public sealed class CharacterFolderPlannerTests : IDisposable
         Assert.Equal(Path.Combine(Root, "Perlica"), Plan(Folders("UI", "Weapons"), uiChinese: false).Path);
     }
 
+    [Theory]
+    [InlineData(new[] { "伊冯", "庄方怡", "提弗洛斯", "祀", "Arcane", "Liino" }, false, "佩丽卡")]
+    [InlineData(new[] { "祀", "Arcane", "Liino" }, true, "Perlica")]
+    [InlineData(new[] { "祀", "Arcane" }, true, "佩丽卡")]
+    [InlineData(new[] { "祀", "Arcane" }, false, "Perlica")]
+    public void ARepositoryWithBothKindsOfNamesStillGetsANewFolder(string[] names, bool uiChinese, string expected)
+    {
+        var plan = Plan(Folders(names), uiChinese: uiChinese);
+        Assert.Equal((CharacterFolderAction.Create, Path.Combine(Root, expected)), (plan.Action, plan.Path));
+    }
+
     [Fact]
     public void ClearMajorityNamingLanguageWinsOverIsolatedOtherScriptFolder()
     {
@@ -116,8 +125,12 @@ public sealed class CharacterFolderPlannerTests : IDisposable
         => Assert.Equal(CharacterFolderReason.UnknownCharacter, Plan(Folders("莱万汀"), aliases: []).Reason);
 
     [Fact]
-    public void MissingNameInTheRepositoryLanguageAsksTheUser()
-        => Assert.Equal(CharacterFolderReason.NoNameInLanguage, Plan(Folders("莱万汀"), zh: null).Reason);
+    public void ACharacterWithoutANameInTheRepositoryLanguageGetsItsOtherName()
+    {
+        Assert.Equal(Path.Combine(Root, "Perlica"), Plan(Folders("莱万汀"), zh: null).Path);
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), Plan(Folders("Laevatain"), en: " ").Path);
+        Assert.Equal(CharacterFolderReason.NoNameInLanguage, Plan(Folders("莱万汀"), zh: null, en: null).Reason);
+    }
 
     [Theory]
     [InlineData("CON")]
@@ -132,6 +145,26 @@ public sealed class CharacterFolderPlannerTests : IDisposable
     [Fact]
     public void ASameNamedFileBlocksCreation()
         => Assert.Equal(CharacterFolderReason.NameConflict, Plan(Folders("莱万汀"), files: ["佩丽卡"]).Reason);
+
+    [Fact]
+    public void AModBesideTheCharactersIsNotTakenForOne()
+    {
+        string Folder(string name, string? file = null)
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(temp, name)).FullName;
+            if (file is not null) File.WriteAllText(Path.Combine(folder, file), "x");
+            return folder;
+        }
+        string other = Folder("祀"), avatar = Folder("Arcane", ".imm_avatar.png");
+        Folder("Perlica - Coat", "preview.jpg");
+        Folder("Perlica Hat", "mod.ini");
+        string[] found = CharacterFolderPlanner.CharacterFolders(Directory.GetDirectories(temp), Perlica);
+        Assert.Equal(new[] { avatar, other }.Order(StringComparer.Ordinal), found.Order(StringComparer.Ordinal));
+        Assert.Equal(CharacterFolderAction.Create, CharacterFolderPlanner.Plan(temp, found, [], Perlica, "Perlica", "佩丽卡", "Perlica", true).Action);
+        // A folder with exactly the character's name is the character's, whatever is in it.
+        string own = Folder("Perlica", "mod.ini");
+        Assert.Contains(own, CharacterFolderPlanner.CharacterFolders(Directory.GetDirectories(temp), Perlica));
+    }
 
     [Fact]
     public void CreatePlannedFolderCreatesOnceAndReusesExisting()

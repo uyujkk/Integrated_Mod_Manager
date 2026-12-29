@@ -23,22 +23,27 @@
 </div>
 
 > [!NOTE]
-> **v5.1.0 is out: EFF for Endfield.** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.1.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+> **v5.1.1 is out.** Downloads for a new character get a folder of their own again, and a folder with several Mods can be converted to EFF. **5.1 brings EFF for Endfield:** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.1.1.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
 
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-**Current stable version: [v5.1.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.0)**. What each release added is in [What's New in 5.1](#whats-new-in-51) and the [version history](#version-history). Characters in a repository show avatars, a character can keep several Mods enabled, each Mod can keep named state slots, and the always-on-top overlay switches Mods in the game: it enables, replaces and undoes them, puts on outfits, presets and state slots, and saves presets (sending F10 first); a wheel chooses while you hold a hotkey. The shortcut panel, integrated Endfield launch, browsing and downloading, library tools and combination presets remain. See the [4.8.0 release notes](./docs/releases/v4.8.0.md), the [shortcut panel guide](./docs/guides/en/Shortcut-Panel.md) and the [launch and risk guide](./docs/guides/en/Endfield-Launch.md).
+Integrated Mod Manager keeps your game Mods in order: it enables and swaps them, downloads and updates them, and switches them while you play. The current stable version is [v5.1.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.1).
 
-Integrated Mod Manager organizes different games or mod environments into independent repositories. It copies or removes complete mod folders between a local library and the target directory read by the game, while keeping preview images, source links, shortcut notes, online downloads, update records, profiles, and installation backups in one application.
+- **In order:** each game has a repository of its own, sorted by character, with pictures, tags, source links and key notes.
+- **Switching while you play:** an always-on-top overlay or a wheel changes Mods, outfits, presets and state slots without leaving the game.
+- **Finding and updating:** browse GameBanana, download into the right folder, and check your Mods for new versions.
+- **Endfield:** both ways of loading Mods, EFMI and EFF, and a built-in way to start the game. See [Endfield: EFMI and EFF](#endfield-efmi-and-eff).
 
-The application, launcher, updater and Developer Tools use version **5.1.0** (`5.1.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
+Mods are copied to the folder the game reads, or linked there, and your library stays as it is. Copies are backed up before they are replaced or removed, so you can go back. New here? Start with the [Quick Start](./docs/guides/en/Quick-Start.md).
+
+The application, launcher, updater and Developer Tools use version **5.1.1** (`5.1.1.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
 
 ## Interface Preview
 
-Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md). The **Plugins** button in the side bar is new in 5.1.0 and not in these pictures.
+Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md). They do not show what 5.1.0 added yet: the **Plugins** and **Convert** pages, **All characters** and the **EFF / EFMI** menu on the Repositories page, and the navigation that starts folded.
 
 **Dashboard** — after a first install, the First steps card at the top ticks off the first tasks and takes you to each one; below are the current repository (click its name to switch), quick actions as cards, the paths in one section, the characters and all repositories.
 
@@ -89,16 +94,36 @@ Settings uses cards, in two columns on wide windows: appearance and language (in
 
 Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and overlay](./docs/guides/en/Shortcut-Panel.md) · [state slots](./docs/guides/en/State-Slots.md) · [combination presets](./docs/guides/en/Combination-Presets.md)
 
+## Endfield: EFMI and EFF
+
+Endfield has two ways of loading Mods, and a Mod made for one does not work in the other. The manager keeps them in separate repositories.
+
+| | EFMI | EFF |
+| --- | --- | --- |
+| Starts the game with | DX11 | Vulkan or DX11 |
+| Choose it when | your Mods are EFMI Mods and you are content with them | you want Vulkan, or a Mod exists for EFF only |
+| In the manager | choose **Arknights: Endfield** for a new repository | choose **Endfield · EFF** for a new repository; EFF can be installed there |
+
+- **By default only one of the two is in use.** Enabling a Mod on one side asks before it disables the other, and you can switch back later.
+- **EFMI Mods can be converted to EFF.** Install the plugin on the **Plugins** page, then open **Convert**, pick Mods and follow the progress. The first conversion downloads about 330 MB, or about 100 MB when Blender 5.2 is installed already. Your Mods stay as they are. A conversion can lose parts or switches, so look at the result in the game. The conversion is done by [Endfield Studio](https://github.com/Arborsm/Endfield-Studio) by Arborsm.
+- **EFF's author warns that using it may get an account banned.** Try it with a second account first.
+
+More in the [user guide](./docs/guides/en/User-Guide.md) and the [known issues](./docs/releases/v5.1.0.md#known-issues).
+
 ## What's New in 5.1
 
 - **EFF repositories for Endfield:** EFF is another way to load Mods in Endfield. Choose **Endfield · EFF** for a new repository, where EFF can be installed and updated in one step. It stays apart from EFMI, only one of the two is in use by default, and you are asked before switching.
-- **EFMI Mods to EFF:** install the plugin on the **Plugins** page, then convert by right-click or in a batch and follow it under **Downloads**. Your Mods stay as they are.
+- **EFMI Mods to EFF:** a plugin converts one Mod or many. The **Convert** page shows the step, the progress and the log, and suggests another option when a conversion fails. An AI tool on your computer that supports MCP can help with errors; this is off by default.
 - **Online cards name the loader:** Endfield Mods are marked EFF or EFMI, with a warning before one goes to the wrong repository; the **EFF zone** gathers the EFF ones.
+- **Repositories page:** more fits on it, with a list of all characters and three cover sizes.
+- **In the game:** the overlay's switches also work while Alt is held, and with EFF it has a page with the frame rate.
 - **Start as administrator:** turned on in Settings, the manager no longer has to be restarted by hand for Endfield.
 - **Copies keep your settings:** the .ini files you changed are kept when a Mod is disabled and put back when it is enabled again, in every game.
 - **Fixes:** scroll bars no longer cover buttons, the Online page no longer goes blank when the category changes, the Repositories page stays still during a refresh, and the Downloads list no longer closes itself.
 
-EFF's author warns that using it may get an account banned. Try it with a second account first.
+**5.1.1** fixes downloads for a new character that went into the repository's root, and converts several Mods in one folder one by one ([notes](./docs/releases/v5.1.1.md)).
+
+Known issue: after clicking an EFF switch with Alt held, the pointer sometimes does not go back to where it was.
 
 [5.1.0 release notes](./docs/releases/v5.1.0.md) · [Verification scope](./docs/verification/v5.1.0.md)
 
@@ -106,6 +131,7 @@ EFF's author warns that using it may get an account banned. Try it with a second
 
 | Version | Highlights | Notes |
 | --- | --- | --- |
+| **5.1.1** | Folders for new characters fixed, several Mods in one folder converted to EFF | [5.1.1](./docs/releases/v5.1.1.md) |
 | **5.1.0** | EFF repositories for Endfield, a Plugins page with EFMI to EFF conversion, loader marks on Online cards, copies that keep changed settings | [5.1.0](./docs/releases/v5.1.0.md) |
 | **5.0.0** | Switching Mods in the game: an overlay with three pages, a selection wheel, automatic refresh, outfits, random Mods, four overlay styles and a ball | [5.0.0](./docs/releases/v5.0.0.md) |
 | **4.9.1** | Important security update: deletes, undo and combination restores act only on confirmed folders, failures keep files and records whole, settings are no longer emptied, interrupted app updates are put back | [4.9.1](./docs/releases/v4.9.1.md) |
@@ -227,6 +253,8 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 | Single-Mod state slots | Save named sets of a Mod's persistent values; restore them, write them as Mod defaults, or snapshot `d3dx_user.ini` |
 | Mod shortcut panel | Click a Mod's INI key bindings to send them to the game, from the main window or an always-on-top overlay that can follow the active character, save presets and hot-switch slots |
 | Switching in the game | Enable, replace, shuffle and undo Mods in the overlay, or choose on a wheel while holding a key; in Endfield the game can refresh itself afterwards |
+| EFMI and EFF for Endfield | A repository for each, EFF installed and updated in the app, and one side paused while the other is in use |
+| Converting Mods | An optional plugin makes EFF Mods from EFMI ones, in a batch and with a log |
 | Outfits | Save a character's clothes, weapons and effects as one set and put it on in one step; add pictures and stars, or export it for others |
 | Directory junctions | Let the loader and library share one mod directory; with single selection, enabling a Mod replaces the previous link for that character |
 | Archive import | Import ZIP, 7Z, RAR, ZIPX, CAB, TAR, and common compressed stream formats |
@@ -234,12 +262,12 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 | Repository workspace | Switch between a file list and cover gallery; rows show thumbnails, tags, key counts, size and deploy state, with state filters, an editable details table and setup steps for a new repository |
 | Combination and state presets | Save enabled Mod sets with numeric persistent values; restore the set, then matching `d3dx_user.ini` values |
 | Portable combination bundles | Export selected saved presets with Mod files; validate, preview, install and optionally restore them in another repository |
-| Online mod browser | Browse GameBanana entries, filter by character, view details, and download and extract mods |
+| Online mod browser | Browse GameBanana entries, filter by character, view details, and download and extract mods; Endfield Mods are marked EFF or EFMI |
 | Configuration profiles | Save and apply complete enabled-mod setups without touching unknown target folders |
 | Installation safety | Detect file conflicts and create restorable backups for copy, remove, and profile operations |
 | Download task center | Monitor downloads from the navigation; filter the download history by outcome, retry failures and open output folders |
 | Updates and diagnostics | Check mod and app updates (tracked Mods filter by status), roll back failed updates, and export sanitized diagnostics |
-| Accessibility | Chinese/English, light/dark or follow Windows, high contrast, keyboard navigation, and display scaling |
+| Languages and accessibility | Chinese, English and Russian, light/dark or follow Windows, high contrast, keyboard navigation, and display scaling |
 
 ## Download and Run
 
@@ -319,7 +347,7 @@ Development requires Windows 10/11 x64, the .NET 8 SDK, Visual Studio 2022 or Bu
 ```
 
 - **UI tests** start the built app on synthetic data from `tests/TestData`; set `IMM_ONLINE_FIXTURES` (the UI tests do it for you) to answer every online request from local samples. See the [Testing Guide](./docs/development/TESTING.md).
-- **Releases** are built by `.github/workflows/release.yml` from a version tag: tests, package, upgrade and rollback from the previous release, UI tests and a draft release with the app's ZIP and the Developer Tools' ZIP. See [Software Structure](./docs/development/Software-Structure.md) for the projects, data and flows, with diagrams.
+- **Releases** are built by `.github/workflows/release.yml` from a version tag: tests, package, upgrade and rollback from the previous release, UI tests and a draft release with the app's ZIP, its installer and the Developer Tools' ZIP. See [Software Structure](./docs/development/Software-Structure.md) for the projects, data and flows, with diagrams.
 - **Developer Tools** (`tools/DeveloperTools`) are a separate download with every release from 4.8.3 on (for older versions, build them with `scripts\build-developer-tools.ps1`): check copy records, state slots and links, read logs, see and clear caches, read a Mod's key bindings, compare translations, and export a sanitized diagnostic report. Extract `Integrated_Mod_Manager_Developer_Tools-vX.Y.Z.zip` into the app's folder, then open them from Settings → Diagnostics and issue report or the command palette (Ctrl+K). See the [Developer Tools README](./tools/DeveloperTools/README.md).
 
 ## Data and Security

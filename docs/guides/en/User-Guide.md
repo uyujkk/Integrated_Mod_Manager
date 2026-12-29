@@ -1,6 +1,6 @@
 # Integrated Mod Manager User Guide
 
-> For 5.1.0 on Windows 10/11 x64. Tool author: uyujkk.
+> For 5.1.1 on Windows 10/11 x64. Tool author: uyujkk.
 >
 > This is an unofficial fan-made tool. It is not affiliated with, authorized, endorsed, or sponsored by XXMI, any game publisher, or related developers.
 
@@ -179,6 +179,7 @@ To convert older EFMI Mods, follow these steps.
 2. The EFMI Mods of all characters are listed on the left. Tick the ones you want and press **Convert the … selected**. You can also right-click a Mod on **Repositories** and select **Convert to EFF**, or choose it under **Batch**. The first conversion asks before downloading Endfield Studio and its tools. Allow about 330 MB for the download, or 100 MB when Blender 5.2 is installed already, and 2 to 3 GB on disk.
 3. The right side shows which Mod is being converted, the step, the time spent and a running log. It goes on when you leave the page, and **Downloads** at the bottom left shows it too. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
 4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. Use the right-click action to make another copy.
+5. A folder that holds several separate Mods gives one result for each, named "folder - Mod". Mods put together from modules are not supported yet. An add-on without its main part cannot be converted either; the message names what is missing.
 
 **Clashing keys**: some EFMI Mods are switched in a menu of their own. After a conversion each switch has a key, such as Ctrl+Shift+1 or Alt+5. In the open world most of these are the game's shortcuts too, so pressing them also dodges or uses a skill. Click the switch on the overlay with Alt held, which sends none of these keys; to use the keyboard, open a menu or the character page first.
 

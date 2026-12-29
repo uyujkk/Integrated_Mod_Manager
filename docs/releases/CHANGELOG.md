@@ -6,6 +6,12 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
+## v5.1.1（正式版 / Stable）
+
+修复下载新角色的 Mod 时不提议新建文件夹、默认放进仓库根目录的问题；根目录里的 Mod 不再被当成角色文件夹；一个文件夹里的多个独立 Mod 可以分别转换成 EFF Mod（需要插件 0.3.2）。
+
+Fixes downloads for a new character that offered no new folder and went into the repository's root. A Mod in the root is no longer taken for a character's folder. Several separate Mods in one folder can each be converted to EFF (needs plugin 0.3.2).
+
 ## v5.1.0（正式版 / Stable）
 
 终末地支持 EFF。新建“终末地 · EFF”仓库时可以安装和更新 EFF，换装、槽位、预设、搭配和浮窗都能用；默认和 EFMI 只用一边，启动前可以选 Vulkan 或 DX11。在线页标明 Mod 的加载方式，放错仓库会提醒。新增“插件”页，第一个插件把 EFMI Mod 转成 EFF 的，可以批量排队。复制方式停用 Mod 时保留改过的 .ini，更新 Mod 时副本一起换新。“下载”列表不再自己关掉（以上 #302）。滚动条不再压住按钮，在线页换分类时不再空白；在线页新增“EFF 专区”，可以设置每次以管理员身份启动，导航栏和按键列表默认收起（#304）。

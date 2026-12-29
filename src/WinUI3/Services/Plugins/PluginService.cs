@@ -195,7 +195,7 @@ internal sealed class PluginService(AppServices services)
             return;
         }
         if ((services.Eff.Repository ?? await services.Eff.CreateRepositoryAsync()) is not { } target) return;
-        PluginJob[] jobs = [.. mods.Where(mod => !skipThere || !Directory.Exists(Path.Combine(target.SourcePath, mod.Character, Path.GetFileName(mod.Path))))
+        PluginJob[] jobs = [.. mods.Where(mod => !skipThere || !PluginResults.Exists(target.SourcePath, mod.Character, mod.Path))
             .Select(mod => new PluginJob(plugin, action, mod.Path, mod.Character, target, game) { Options = ChosenFor(plugin, action) })];
         if (jobs.Length == 0)
         {
@@ -346,23 +346,25 @@ internal sealed class PluginService(AppServices services)
         try
         {
             Directory.CreateDirectory(staging);
-            PluginAnswer made = await CallAsync(job.Plugin, ["run", "--mod", job.ModPath, "--game", job.GameFolder, "--out", staging, "--library", job.Target.SourcePath, .. job.Options.SelectMany(option => new[] { "--option", option })], step => Move(job, step, half, 100), stop);
+            PluginAnswer made = await CallAsync(job.Plugin, ["run", "--mod", job.ModPath, "--game", job.GameFolder, "--out", staging, "--library", job.Target.SourcePath, "--several", .. job.Options.SelectMany(option => new[] { "--option", option })], step => Move(job, step, half, 100), stop);
             if (made.Result is not (PluginAnswer.Done or PluginAnswer.Partly))
             {
                 Fail(job, made);
                 return;
             }
-            string folder = made.Folder.Length > 0 ? Path.GetFullPath(made.Folder) : string.Empty;
-            if (!folder.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || EffModManifest.Read(folder) is null)
+            PluginMod[] mods = [.. (made.Mods.Count > 0 ? made.Mods : [new(string.Empty, made.Folder)]).Select(mod => mod with { Folder = mod.Folder.Length > 0 ? Path.GetFullPath(mod.Folder) : string.Empty })];
+            if (mods.Any(mod => !mod.Folder.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || EffModManifest.Read(mod.Folder) is null))
             {
                 Fail(job, made with { Text = string.Empty, Detail = "no EFF Mod was made" });
                 return;
             }
-            string target = Path.Combine(character, job.ModName);
-            for (int number = 2; Directory.Exists(target) || File.Exists(target); number++) target = Path.Combine(character, $"{job.ModName} ({number})");
             stop.ThrowIfCancellationRequested();
-            Directory.Move(folder, target);
-            _ui.TryEnqueue(() => job.Folder = target);
+            foreach (PluginMod mod in mods)
+            {
+                string target = PluginResults.Place(character, job.ModName, mod.Name);
+                Directory.Move(mod.Folder, target);
+                _ui.TryEnqueue(() => job.Folder = job.Folder.Length > 0 ? job.Folder : target);
+            }
             Tell(job, made.Result == PluginAnswer.Done ? PluginJobState.Done : PluginJobState.Partly, made.Text);
         }
         finally
