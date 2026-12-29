@@ -19,7 +19,7 @@ public sealed class ApplicationReleasePolicyTests
     public void StableUsesConsistentVersionAndRetainsPublicReferenceLink()
     {
         Assert.Equal("v5.1.1", ApplicationReleasePolicy.VersionLabel);
-        Assert.Equal(new Version(5, 1, 0, 0), Version.Parse(ApplicationReleasePolicy.FileVersion));
+        Assert.Equal(new Version(5, 1, 1, 0), Version.Parse(ApplicationReleasePolicy.FileVersion));
         Assert.Equal("https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest", ApplicationReleasePolicy.ReleasePageUrl);
     }
 
