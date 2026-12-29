@@ -8,11 +8,13 @@
 
 安全修复只保证应用到最新发布版本。报告前请先确认问题能在 [最新 Release](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) 中复现。
 
-4.0 状态预设会在用户确认后写入选定的加载器 `d3dx_user.ini`。请先退出游戏与加载器并保留备份；参数文件可能包含多个 Mod 状态和个人路径，不要公开整文件。管理器不访问游戏进程内存或注入游戏，但不保证使用第三方 Mod 没有账号风险。
+状态槽位和组合预设会在用户确认后写入选定加载器的 `d3dx_user.ini`，EFF 仓库则写入各 Mod 的 `state.ini`，写入前先备份。这些文件可能包含多个 Mod 的状态和个人路径，不要公开整文件。管理器不访问游戏进程内存，也不自行注入游戏；EFMI 和 EFF 是第三方加载器，使用第三方 Mod 有账号风险。
+
+第三方程序（EFF、EFF 作者的检查工具、转换插件使用的 Endfield Studio 等）只在用户确认后从各自作者的发布页下载。插件是独立运行的程序，不加载进管理器。AI 工具接口默认关闭，不开放网络端口，只有同一 Windows 用户可以连接，转换和修改都需在窗口中确认。
+
+内置终末地启动会改变正常的启动链，确认风险后才会启用，见[终末地启动](../docs/guides/zh-CN/终末地启动.md#风险)。
 
 ### 报告安全问题
-
-4.1.1 可在明确确认风险后下载并调用独立 EndfieldBridge；它可能改变正常启动链，并通过另行安装的 XXMI / EFMI 加载 Mod。管理器不自动适配 EFMI 或确认授权，下载校验不能证明账号安全。详情见[桥接器风险说明](../docs/guides/zh-CN/终末地启动.md)。
 
 请不要在公开 Issue 中发布可直接利用的漏洞细节、个人路径、访问令牌或用户数据。如果仓库已启用 GitHub Private Vulnerability Reporting，请优先使用 Security 页面中的私密报告入口；否则请先创建一个不包含漏洞细节的普通 Issue，请求作者提供私密联系方式。
 
@@ -32,11 +34,11 @@
 
 Security fixes are guaranteed only for the latest release. Confirm that the issue reproduces in the [latest GitHub Release](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) before reporting it.
 
-4.0 presets write to the selected loader's `d3dx_user.ini` after confirmation. Exit the game and loader and keep backups first. The shared file may contain multiple Mods' values and private paths; do not publish it in full. The manager does not access game memory or inject, but cannot guarantee that third-party Mod use is free of account risk.
+State slots and combination presets write to the chosen loader's `d3dx_user.ini` after confirmation, or to each Mod's `state.ini` in an EFF repository, with a backup first. These files may contain several Mods' values and private paths; do not publish them in full. The manager does not access game memory and injects nothing itself; EFMI and EFF are third-party loaders, and using third-party Mods carries an account risk.
+
+The integrated Endfield launch changes the normal launch chain and is used only after the risk was confirmed; see the [launch guide](../docs/guides/en/Endfield-Launch.md#risks). Third-party programs (EFF, its author's checking tools, and Endfield Studio and others used by the conversion plugin) are downloaded from their authors' releases only after the user agreed. Plugins run as programs of their own and are never loaded into the manager. The AI tools interface is off by default, opens no network port, can be reached only by the same Windows user, and asks in the window before anything is converted or changed.
 
 ### Reporting a Vulnerability
-
-Version 4.1.1 can download and invoke the separate EndfieldBridge after explicit risk consent. It may change the normal launch chain and use a separately installed XXMI / EFMI to load Mods. The manager does not adapt EFMI or approve commands automatically; checksum verification does not establish account safety. See the [bridge risk guide](../docs/guides/en/Endfield-Launch.md).
 
 Do not publish directly exploitable details, personal paths, access tokens, or user data in a public issue. If GitHub Private Vulnerability Reporting is enabled, use the private reporting option on the Security page. Otherwise, open a public issue without vulnerability details and ask the maintainer for a private contact method.
 

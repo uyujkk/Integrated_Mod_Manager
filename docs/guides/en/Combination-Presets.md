@@ -1,6 +1,6 @@
 # Combination Presets and Bundles
 
-> For 4.8.6 and later; pictures from 5.0.0. [中文](../zh-CN/组合预设.md) · [User guide](./User-Guide.md)
+> For 5.1 and later; pictures from 5.0.0. [中文](../zh-CN/组合预设.md) · [User guide](./User-Guide.md)
 
 A combination preset records **which Mods are enabled** in the current repository, optionally with those Mods' values from `d3dx_user.ini`. Restoring brings back the Mod set first, then writes the values. A bundle exports a preset together with its Mod files so it can be installed in another repository.
 
@@ -37,6 +37,8 @@ Turn state capture off to save only the enabled set. The left panel lists this r
 - With directory links, if the preset enables several Mods of a single-selection character, you are asked first.
 - Unknown target folders, namespace conflicts, duplicate deployment names or concurrent changes stop the restore and leave things as they were.
 - Restoring never rewrites a Mod's original INI. In the main window it sends no keys to the game; the overlay's **Presets** page can apply a preset too, see [Shortcut panel and overlay](./Shortcut-Panel.md).
+
+**In an EFF repository** the values come from the `state.ini` EFF keeps for each Mod, so F10 is not needed before saving, and the option is called **Include Mod parameters when saving/updating**. Restart the game after restoring. EFF and EFMI repositories have presets of their own.
 
 ## Outfits of one character
 

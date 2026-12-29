@@ -71,6 +71,22 @@ Core tests verify 100-Mod/100-value plans, encoding preservation, strict matchin
 
 ## Real-environment checks / 真实环境检查
 
+### 5.1 maintainer checklist / 5.1 维护者清单
+
+What only the real game or the live servers can confirm. Details are in the verification records of [5.1.0](../verification/v5.1.0.md) and [5.1.1](../verification/v5.1.1.md).
+只能在真实游戏或真实服务器上确认的项目，详情见 [5.1.0](../verification/v5.1.0.md) 和 [5.1.1](../verification/v5.1.1.md) 的验证记录。
+
+| Check / 操作 | Expected / 预期 | Status / 状态 |
+| --- | --- | --- |
+| Install EFF with the manager / 用管理器安装 EFF | EFF loads with the game; replaced files are backed up / EFF 随游戏加载，被替换的文件已备份 | Pending / 待验证 |
+| EFF Mods enabled as links / 以链接方式启用 EFF Mod | They look right and are read again after a switch / 外观正常，切换后重新读取 | Passed 2026-12-28 with three converted Mods / 三个转换后的 Mod 通过 |
+| Click overlay switches with Alt held / 按住 Alt 点击浮窗开关 | The switch works and the pointer stays / 开关生效，鼠标留在原处 | The switch works; the pointer does not always return, known issue / 开关生效，鼠标有时不回原位，已知问题 |
+| Restore an EFF state slot while the game runs / 游戏运行时恢复 EFF 槽位 | The values show after one flicker / 闪烁一次后显示新值 | Switching on the overlay worked 2026-12-28; the final 5.1 build is pending / 浮窗切换已确认，5.1 最终版待验证 |
+| Switch from EFMI to EFF and back / 从 EFMI 切换到 EFF 再切回 | Only one side is enabled; the paused Mods come back / 只启用一边，停用的 Mod 恢复 | Pending / 待验证 |
+| EFF and EFMI at the same time with DX11 / DX11 下同时使用 EFF 和 EFMI | Mods of different characters show from both / 不同角色的 Mod 都能显示 | Pending / 待验证 |
+| Several Mods made of one folder / 一个文件夹转换出的多个 Mod | Each looks right on its own / 每个 Mod 单独启用时外观正常 | Pending / 待验证 |
+| Download for a character without a folder / 下载没有文件夹的角色的 Mod | The new folder is named like most others and holds the Mod / 按多数文件夹的语言命名，Mod 放在其中 | Passed 2026-12-28 with the live site / 已用真实网站确认 |
+
 ### 4.7 maintainer checklist / 4.7 维护者清单
 
 Features shipped in 4.7.0 that only a real game or the live servers can confirm. Record results in [the 4.7.0 verification record](../verification/v4.7.0.md).

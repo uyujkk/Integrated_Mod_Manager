@@ -23,7 +23,8 @@ The left navigation contains, from top to bottom:
 | Online | Browse GameBanana by character; a details drawer shows images, requirements and installed status, then download |
 | Updates | Tracked Mods, download history, install safety and install backups; the entry shows how many updates there are |
 | Shortcuts | Click to send a Mod's keys, open the always-on-top overlay, follow the active character |
-| Downloads | At the foot of the navigation: the running count and progress; click to open the task list |
+| Downloads | At the foot of the navigation: the running count and progress, conversions included; click to open the task list |
+| Plugins | Optional extras to install, update and remove; the app works the same without them |
 | Settings | Language, theme, density, motion, repository online categories, app updates and diagnostics |
 
 ![Dashboard: the First steps card at the top (three of five done), the active repository and quick actions](../../assets/screenshots/dashboard-v5.0.0.png)
@@ -58,7 +59,7 @@ The executables and the installer are not commercially code-signed, so SmartScre
 
 ### 2.3 Upgrading
 
-- 4.x stable releases can update in the app (section 10), or you can extract the new release to a new folder. To migrate by hand, close both versions, then copy `WinUI3/config.ini` and `WinUI3/beta-shell.json`.
+- 4.x and 5.x stable releases can update in the app (section 10), or you can extract the new release to a new folder. To migrate by hand, close both versions, then copy `WinUI3/config.ini` and `WinUI3/beta-shell.json`.
 - Back up the app folder, the target Mods folder and the loader's active `d3dx_user.ini` first.
 - Do not let two managers write to the same target folder.
 - Upgrade notes for 4.0, 4.1 and 4.1.1 are kept in the [archive](../archive/).
@@ -129,7 +130,8 @@ While a repository isn't set up, the Repositories page shows a **Get started** c
 - Turning a linked Mod off (double-click or **Remove from target**) removes only its junction; the Mod in the repository is not touched. A same-named link that points somewhere else shows where it points and asks first.
 - Select a character and turn on **Several at once** beside the Mod card title (or check **Allow several enabled Mods** in the More or right-click menu) to keep several enabled for it.
 - The repository editor can make several Mods the default, with individual characters turned back to one.
-- Copy mode never removes sibling copies automatically. Restoring a combination preset asks first when it enables several Mods of a single-selection character.
+- In copy mode, .ini files you changed in the game's copy are kept when the Mod is disabled and put back when it is enabled again. When the Mod was updated in between, they are not put back, and the app says where your files are.
+- Copy mode never removes sibling copies automatically (an EFF repository does, see 4.9). Restoring a combination preset asks first when it enables several Mods of a single-selection character.
 
 ### 4.5 Archive import
 
@@ -171,7 +173,20 @@ Choose a launcher executable and use **Run Launcher**; its folder is used as the
 
 ### 4.9 Endfield EFF repositories and Mod conversion
 
+> [!WARNING]
+> **Your account may be banned.** EFMI and EFF both make the game load third-party files, and EFF's author warns of bans too. Nothing in this app, no check and no successful start makes them safe. Try them with a spare account first, and do not use them with an account you cannot afford to lose.
+
 EFF and EFMI use different Mod formats. Keep your EFMI repository and choose **Endfield · EFF** when creating a new repository. Confirm the game folder containing `Endfield.exe` and choose a separate Mod library. If you need EFF, close the game and select **Install and start**. Native EFF Mods work without the conversion plugin.
+
+**Why EFF: Vulkan.** EFF works when the game runs with Vulkan, so newer display technology such as DLSS Frame Generation can be used. It needs a graphics card that supports it (an RTX 40 or newer for DLSS Frame Generation); on such a card the game usually runs without noticeable stutter. The first start is slower while shaders are compiled. EFMI works only with DX11, which has no DLSS Frame Generation. If Vulkan crashes or stutters on your card, start with DX11: EFF works there too.
+
+**Starting the game.** EFF loads with the game, so XXMI is not needed. Use the integrated launch and choose Vulkan or DX11 there, or name the official launcher in the repository; see [Endfield launch](./Endfield-Launch.md#vulkan-or-dx11).
+
+**One loader at a time.** By default, enabling a Mod of one loader first disables the enabled Mods of the other, after asking. They are remembered, and **Switch back** restores them. To use both, turn on **Updates › Install and recovery › Allow EFF and EFMI at the same time**, start the game with DX11, and do not enable Mods of both for one character.
+
+**Copies or links.** EFF Mods are copied into the game's `plugin\mods` by default, and enabling one replaces the character's other one unless the character may have several. With links (chosen on the Dashboard or in the **EFF** menu) EFF reads the files in your library: this saves space and switches faster, and what you set in the game is saved in the library. Links need EFF 2.0.41 or later, a disk of this PC and one `mod.ini` in the Mod's top folder.
+
+**Checking Mods.** **Check EFF Mods** in the **EFF** menu finds EFMI Mods, older formats, missing dependencies and Mods EFF left out. The full check downloads the EFF author's tools once, after asking.
 
 To convert older EFMI Mods, follow these steps.
 
@@ -271,7 +286,7 @@ The **Install and recovery** view has the **Detect conflicts before install** sw
 
 ### 11.1 Interface and accessibility
 
-On wide windows Settings shows two columns. **Appearance and Language** has the language (Chinese / English), theme (Follow system / Light / Dark), density (comfortable / compact), reduced motion and minimize to tray. High contrast, Tab navigation, screen-reader names and display scaling are supported as well. Restoring a maximized window shrinks it to 80% of the work area, centered. Opening or closing a card keeps every group in its column. The feedback cards list the QQ group and the Discord server; What's New and the release notes in Settings also have **Join the Discord server**.
+On wide windows Settings shows two columns. **Appearance and Language** has the language (Chinese / English / Russian), theme (Follow system / Light / Dark), density (comfortable / compact), reduced motion, minimize to tray and **Start as administrator**. The last one is needed to send keys to games that run as administrator, such as Endfield: Windows asks at every start, and while elevated files cannot be dropped on the window. High contrast, Tab navigation, screen-reader names and display scaling are supported as well. Restoring a maximized window shrinks it to 80% of the work area, centered. Opening or closing a card keeps every group in its column. The feedback cards list the QQ group and the Discord server; What's New and the release notes in Settings also have **Join the Discord server**.
 
 **Network** chooses how the Online page, app updates and character lists reach the internet: **Use the system proxy** (the default: the proxy set in Windows), **Use this proxy** with an address such as `http://127.0.0.1:8080` or `socks5://127.0.0.1:1080` (a user name and password are not supported; until an address is saved, the system proxy is used), or **No proxy**. A change applies to the next request, and the GameBanana page uses it the next time it opens. **Test connection** tries GitHub, GameBanana and the official Endfield site with the current setting and shows how long each took or why it failed.
 
@@ -285,10 +300,13 @@ Most data is under `WinUI3`:
 | `beta-shell.json` | Repositories, current page, online categories, update options, `ConfigurationProfiles` presets and `ModPersistentSlots` state slots |
 | SQLite database (`cache/app-index.db`) | Online pages, characters, details, metrics, favorites, versions and file index |
 | `cache/online-images` | Re-creatable online image cache |
+| `cache/plugins`, `cache/eff` | Installed plugins; EFF's package and checking tools, which can be downloaded again |
 | `snapshots/user-ini` | Whole `d3dx_user.ini` snapshots |
 | `snapshots/preset-previews` | Pictures of state slots and combination presets; they stay on this PC and are not added to diagnostic reports |
-| `backups` | Configuration, install transaction, app update and Endfield launch backups |
+| `backups` | Configuration, install transaction, app update and Endfield launch backups; settings you changed in copies (`copied-settings`) and EFF's backups (`eff-install`, `eff-settings`, `eff-state`, `eff-tuning`) |
 | `diagnostics` | Local diagnostics such as the shortcut send log |
+
+What the conversion plugin downloads (2 to 3 GB) is not under `WinUI3`: it is in `IMM-Plugins` at the root of the app's drive, or in `%LOCALAPPDATA%\IMM` when the app is on the system drive. Removing the plugin removes it. In an EFF repository a Mod's values are in the `state.ini` of its folder.
 
 Configuration writes are atomic with rotated backups; a damaged main configuration is recovered from the latest valid backup when possible. The loader's `d3dx_user.ini` may be outside the app folder; select the active file and back it up separately.
 
@@ -335,6 +353,6 @@ Configuration writes are atomic with rotated backups; a damaged main configurati
 - Detection, translation and automatic extraction are aids; the original author page is authoritative. Inspect and scan unknown Mods first.
 - Review screenshots, configuration and diagnostics for personal paths, accounts or credentials before sharing.
 
-**Feature status:** directory-link deployment, loader state restore and combination presets are verified, stable features (the 4.8.5 fix for turning off junction-deployed Mods is not yet confirmed in a real game); variant file import still needs a real exported file; F10 hot apply of state slots is a stable feature; online auto-translation remains experimental. Not yet confirmed in a real game: XXMI launches, click-through in full screen, automatic contrast, restoring Default slots and importing a shared preset.
+**Feature status:** directory-link deployment, loader state restore and combination presets are verified, stable features (the 4.8.5 fix for turning off junction-deployed Mods is not yet confirmed in a real game); variant file import still needs a real exported file; F10 hot apply of state slots is a stable feature; online auto-translation remains experimental. Not yet confirmed in a real game: XXMI launches, click-through in full screen, automatic contrast, restoring Default slots and importing a shared preset. For EFF, enabling converted Mods as links and reading them again was checked in the game; using EFF and EFMI at the same time was not. Known issue: after clicking a switch on the overlay with Alt held, the pointer does not always go back to where it was.
 
 Source code, issues and full release history: <https://github.com/uyujkk/Integrated_Mod_Manager>

@@ -96,17 +96,21 @@ Guides: [user guide](./docs/guides/en/User-Guide.md) · [shortcut panel and over
 
 ## Endfield: EFMI and EFF
 
+> [!WARNING]
+> **Your account may be banned.** EFMI and EFF both make the game load third-party files, and EFF's author warns of bans too. Nothing in this app, no check and no successful start makes them safe. Try them with a spare account first, and do not use them with an account you cannot afford to lose.
+
 Endfield has two ways of loading Mods, and a Mod made for one does not work in the other. The manager keeps them in separate repositories.
 
 | | EFMI | EFF |
 | --- | --- | --- |
 | Starts the game with | DX11 | Vulkan or DX11 |
+| Frame generation and newer display technology | not with DX11 | with Vulkan, on a graphics card that supports it |
 | Choose it when | your Mods are EFMI Mods and you are content with them | you want Vulkan, or a Mod exists for EFF only |
 | In the manager | choose **Arknights: Endfield** for a new repository | choose **Endfield · EFF** for a new repository; EFF can be installed there |
 
+- **EFF supports Vulkan**, so DLSS Frame Generation and other newer display technology can be used. That needs a graphics card with support for it (an RTX 40 or newer for DLSS Frame Generation); on such a card the game usually runs without noticeable stutter. The first start is slower while shaders are compiled, and DX11 is there for cards on which Vulkan crashes or stutters.
 - **By default only one of the two is in use.** Enabling a Mod on one side asks before it disables the other, and you can switch back later.
 - **EFMI Mods can be converted to EFF.** Install the plugin on the **Plugins** page, then open **Convert**, pick Mods and follow the progress. The first conversion downloads about 330 MB, or about 100 MB when Blender 5.2 is installed already. Your Mods stay as they are. A conversion can lose parts or switches, so look at the result in the game. The conversion is done by [Endfield Studio](https://github.com/Arborsm/Endfield-Studio) by Arborsm.
-- **EFF's author warns that using it may get an account banned.** Try it with a second account first.
 
 More in the [user guide](./docs/guides/en/User-Guide.md) and the [known issues](./docs/releases/v5.1.0.md#known-issues).
 
