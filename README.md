@@ -23,14 +23,14 @@
 </div>
 
 > [!NOTE]
-> **v5.1.0 is out: EFF for Endfield.** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.1.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+> **v5.1.1 is out.** Downloads for a new character get a folder of their own again, and a folder with several Mods can be converted to EFF. **5.1 brings EFF for Endfield:** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.1.1.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
 
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-Integrated Mod Manager keeps your game Mods in order: it enables and swaps them, downloads and updates them, and switches them while you play. The current stable version is [v5.1.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.0).
+Integrated Mod Manager keeps your game Mods in order: it enables and swaps them, downloads and updates them, and switches them while you play. The current stable version is [v5.1.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.1).
 
 - **In order:** each game has a repository of its own, sorted by character, with pictures, tags, source links and key notes.
 - **Switching while you play:** an always-on-top overlay or a wheel changes Mods, outfits, presets and state slots without leaving the game.
@@ -39,7 +39,7 @@ Integrated Mod Manager keeps your game Mods in order: it enables and swaps them,
 
 Mods are copied to the folder the game reads, or linked there, and your library stays as it is. Copies are backed up before they are replaced or removed, so you can go back. New here? Start with the [Quick Start](./docs/guides/en/Quick-Start.md).
 
-The application, launcher, updater and Developer Tools use version **5.1.0** (`5.1.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
+The application, launcher, updater and Developer Tools use version **5.1.1** (`5.1.1.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
 
 ## Interface Preview
 
@@ -121,6 +121,8 @@ More in the [user guide](./docs/guides/en/User-Guide.md) and the [known issues](
 - **Copies keep your settings:** the .ini files you changed are kept when a Mod is disabled and put back when it is enabled again, in every game.
 - **Fixes:** scroll bars no longer cover buttons, the Online page no longer goes blank when the category changes, the Repositories page stays still during a refresh, and the Downloads list no longer closes itself.
 
+**5.1.1** fixes downloads for a new character that went into the repository's root, and converts several Mods in one folder one by one ([notes](./docs/releases/v5.1.1.md)).
+
 Known issue: after clicking an EFF switch with Alt held, the pointer sometimes does not go back to where it was.
 
 [5.1.0 release notes](./docs/releases/v5.1.0.md) · [Verification scope](./docs/verification/v5.1.0.md)
@@ -129,6 +131,7 @@ Known issue: after clicking an EFF switch with Alt held, the pointer sometimes d
 
 | Version | Highlights | Notes |
 | --- | --- | --- |
+| **5.1.1** | Folders for new characters fixed, several Mods in one folder converted to EFF | [5.1.1](./docs/releases/v5.1.1.md) |
 | **5.1.0** | EFF repositories for Endfield, a Plugins page with EFMI to EFF conversion, loader marks on Online cards, copies that keep changed settings | [5.1.0](./docs/releases/v5.1.0.md) |
 | **5.0.0** | Switching Mods in the game: an overlay with three pages, a selection wheel, automatic refresh, outfits, random Mods, four overlay styles and a ball | [5.0.0](./docs/releases/v5.0.0.md) |
 | **4.9.1** | Important security update: deletes, undo and combination restores act only on confirmed folders, failures keep files and records whole, settings are no longer emptied, interrupted app updates are put back | [4.9.1](./docs/releases/v4.9.1.md) |

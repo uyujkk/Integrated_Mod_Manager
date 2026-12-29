@@ -23,14 +23,14 @@
 </div>
 
 > [!NOTE]
-> **v5.1.0 发布了：终末地支持 EFF。** 可以单独建 EFF 仓库，也可以用插件把 EFMI Mod 转成 EFF 的；原来的 EFMI 仓库照常使用。还在用 4.9.0 或更早版本的，请尽快升级：4.9.1 起修复了可能误删文件的问题。[发布说明](releases/v5.1.0.md) · [下载](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [版本历史](#版本历史)
+> **v5.1.1 发布了。** 修复下载新角色时不新建文件夹的问题，一个文件夹里有多个 Mod 也能转换。**5.1 的主要内容是终末地支持 EFF：** 可以单独建 EFF 仓库，也可以用插件把 EFMI Mod 转成 EFF 的；原来的 EFMI 仓库照常使用。还在用 4.9.0 或更早版本的，请尽快升级：4.9.1 起修复了可能误删文件的问题。[发布说明](releases/v5.1.1.md) · [下载](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [版本历史](#版本历史)
 
 > [!IMPORTANT]
 > 本项目是非官方的爱好者工具，与 XXMI、任何游戏发行商及相关开发者均无隶属、授权、认可或赞助关系。使用 Mod 前，请遵守对应游戏、平台和 Mod 作者的规则。
 
 ## 项目简介
 
-集成化 Mod 管理器帮你管好游戏 Mod：整理、启用和替换、下载和更新，玩游戏时也能直接换。当前正式版是 [v5.1.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.0)。
+集成化 Mod 管理器帮你管好游戏 Mod：整理、启用和替换、下载和更新，玩游戏时也能直接换。当前正式版是 [v5.1.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.1)。
 
 - **整理**：每个游戏一个仓库，按角色分类，可以加图片、标签、来源链接和按键说明。
 - **游戏里换装**：用置顶浮窗或轮盘切换 Mod、搭配、预设和状态槽位，不用退出游戏。
@@ -39,7 +39,7 @@
 
 启用 Mod 时，会把它复制或链接到游戏读取的文件夹，你的 Mod 库保持不变。用复制方式时，替换或移除之前会先备份，可以恢复。第一次使用，建议先看[快速上手](./guides/zh-CN/快速上手.md)。
 
-主程序、启动器、更新器和开发者工具统一为 **5.1.0**（`5.1.0.0`）。工具维护者为 `uyujkk`，既有 Bandizip 备用解压功能由 [CaramelizedCUDA](https://github.com/CaramelizedCUDA) 贡献；此前的 [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) 继续独立保留。
+主程序、启动器、更新器和开发者工具统一为 **5.1.1**（`5.1.1.0`）。工具维护者为 `uyujkk`，既有 Bandizip 备用解压功能由 [CaramelizedCUDA](https://github.com/CaramelizedCUDA) 贡献；此前的 [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) 继续独立保留。
 
 ## 界面预览
 
@@ -121,6 +121,8 @@
 - **复制方式不再丢设置**：停用 Mod 时留好你改过的 .ini，下次启用再放回去，所有游戏都一样。
 - **修复**：滚动条不再压住按钮，在线页换分类时不再空白，刷新仓库时界面不再抖动，“下载”列表不再自己关掉。
 
+**5.1.1**：修复下载新角色时 Mod 被放进仓库根目录的问题；一个文件夹里有多个 Mod 时可以分别转换（[说明](./releases/v5.1.1.md)）。
+
 已知问题：按住 Alt 点 EFF 的开关后，鼠标有时会回不到原位。
 
 [5.1.0 发布说明](./releases/v5.1.0.md) · [验证范围](./verification/v5.1.0.md)
@@ -129,6 +131,7 @@
 
 | 版本 | 主要内容 | 说明 |
 | --- | --- | --- |
+| **5.1.1** | 修复新角色文件夹，一个文件夹里的多个 Mod 可以分别转成 EFF | [5.1.1](./releases/v5.1.1.md) |
 | **5.1.0** | 终末地 EFF 仓库、插件页和 EFMI Mod 转 EFF、在线页标明加载方式、复制方式保留改过的设置 | [5.1.0](./releases/v5.1.0.md) |
 | **5.0.0** | 在游戏里换 Mod：三页浮窗、选择轮盘、自动刷新、搭配、随机换装、四种浮窗风格和悬浮球 | [5.0.0](./releases/v5.0.0.md) |
 | **4.9.1** | 重要安全更新：删除、撤销和恢复组合只作用于确认过的文件夹，失败时文件和记录保持完整，启动时不再清空设置，被打断的应用更新会还原 | [4.9.1](./releases/v4.9.1.md) |

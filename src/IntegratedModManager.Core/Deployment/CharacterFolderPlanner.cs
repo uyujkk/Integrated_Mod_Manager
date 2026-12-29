@@ -92,6 +92,23 @@ public static class CharacterFolderPlanner
     }
 
     /// <summary>
+    /// The folders of a repository that can be a character's. A Mod that lies beside them is none, though its name may begin
+    /// with the character's; one named exactly like the character still is.
+    /// </summary>
+    public static string[] CharacterFolders(IEnumerable<string> childFolders, IReadOnlyCollection<string> aliases)
+        => [.. childFolders.Where(folder => aliases.Contains(System.IO.Path.GetFileName(folder), StringComparer.OrdinalIgnoreCase) || !HoldsAMod(folder))];
+
+    private static bool HoldsAMod(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder).Any(file => System.IO.Path.GetExtension(file).Equals(".ini", StringComparison.OrdinalIgnoreCase)
+                || System.IO.Path.GetFileName(file).StartsWith("preview", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>
     /// true = more Chinese names, false = more English names, null = as many of both or no character-like folders.
     /// Non-character utility/category folders are ignored.
     /// </summary>

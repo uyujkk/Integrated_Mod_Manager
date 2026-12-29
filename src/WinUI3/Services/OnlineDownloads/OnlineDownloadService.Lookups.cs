@@ -249,7 +249,7 @@ internal sealed partial class OnlineDownloadService
         }
         (string? chinese, string? english) = GetCharacterFolderNames(mod);
         return CharacterFolderPlanner.Plan(repositoryPath,
-            Directory.GetDirectories(repositoryPath),
+            CharacterFolderPlanner.CharacterFolders(Directory.GetDirectories(repositoryPath), aliases),
             Directory.GetFiles(repositoryPath).Select(Path.GetFileName).OfType<string>().ToArray(),
             aliases, mod.CharacterName, chinese, english, IsChineseUi,
             OnlineCategoryPlacement.NonCharacterFolderNames(CurrentOnlineCategories()));
