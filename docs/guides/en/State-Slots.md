@@ -1,6 +1,6 @@
 # Single-Mod State Slots
 
-> For 4.8.6 and later, pictures from 5.0.0 (state slots exist since 4.7). [中文](../zh-CN/状态槽位.md) · [User guide](./User-Guide.md)
+> For 5.1 and later, pictures from 5.0.0 (state slots exist since 4.7). [中文](../zh-CN/状态槽位.md) · [User guide](./User-Guide.md)
 
 Many Mods keep their look (outfit, hair, accessories) in `global persist` variables, and the loader stores the current values in `d3dx_user.ini`. State slots save those values for **one Mod** as named sets you can switch back to.
 
@@ -49,6 +49,15 @@ While the game runs, the loader writes its in-memory values back to `d3dx_user.i
 - With "Switch state slots in the overlay" on (Shortcuts page), the overlay lists the current Mod's slots and switches with one click.
 - With it off, the overlay shows how many slots the Mod has and a **Turn on slot switching** button; turning it on only lists them, and nothing is written or sent until you click one.
 - It relies on the loader saving and then reading `d3dx_user.ini` on F10 (the 3DMigoto/XXMI default). If F10 doesn't arrive, the written values are overwritten when the game exits, and the status line says so.
+
+## In an EFF repository
+
+Slots look and work the same for EFF Mods; what lies behind them is different.
+
+- EFF keeps each Mod's values in a `state.ini` in the Mod's own folder and writes them shortly after you change something in the game. There is no `d3dx_user.ini` and no F10 to press first: save a slot whenever the Mod looks right.
+- To restore, it is best to close the game first. While it runs, switch on the overlay: the manager has EFF read the Mod twice, so the character flickers once, and reports what EFF's log says.
+- If the folder is in use, the new values apply when the Mod is enabled again or the game restarts.
+- Slots hold values, not key bindings. The backups are in `WinUI3/backups/eff-state`.
 
 ## Data and backups
 

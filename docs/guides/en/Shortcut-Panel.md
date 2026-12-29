@@ -1,6 +1,6 @@
 # Shortcut Panel and Overlay
 
-> For 5.0.0 and later. [中文](../zh-CN/快捷键与浮窗.md) · [User guide](./User-Guide.md)
+> For 5.1 and later. [中文](../zh-CN/快捷键与浮窗.md) · [User guide](./User-Guide.md)
 
 The Shortcuts page reads the `[Key…]` bindings in a Mod's INI files and sends the matching key to the game when you click a button, so you don't have to remember shortcuts or own a numeric keypad. The always-on-top overlay works over the game: switch Mods, save presets, hot-switch state slots, and follow the character currently on the field.
 
@@ -33,6 +33,7 @@ The page is one column of cards. At the top are the Mod, the target game window 
   - **Bottom:** a failure that needs you (a preset that was not saved, a key that failed) is shown in full on every page until the next result.
   - **⋯ menu:** compact view, the text size of keys in compact view (12–20), click-through, background opacity, wheel opacity, **Reload INI** and **Refresh the game**.
 - **Switches in the open world:** Endfield shows the pointer only while Alt is down; just click with Alt held. An EFF Mod gets no key then: the manager writes the next value and has EFF reload, and the character flickers once. Without Alt (menus, the character page) the key is sent as before and works at once. The keys of Mods converted from EFMI are mostly the game's shortcuts too, and the Keys page says so above the switches.
+- **Performance page (EFF):** in an EFF repository the overlay has a fourth page with the average frame rate, the frame times and EFF's own share, read from EFF's log every 30 seconds. See the [user guide](./User-Guide.md#49-endfield-eff-repositories-and-mod-conversion).
 - **Size and place:** the height follows the content, up to the height you drag it to; drag the edges or a corner to resize it (at least 300 × 120). The size and place are remembered for each display and restored there; if that display is gone, the overlay opens at its default place on the game's display (on the main display when no game window is chosen). If a display is unplugged or a taskbar grows while the overlay is open or hidden, it moves back where its title bar and close button can be reached; an overlay that is fully on screen stays where you put it. Near a screen edge it snaps to it.
 - The overlay follows the app's light or dark theme and uses the main window's controls.
 - **Overlay style:** under **Overlay appearance** on the Shortcuts page, choose **Industrial** (the default: cut corners, thin lines and yellow marks), **Frosted glass** (blurs what is behind it), **Refined** (soft gradients and highlights) or **Heavy sci-fi** (the screens of a control room: almost black green with thin grey lines; what is chosen is a block with a pale gold bar at each end, a diamond in a box marks an enabled Mod, the pointer on the scale at the bottom shows how far down the list you are, and the wheel looks like a radar). The overlay, the ball and the selection wheel change together, at once. Frosted glass needs Windows' **Transparency effects**; with them off, in energy saver or over Remote Desktop, it uses a translucent colour instead. High-contrast themes show no decoration.

@@ -1,6 +1,9 @@
 # Integrated Endfield Launch
 
-> For 4.3 and later. [中文](../zh-CN/终末地启动.md) · [User guide](./User-Guide.md)
+> For 4.3 and later; Vulkan, DX11 and EFF from 5.1. [中文](../zh-CN/终末地启动.md) · [User guide](./User-Guide.md)
+
+> [!WARNING]
+> **Your account may be banned.** The integrated launch changes the normal launch chain, and EFMI and EFF both make the game load third-party files, and EFF's author warns of bans too. Nothing in this app, no check and no successful start makes them safe. Try them with a spare account first, and do not use them with an account you cannot afford to lose. See [Risks](#risks).
 
 Endfield repositories can use the **integrated Endfield launch**. The manager creates the game directly under the officially signed `Games.exe`, and hands off to XXMI / EFMI when Mods are wanted. The component is built in, so EndfieldBridge no longer needs a separate download.
 
@@ -19,6 +22,23 @@ After setup, XXMI callbacks can read the saved paths and arguments without a pri
 
 On the first XXMI launch, XXMI reports an unverified custom command. Check that it points to this manager's `ModFolderCopier.WinUI.exe --endfield-game-only --from-xxmi`, then choose **Keep**. Choosing *Reset* clears the command.
 
+## Vulkan or DX11
+
+With the integrated launch on, the launch settings also choose how the game draws. Otherwise your launcher decides.
+
+| | Vulkan | DX11 |
+| --- | --- | --- |
+| EFF Mods | work | work |
+| EFMI Mods | do not load | work |
+| DLSS Frame Generation | yes, with an RTX 40 or newer | no |
+| In short | the game's own default, with newer display technology; on a card that supports it usually without noticeable stutter | more compatible; use it when Vulkan crashes or stutters on your card |
+
+The first start with Vulkan is slower while shaders are compiled. EFF chooses neither mode: it follows the game.
+
+## Starting with EFF
+
+EFF loads with the game, so an EFF repository does not use XXMI, which would bring EFMI in as well. Do steps 1, 2 and 4 of the setup, then turn on the integrated launch, confirm the risk and save; the EFMI steps are not needed. Without the integrated launch, choose the official launcher under the repository's paths on the Dashboard. After a game update, reinstall EFF if the repository says that a file is missing: an update can replace it.
+
 ## Switching back
 
 Choosing *Existing loader* only changes the manager's entry. If EFMI was set up, use **Restore EFMI** first, which returns the seven fields to their values before setup. Restore before moving the manager folder too, because XXMI's command contains the manager's absolute path.
@@ -30,6 +50,8 @@ Restore checks the fields installed during setup. Later changes to the game fold
 Opening the settings or running the launcher imports settings from `cache/optional-tools/EndfieldBridge-0.3.2-win-x64` and adopts the old bridge's EFMI restore point. If EFMI was set up with the old bridge, use **Back up and set up EFMI** once to point the command at the manager; the original restore point is kept. Then choose *Keep* in XXMI once more. Afterwards you may delete the old bridge folder yourself.
 
 ## Checking Mod compatibility
+
+This is the check of an EFMI repository; an EFF repository has **Check EFF Mods** instead, see the [user guide](./User-Guide.md#49-endfield-eff-repositories-and-mod-conversion). From 5.1 both are also in the **EFMI** or **EFF** menu at the top of the Repositories page.
 
 After a game or loader update, an Endfield repository offers **Check Endfield Mod compatibility** beside the view buttons on the Repositories page (Ctrl+K finds it too). It reads every Mod's INI files in the repository and the EFMI that holds the loader Mods folder, and lists:
 
@@ -43,7 +65,7 @@ The check only reads files: it changes no Mod or setting and repairs nothing. It
 
 ## Risks
 
-The integrated launch changes the normal launch chain. Loading Mods through XXMI / EFMI involves third-party DLL injection and may lead to account penalties or bans. Signature checks, successful launches and passing tests do not establish official approval or account safety. If you cannot accept the risk, use the official launcher without third-party Mods.
+The integrated launch changes the normal launch chain. Loading Mods through XXMI / EFMI or EFF involves third-party DLLs in the game and may lead to account penalties or bans; EFF's author warns of this too. Signature checks, successful launches and passing tests do not establish official approval or account safety. If you cannot accept the risk, use the official launcher without third-party Mods.
 
 Launching requires administrator rights. Settings, logs, restore points and launch status are stored under the manager's `backups/endfield-launch` folder and may contain local paths. The manager does not read account passwords, upload logs, or read XXMI private keys.
 

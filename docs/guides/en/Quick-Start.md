@@ -18,7 +18,7 @@ Recommended structure: `Mod Storage\Character\Specific Mod\files…`. The first 
 
 ## Features at a glance
 
-- **Navigation and search:** `Ctrl+K` (or the search box in the title bar) opens the search. By default it is **Detailed**: before you type, it fills the window like the Windows 8 start screen, every feature a tile grouped by page and scrolling sideways (the mouse wheel too), the main ones as wide tiles that also say where they are (settings have no tiles; type to find them); pointing at a tile shows where it is. The first time you click one, it opens that page and outlines the place in the accent colour; after that a click uses the feature directly. It opens with an animation from the bottom-left corner, the page showing through blurred behind it, and Tab moves between the groups. Typing finds features, pages, and the current repository's characters and Mods; features are found by other words too (for example "rollback" or "d3dx_user"). Switch to **Brief** in Settings › Appearance and Language › Search style. The **?** button in the title bar opens the guide for the page on screen. Each page shows one tip the first time; its ✕ closes it for good. The navigation collapses to an icon rail, and download progress sits at its foot.
+- **Navigation and search:** `Ctrl+K` (or the search box in the title bar) opens the search. By default it is **Detailed**: before you type, it fills the window like the Windows 8 start screen, every feature a tile grouped by page and scrolling sideways (the mouse wheel too), the main ones as wide tiles that also say where they are (settings have no tiles; type to find them); pointing at a tile shows where it is. The first time you click one, it opens that page and outlines the place in the accent colour; after that a click uses the feature directly. It opens with an animation from the bottom-left corner, the page showing through blurred behind it, and Tab moves between the groups. Typing finds features, pages, and the current repository's characters and Mods; features are found by other words too (for example "rollback" or "d3dx_user"). Switch to **Brief** in Settings › Appearance and Language › Search style. The **?** button in the title bar opens the guide for the page on screen. After a first install, four pages show one tip each; it is gone once you click its ✕ or go to another page. The navigation starts folded to its icons, and download progress sits at its foot.
 - **Repositories and character avatars:** one repository per game; characters show avatars you can replace or bind to a catalog character.
 - **Deploying Mods:** Mod rows show a thumbnail, tags, the number of key bindings, size and deploy state, with deploy-state filters. Double-click a Mod or use the deployment button in Details; do it again to remove. With directory links, each character keeps one enabled Mod by default; allow several per character from the character menu.
 - **Import:** ZIP, 7Z, RAR, TAR and more, with Import or drag-and-drop onto the Mod area.
@@ -28,10 +28,11 @@ Recommended structure: `Mod Storage\Character\Specific Mod\files…`. The first 
 - **Combination presets:** save the enabled Mod set with its values; restore the set, then the values; export bundles. [Details](./Combination-Presets.md)
 - **Sharing and batch actions:** share a preset as a small file without Mod files; **Batch** above the Mod list adds several Mods to a preset, copies or exports them as a bundle, or deletes them.
 - **Other games:** Genshin Impact, Honkai: Star Rail and Zenless Zone Zero repositories start through XXMI with **Run Launcher**.
+- **Endfield, EFMI and EFF:** an **Endfield · EFF** repository installs EFF and keeps its Mods apart from EFMI's. EFF works with Vulkan, so DLSS Frame Generation and other newer display technology can be used on a graphics card that supports it, usually without noticeable stutter. A plugin converts EFMI Mods to EFF. **Using EFMI or EFF may get your account banned; try it with a spare account first.** [Details](./User-Guide.md#49-endfield-eff-repositories-and-mod-conversion)
 - **Online browsing:** browse GameBanana by character, keep favorite characters and authors, download later or in batches, with automatic install, and like a Mod on its GameBanana page inside the manager. [Details](./Browse-and-Download.md)
 - **Mod updates and safety:** tracked online installs notify you of updates, and the Updates page filters and searches them; conflicts are checked and failures roll back.
 - **App updates:** download, install and restart after confirmation, with rollback on failure.
-- **Settings:** Chinese/English, a theme that can follow Windows, high contrast, density and reduced motion; export sanitized diagnostics.
+- **Settings:** Chinese, English and Russian, starting as administrator, a theme that can follow Windows, high contrast, density and reduced motion; export sanitized diagnostics.
 
 ## Common actions
 
@@ -45,6 +46,7 @@ Recommended structure: `Mod Storage\Character\Specific Mod\files…`. The first 
 | Share a preset | Presets → Share preset / Import shared preset |
 | Act on several Mods | **Batch** above the Mod list |
 | Work in game | Press Ctrl + Alt + K for the overlay |
+| Convert EFMI Mods to EFF | Install the plugin on **Plugins**, then tick Mods on **Convert** |
 | Import an archive | Select a character, then Import or drag onto the Mod area |
 | Search features, pages, characters and Mods | `Ctrl+K` |
 | Set a preview | Select a Mod and drag an image onto Preview |
@@ -58,6 +60,6 @@ Recommended structure: `Mod Storage\Character\Specific Mod\files…`. The first 
 - The app is not commercially code-signed, so SmartScreen may warn about an unknown publisher. Download only from the official GitHub Releases page.
 - Online features never bypass logins, payments, subscriptions, permissions or author restrictions.
 - Back up the app folder and the loader's active `d3dx_user.ini` before upgrading. Undoing a deployment does not undo parameters.
-- Third-party Mods and loaders may lead to account penalties. Check configs, screenshots and diagnostics for personal paths or account details before sharing.
+- **Third-party Mods and loaders, EFMI and EFF included, may lead to account penalties or bans.** Try them with a spare account first. Check configs, screenshots and diagnostics for personal paths or account details before sharing.
 
 Project: <https://github.com/uyujkk/Integrated_Mod_Manager>

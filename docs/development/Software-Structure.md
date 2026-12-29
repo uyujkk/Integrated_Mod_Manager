@@ -1,8 +1,8 @@
 # 软件结构 / Software Structure
 
-本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 5.0.0（`main`，2026-12-24）。
+本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 5.1.1（`main`，2026-12-29）。
 
-This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 5.0.0 (`main`, 2026-12-24).
+This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 5.1.1 (`main`, 2026-12-29).
 
 相关文档 / Related: [测试与构建 / Testing](./TESTING.md) · [组合包格式 / Combination bundles](./Combination-Bundles.md) · [界面外观 / UI design](./UI-Fluent-Design-Plan.md) · [用户手册 / User guide](../guides/zh-CN/用户手册.md) · [许可证 / Licensing](../LICENSING.md)
 
@@ -99,7 +99,7 @@ flowchart TB
 | `Launcher/LocalUpdateAgent.csproj` | 把更新器发布成单个 `LocalUpdateAgent.exe`（.NET 8，不再被机器学习扫描引擎误报）。Publishes the updater as one `LocalUpdateAgent.exe` on .NET 8. |
 | `IntegratedModManager.UpdateAgent.Core` | 不含自己的源码，只把 `src/Launcher/LocalUpdateAgent.cs` 编译成程序集供测试使用。Has no sources of its own; compiles the updater source for tests. |
 | `tools/DeveloperTools` | 开发者工具：独立的 WinUI 3 程序，引用 Core，版本与主程序相同，作为单独的附件发布，解压到安装目录的 `DeveloperTools` 文件夹（`DeveloperToolsLocation`）。只读查看主程序的数据：状态记录（`StateRecordAudit`）、日志（`LogReader`）、缓存（`CacheInventory`）、Mod 按键、翻译（`LanguageFileComparer`）、诊断（`DiagnosticSummary`），逻辑都在 Core 的 `DeveloperTools` 目录并有测试。The Developer Tools: a standalone WinUI 3 app on Core with the app's version, released as a separate asset that unpacks into the install's `DeveloperTools` folder; read-only views of the app's data, with their logic in Core's `DeveloperTools` folder and tested there. |
-| `WinUI3` | 主程序：窗口、六个页面、服务层、置顶浮窗、按键发送、本地化文案。The application: window, six pages, services, overlay, key input, localized text. |
+| `WinUI3` | 主程序：窗口、八个页面、服务层、置顶浮窗、按键发送、本地化文案。The application: window, eight pages, services, overlay, key input, localized text. |
 
 ### 3.2 测试与工具 / Tests and tools
 
@@ -165,8 +165,8 @@ The package layout stays the same across releases because older updaters depend 
 
 ### 4.2 进程 / Processes
 
-图：用户启动启动器，启动器启动主程序。主程序在需要时启动其他进程：解压用 7-Zip，在线页里的 GameBanana 网页由 WebView2 运行，确认更新后启动更新器，终末地由启动组件经 `Games.exe` 启动。按键用 `SendInput` 发给选中的游戏窗口；浮窗的角色识别从游戏窗口截取框选区域（优先 DXGI Desktop Duplication），文字识别用 Windows 自带的 OCR，这两样都在主程序进程里，不启动其他进程、不联网。
-Diagram: the user starts the launcher, which starts the app. The app starts other processes when needed: 7-Zip for archives, WebView2 for the GameBanana page in Online, the updater after an update is confirmed, and Endfield through `Games.exe`. Keys go to the chosen game window with `SendInput`; the overlay's character recognition captures a region of the game window (DXGI Desktop Duplication first) and reads text with Windows' own OCR, both inside the app's process and without the network.
+图：用户启动启动器，启动器启动主程序。主程序在需要时启动其他进程：解压用 7-Zip，在线页里的 GameBanana 网页由 WebView2 运行，确认更新后启动更新器，终末地由启动组件经 `Games.exe` 启动。5.1 起还有三种：插件是单独的程序，由它再调用 Endfield Studio 的命令行和 Blender；EFF Mod 的完整检查在带 `--eff-check` 的本程序进程里加载 EFF 作者的检查 DLL，出错也不影响窗口；AI 工具用 `--ai-tools` 启动本程序，它没有窗口，把每个调用经命名管道交给正在运行的管理器。按键用 `SendInput` 发给选中的游戏窗口；浮窗的角色识别从游戏窗口截取框选区域（优先 DXGI Desktop Duplication），文字识别用 Windows 自带的 OCR，这两样都在主程序进程里，不启动其他进程、不联网。
+Diagram: the user starts the launcher, which starts the app. The app starts other processes when needed: 7-Zip for archives, WebView2 for the GameBanana page in Online, the updater after an update is confirmed, and Endfield through `Games.exe`. Since 5.1 there are three more: a plugin is a program of its own, which in turn calls Endfield Studio's command line and Blender; the full check of EFF Mods loads the EFF author's DLL in a process of this program started with `--eff-check`, so a fault there leaves the window alone; and an AI program starts this one with `--ai-tools`, which has no window and hands every call to the running manager through a named pipe. Keys go to the chosen game window with `SendInput`; the overlay's character recognition captures a region of the game window (DXGI Desktop Duplication first) and reads text with Windows' own OCR, both inside the app's process and without the network.
 
 ```mermaid
 flowchart TB
@@ -177,12 +177,17 @@ flowchart TB
   App -->|"update"| Upd["Updater"]
   Upd -->|"restart"| L
   App -->|"Endfield"| G["Games.exe"]
+  App -->|"convert"| PG["Plugin program"]
+  PG -->|"runs"| ES["Endfield Studio CLI<br/>Blender"]
+  App -->|"--eff-check"| EC["Check process<br/>EFF's DLL"]
+  AI["AI program"] -->|"MCP over stdio"| AT["App as<br/>--ai-tools"]
+  AT -->|"named pipe"| App
   App -.->|"SendInput"| W["Game window"]
   W -.->|"region capture<br/>DXGI or screen DC"| App
 ```
 
-- `Program.cs` 替换了 XAML 生成的入口：先处理终末地启动命令（`--endfield-game-only --from-xxmi`，不创建窗口、不占用单实例），再检查单实例；同一目录的第二次启动会激活已有窗口后退出。
-  `Program.cs` replaces the XAML entry point: it handles Endfield launch commands first (no window, no single-instance key), then enforces one instance per install folder; a second start activates the existing window and exits.
+- `Program.cs` 替换了 XAML 生成的入口：先处理没有窗口的命令（终末地启动 `--endfield-game-only --from-xxmi`、`--eff-check`、`--ai-tools`，都不占用单实例），再检查单实例；同一目录的第二次启动会激活已有窗口后退出。之后才看“以管理员身份启动”（Core 的 `StartupElevation`）：需要时请求授权并重新启动自己，用户拒绝就照常打开。
+  `Program.cs` replaces the XAML entry point: it handles the commands without a window first (the Endfield launch, `--eff-check` and `--ai-tools`, none of which takes the single-instance key), then enforces one instance per install folder; a second start activates the existing window and exits. Only then comes **Start as administrator** (Core `StartupElevation`): when chosen and needed, it asks Windows and starts itself again; if the user declines, the app opens as usual.
 - `--restart-after <pid>` 让以管理员身份重启的新进程等待旧进程退出（终末地需要管理员权限才能接收按键）。
   `--restart-after <pid>` makes an elevated restart wait for the previous process (Endfield only accepts keys from an elevated sender).
 - WebView2 使用自己的配置文件夹 `WinUI3/cache/gamebanana-webview2`，和用户的浏览器分开；设置页可以删除它。
@@ -192,8 +197,8 @@ flowchart TB
 
 ### 5.1 窗口与页面 / Window and pages
 
-图：`MainWindow` 是外壳：标题栏（带搜索框）、`NavigationView` 和页面宿主 `PageContentHost`。六个页面由宿主显示，全局消息用底部的 `InfoBar`，对话框都经 `DialogService` 显示，置顶浮窗是单独的窗口。
-Diagram: `MainWindow` is the shell: a title bar with search, a `NavigationView` and the page host `PageContentHost`. The host shows the six pages; app-wide messages use the `InfoBar` at the bottom; every dialog goes through `DialogService`; the overlay is a window of its own.
+图：`MainWindow` 是外壳：标题栏（带搜索框）、`NavigationView` 和页面宿主 `PageContentHost`。八个页面由宿主显示，全局消息用底部的 `InfoBar`，对话框都经 `DialogService` 显示，置顶浮窗是单独的窗口。
+Diagram: `MainWindow` is the shell: a title bar with search, a `NavigationView` and the page host `PageContentHost`. The host shows the eight pages; app-wide messages use the `InfoBar` at the bottom; every dialog goes through `DialogService`; the overlay is a window of its own.
 
 ```mermaid
 flowchart LR
@@ -208,6 +213,8 @@ flowchart LR
   Host --> P4["Updates"]
   Host --> P5["Shortcuts"]
   Host --> P6["Settings"]
+  Host --> P7["Plugins"]
+  Host --> P8["Convert"]
   MW --> DS["DialogService"]
   MW --> OW["Overlay window"]
 ```
@@ -220,6 +227,8 @@ flowchart LR
 | 更新 / Updates | `Pages/UpdatesPage.xaml(.cs)` | 第一次显示 / first shown |
 | 快捷键 / Shortcuts | `Pages/ShortcutsPage.xaml(.cs)` | 第一次显示 / first shown |
 | 设置 / Settings | `Pages/SettingsPage.xaml(.cs)` | 第一次显示 / first shown |
+| 插件 / Plugins | `Pages/PluginsPage.xaml(.cs)` | 第一次显示 / first shown |
+| 转换 / Convert | `Pages/ConvertPage.xaml(.cs)` | 第一次显示；导航项只在当前仓库是终末地、有 EFMI 仓库并且装了转换插件时出现。转换由 `PluginService` 进行，离开页面照常继续 / first shown; its entry is there only for an Endfield repository, with an EFMI one and the converter installed. `PluginService` does the work, which goes on whatever page is shown |
 
 **页面宿主 / Page hosting.** 页面第一次显示时加入 `PageContentHost`，之后一直留在窗口里；切换只改哪一页可见（`MainWindow.Shell.cs` 的 `ShowPage`），所以滚动位置、选中项和进行中的加载都保留。4.8.1 及以前每次切换都把页面移出再放回，整页重新加载和排版（#135）。唯一的例外：仪表盘的入门提示（`TeachingTip`）打开时，页面只是折叠的话提示不会关，所以这时仪表盘仍从宿主移出。
 A page joins `PageContentHost` the first time it is shown and then stays; a switch only changes which page is visible (`ShowPage` in `MainWindow.Shell.cs`), so scroll positions, selections and loading work are kept. Up to 4.8.1 every switch took the page out and put it back, reloading and laying out all of it (#135). The one exception: a collapsed page does not close the Dashboard's getting-started `TeachingTip`, so while it is open the Dashboard still leaves the host.
@@ -247,7 +256,7 @@ Diagram: pages share state and services through `AppServices` and call back into
 
 ```mermaid
 flowchart LR
-  Pages["Six pages"]
+  Pages["Eight pages"]
   MW["MainWindow"]
   AS["AppServices<br/>services and<br/>view models"]
   OC["Overlay<br/>controller"]
@@ -270,14 +279,17 @@ flowchart LR
 | `StatusService` | 全局通知，由窗口显示在 `InfoBar`。App-wide notifications shown in the InfoBar. |
 | `DeploymentService`、`DownloadService`、`LaunchService` | 部署备份位置；下载任务（新建、进度、清除）及其记录；启动加载器或启动器。Deployment backups; download tasks (creating, progress, clearing) and their record; starting the loader or launcher. |
 | `OnlineDownloadService` | 在线 Mod 的下载和安装：刷新文件、选择位置、重复检查、下载、解压、安装记录、重试，以及给没有预览图的 Mod 保存最多 8 张 GameBanana 展示图（安装后自动，或工作区里手动）；没有在线页也能运行，在线页存在时显示进度（`IOnlineDownloadView`）。Downloading and installing online Mods, and saving up to 8 GameBanana screenshots into a Mod without a preview (after an install, or by hand from the workspace), with or without the Online page; the page shows progress while it exists. |
+| `EffService` | 5.1 起，终末地的两种加载方式：EFMI 和 EFF 各有自己的仓库，这个服务判断哪个是哪个，安装和更新 EFF（Core `EffInstaller`，只在用户点击时），开关链接方式，并让一方给另一方让路：默认启用一方的 Mod 前先停用另一方的，并记下停用了哪些（`PausedMods`），切换回来时一起恢复。`AllowBothEndfieldLoaders` 允许两者同时启用。Endfield's two loaders since 5.1: EFMI and EFF each have a repository of their own. It says which is which, installs and updates EFF on the user's click (Core `EffInstaller`), switches links on and off, and lets one make way for the other: by default enabling a Mod of one first disables the other's and remembers them (`PausedMods`) for switching back; `AllowBothEndfieldLoaders` allows both. |
+| `PluginService` | 5.1 起，可选插件：从项目的插件仓库读列表、安装、更新和移除，并让插件逐个处理 Mod（`PluginJob`，一次一个，每个任务也是一个下载任务）。插件是单独的程序，从不加载进本程序；结果先写进 `.imm-import-*` 临时文件夹，完整了才放进目标仓库，而且不启用（5.1.1 起一个来源文件夹可以得到多个 Mod）。Optional plugins since 5.1: lists, installs, updates and removes them from the project's plugin repository and lets them work on Mods, one at a time (`PluginJob`, also shown as a download task). A plugin is a program of its own and is never loaded into the app; what it makes is staged in an `.imm-import-*` folder, moved into the target repository only once it is whole, and not enabled. Since 5.1.1 one source folder can give several Mods. |
+| `AiToolsService` | 5.1 起，AI 助手能做的事，默认关闭：读取转换状态和报错、换选项重试、修改转换后 Mod 的开关。Mod 用它在仓库里的位置表示，选项来自插件自己的清单，不接受路径或命令；转换和修改都要用户在窗口里同意，修改前备份。What an AI assistant may do since 5.1, off by default: read the state and errors of conversions, try again with other options, and change a converted Mod's switches. Mods are named by their place in a library and options by the plugin's own list, never a path or a command; converting and changing wait for the user's approval, with a backup first. |
 | `OnlineCharacterOptionsService` | 当前仓库的角色列表（内置终末地角色、Wiki 目录、列表里出现的角色）；没有在线页时也随目录加载更新，收藏、工作区头像和分类映射用它。The current repository's character list, kept up to date without the Online page. |
-| `SlotService`、`PresetPreviewService` | 状态槽位（各 Mod 的槽位、默认槽位、浮窗里用 F10 热切换、加载器自动保存间隔和着色器缓存）和预设、槽位的图片（保存、截取、清理）。工作区的槽位卡片在工作区页面里，浮窗的图片墙和框选在 `ShortcutPanelService`。State slots (per-Mod slots, Default slots, switching from the overlay with F10, the loader's auto-save interval and shader cache) and pictures of presets and slots; the workspace's slot card is in the workspace page, the overlay's gallery and framing in `ShortcutPanelService`. |
+| `SlotService`、`PresetPreviewService` | 状态槽位（各 Mod 的槽位、默认槽位、浮窗里用 F10 热切换、加载器自动保存间隔和着色器缓存）和预设、槽位的图片（保存、截取、清理）。工作区的槽位卡片在工作区页面里，浮窗的图片墙和框选在 `ShortcutPanelService`。State slots (per-Mod slots, Default slots, switching from the overlay with F10, the loader's auto-save interval and shader cache) and pictures of presets and slots; the workspace's slot card is in the workspace page, the overlay's gallery and framing in `ShortcutPanelService`. EFF 仓库的 `state.ini` 由 Core 的 `EffStateEngine` 读写，槽位和预设的界面不变。In an EFF repository Core `EffStateEngine` reads and writes each Mod's `state.ini`; slots and presets look the same. |
 | `CombinationService` | 组合预设：所有仓库的预设、当前选中的预设、保存或恢复时的忙碌状态（窗口锁住导航，工作区锁住按钮），以及捕获已启用的组合和加载器参数（工作区和浮窗共用）。预设卡片、组合包和预设分享在工作区页面里，恢复的步骤在 `CombinationRestoreService`。Combination presets: every repository's presets, the selected one, the busy state while one is saved or restored (the window locks its navigation, the workspace its buttons), and capturing the enabled combination with its loader values (shared by the workspace and the overlay). The preset card, bundles and shared presets are in the workspace page; restoring's steps are in `CombinationRestoreService`. |
 | `CombinationRestoreService` | 恢复组合预设（OV-25）：从工作区页面拆出，浮窗以后也用它。分为预览（`PrepareAsync`，只读，记下外部文件夹当时的状态）、接管外部文件夹（`TakeOver`，先逐个核对预览）、冲突检查（`FindConflictsAsync`）和执行（`RunAsync`：所有问题之后重新预览，不一致就停止；备份、按备份删除、部署、和预设比对、写入参数、提交；失败时放回参数、文件夹和复制记录，没按备份的文件夹保留备份并标记复查）。三种方式（Core `CombinationRestoreMode`）：Mod 和参数、只切换 Mod（OV-28，不做参数计划）、只恢复参数（OV-27，`PrepareValuesOnly` 只匹配当前已部署且身份一致的 Mod，其余列为跳过，部署清单就是文件夹现状）。它不提问也不显示：预览、提问和结果由调用方负责，调用方从预览到结束持有加载器文件夹（OV-13）。Restores a combination preset (OV-25), moved out of the workspace page for the overlay to use too: the preview (`PrepareAsync`, read only, noting the external folders), the take-over (`TakeOver`, checked against the preview), conflicts (`FindConflictsAsync`) and the run (`RunAsync`: previewed again after every question and stopped when it changed; backed up, removed as backed up, deployed, compared with the preset, values written, committed; a failure puts back the values, folders and copy records, and a folder not as backed up keeps its backup and is marked for review). Three modes (Core `CombinationRestoreMode`): Mods and values, only the Mods (OV-28, no value plan), only the values (OV-27, `PrepareValuesOnly` matches only Mods deployed now with the same identity, lists the rest as skipped, and takes the folder as it is as the deployment). It asks and shows nothing: the caller shows the preview, the questions and the result, and holds the loader folder (OV-13) throughout. |
 | `CharacterOutfitService` | 角色搭配（OV-30）：一个角色的 Mod 加上配套的武器、特效和参数，工作区和浮窗共用，存在 `CharacterOutfits`，不和组合预设混放，因为旧版本会把它当成整个仓库恢复。Core `CharacterOutfits` 算出启用、停用、保留、缺失和共用；应用时把“其他仍然启用的 Mod + 这套搭配”交给 `CombinationRestoreService`，所以预览后有任何变化都会停止，备份和回滚也相同。图片（OV-31）按搭配 ID 存在 `PresetPreviewStore`，启动清理时和预设、槽位一起算作在用。导出的文件（OV-32）是 Core `OutfitShareService` 的带版本格式，路径和数值按 `PresetShareService` 的同一套规则校验。Outfits of one character (OV-30): its Mods with the weapon, effects and values that go with them, shared by the workspace and the overlay and kept in `CharacterOutfits`, apart from the combination presets, which an older version would restore for the whole repository. Core `CharacterOutfits` works out what is enabled, disabled, kept, missing and shared; applying gives `CombinationRestoreService` every Mod that stays enabled together with the outfit, so any change since the preview stops it, with the same backup and rollback. Pictures (OV-31) are in `PresetPreviewStore` by outfit id and count as used in the startup cleanup, like those of presets and slots. Exported files (OV-32) are the versioned format of Core `OutfitShareService`, with paths and values checked by the rules of `PresetShareService`. |
 | `WorkspaceService` | 工作区显示的内容，有没有工作区页面都在：上次扫描的角色和 Mod、当前角色的 Mod 列表和选中的 Mod、Mod 列表的视图和列宽、本地标签、状态行、扫描仓库（启动时、改路径后、刷新时，包括给新 Mod 建默认槽位）、角色头像（仪表盘也用），以及选择和打开 Mod 文件夹、加载器 Mods 文件夹和启动器、中断的导入记录。仪表盘、命令面板和浮窗读扫描结果；工作区页面显示时把它画出来。What the workspace shows, with or without its page: the characters and Mods of the last scan, the selected character's Mods and the selected Mod, the Mod list's view and widths, local tags, the status line, scanning the repository (at startup, after a path change, on refresh, with Default slots for new Mods), character avatars (the dashboard uses them too), choosing and opening the Mod folder, loader Mods folder and launcher, and interrupted import records. The dashboard, the command palette and the overlay read the scan; the workspace page draws it when it is shown. |
 | `ModTrackingService` | 追踪的在线 Mod、更新检查结果、检查更新（Core 的 `GameBananaUpdateChecker` 每次最多查 25 个，见 8.7）和替换为新版本。Tracked online Mods, update checks (Core `GameBananaUpdateChecker`, up to 25 per request, see 8.7) and replacing a Mod with its newer version. |
-| `InstallService` | 安装流程：安装事务（备份、提交、撤销、按存储上限清理）、安装前的文件和 INI 冲突检查、断开链接清理、压缩包（格式、解压、导入为一个 Mod 文件夹）、复制归属记录（#107）。规则在 Core（`ModInstallTransactions`、`ModFileConflictDetector`、`ModIniConflictDetector`、`ArchiveImportLayout`、`CopyDeploymentLedger`、`InstallBackupPruning`）。The install pipeline: install transactions (backup, commit, undo, pruning by the storage limit), file and INI conflict checks before an install, broken link cleanup, archives (formats, extraction, import as one Mod folder) and the copy ownership records (#107); the rules are in Core. |
+| `InstallService` | 安装流程：安装事务（备份、提交、撤销、按存储上限清理）、安装前的文件和 INI 冲突检查、断开链接清理、压缩包（格式、解压、导入为一个 Mod 文件夹）、复制归属记录（#107）、副本里用户改过的 .ini（5.1，Core `CopiedModSettings`：停用时留存，再次启用时放回；原 Mod 更新过就不放回并说明）。规则在 Core（`ModInstallTransactions`、`ModFileConflictDetector`、`ModIniConflictDetector`、`ArchiveImportLayout`、`CopyDeploymentLedger`、`InstallBackupPruning`）。The install pipeline: install transactions (backup, commit, undo, pruning by the storage limit), file and INI conflict checks before an install, broken link cleanup, archives (formats, extraction, import as one Mod folder), the copy ownership records (#107) and, since 5.1, the .ini files the user changed in a copy (Core `CopiedModSettings`: kept when the Mod is disabled, put back with the next copy, and left out with a note when the Mod was updated meanwhile); the rules are in Core. |
 | `ModToggleService` | 启用或停用一个 Mod（OV-12）：从仓库页移出，主窗口、浮窗和全局快捷键共用。负责计划（目标文件夹、仓库、路径重叠、外来文件夹或链接、同角色旧链接、冲突检查）和提问；执行顺序和失败时撤销什么在 Core 的 `ModToggleRun`（备份、再次核对、删旧、部署、提交；还没写入就失败时丢掉备份，写到一半失败时只放回这次写过的文件夹，提交后失败不撤销）。不依赖页面，进度交给可选的 `IModToggleView`。同一个加载器文件夹一次只做一个变更（OV-13，Core 的 `DeploymentGate`，和组合预设恢复共用）：另一处同时发起的请求直接拒绝，出错后也会释放。Enables or disables one Mod (OV-12), moved out of the repository page so the window, the overlay and global shortcuts share it: it plans and asks, Core's `ModToggleRun` orders the change and decides what a failure undoes. It needs no page; progress goes to an optional `IModToggleView`. One change per loader folder at a time (OV-13, Core's `DeploymentGate`, shared with the combination restore): a request from elsewhere meanwhile is refused, and the folder is freed after an error too. 浮窗用 `CheckAsync`（只读，不提问）和 `RunCheckedAsync`（执行前再次核对）两步（OV-14、OV-15）；浮窗的检查会替换单选角色下 IMM 放进去的副本和链接（OV-16，Core 的 `SameCharacterReplacement`），不是 IMM 放的同名文件夹保留并列出。The overlay uses `CheckAsync` (reads only, asks nothing) and `RunCheckedAsync` (checks again before writing) (OV-14, OV-15); its check replaces the copies and links IMM put there for a single-choice character (OV-16, Core's `SameCharacterReplacement`) and keeps and names folders IMM did not put there. “恢复原皮”（OV-18，`ModToggleService.RestoreOriginal.cs`）用 `SameCharacterReplacement.FindAll` 找出角色下 IMM 放的全部 Mod，一个备份、逐个按备份删除，任何一个失败都放回已删的。The original look (OV-18, `ModToggleService.RestoreOriginal.cs`) takes every Mod of the character IMM put there (`SameCharacterReplacement.FindAll`): one backup, each folder removed as backed up, and a failure on any puts back those already removed. |
 | `OnlineState`、`OnlineSourceService`、`OnlineCategoryService`、`CharacterCatalogService`、`ImageService` | 在线页的状态、仓库的在线来源、游戏分类（缓存一天）、角色目录、在线图片缓存。Online page state, a repository's online source, categories (kept a day), character catalogs, the image cache. |
 | `GameBananaWebSession` | 点赞用的 GameBanana 网页的登录：保存位置、关闭网页、删除登录。The sign-in of the GameBanana page used for likes: where it lives, closing the page, deleting it. |
@@ -299,7 +311,7 @@ flowchart LR
 
 | 分组 / Group | `MainWindow.<名称>.cs` |
 | --- | --- |
-| 外壳 / Shell | `Shell`, `TitleBarSearch`, `CommandPalette`（创建 `Controls/CommandPalette`，打开选中的角色或 Mod / creates the palette and opens what it picked）, `Localization`, `Configuration`（窗口位置；设置文件由 `ConfigurationService` 读写 / the window's place; the files are ConfigurationService's）, `Dialogs`, `AppearanceEvents`, `Tray`（设置页的托盘开关，图标是 `TrayService` / the Settings switch; the icon is TrayService）, `SingleInstance`, `UiActionGuard`, `UiDiagnostics`, `WhatsNew`, `FirstRun`, `Features`（搜索里的功能目录“带我去”、仪表板的上手清单、每页一次的提示、标题栏帮助 / the search's feature directory, the dashboard's First steps card, one-time page hints, title bar help） |
+| 外壳 / Shell | `Shell`, `NetworkSettings`（设置页的代理和测试连接 / the proxy setting and connection test）, `TitleBarSearch`, `CommandPalette`（创建 `Controls/CommandPalette`，打开选中的角色或 Mod / creates the palette and opens what it picked）, `Localization`, `Configuration`（窗口位置；设置文件由 `ConfigurationService` 读写 / the window's place; the files are ConfigurationService's）, `Dialogs`, `AppearanceEvents`, `Tray`（设置页的托盘开关，图标是 `TrayService` / the Settings switch; the icon is TrayService）, `SingleInstance`, `UiActionGuard`, `UiDiagnostics`, `WhatsNew`, `FirstRun`, `Features`（搜索里的功能目录“带我去”、仪表板的上手清单、每页一次的提示、标题栏帮助 / the search's feature directory, the dashboard's First steps card, one-time page hints, title bar help） |
 | 页面宿主 / Page hosts | `DashboardHost`, `WorkspaceHost`, `OnlineHost`, `UpdatesHost`, `ShortcutsHost`, `SettingsHost` |
 | 仓库 / Repositories | `Repositories`, `RepositoryPerformance` |
 | 更新与下载 / Updates and downloads | `Updates`（检查间隔选择和 Mod 更新按钮；应用更新是 `AppUpdateService` / the interval pickers and the Mod check button; app updates are AppUpdateService）, `DownloadTasks`（导航里的任务列表 / the task list in the navigation） |
@@ -362,6 +374,10 @@ flowchart TB
   Selection wheel (OV-37): while its hotkey is held `ShortcutPanelService.Wheel.cs` looks at the key, the mouse and the window in front every 15 ms; which entry is chosen, that it ends once and that it stays on the screen is decided by `OverlayWheel` and `OverlayWheelSession` in Core; `OverlayWheelWindow` only shows it and lets the mouse through. When the game hides the pointer, `WheelPointer` reads the mouse's own moves (raw input, only while the wheel is open). Staying on a Mod with presets (`OverlayWheelDwell` in Core) shows its state slots instead; choosing one enables the Mod, then `SlotService` writes the values, with one reload key for both.
 - 鼠标侧键：Windows 不把鼠标键当作快捷键，所以 `SideButtonWatcher` 只在游戏窗口在前、并且设了侧键时，大约每秒看 60 次两个侧键的状态（不装钩子，游戏也会收到）；按下时哪个操作生效由 Core 的 `OverlayHotkeyMap.ForMouse` 决定，单独的侧键在按着 Shift 跑步时也算。
   Side buttons: Windows has no hotkeys for mouse buttons, so `SideButtonWatcher` reads the two buttons about 60 times a second, only while the game window is in front and one is assigned (no hook; the game gets them too). `OverlayHotkeyMap.ForMouse` in Core says which action a press means; a button alone also counts while Shift is held to run.
+- 按住 Alt 点开关（5.1）：终末地在大世界里按住 Alt 才有鼠标。EFMI 的 Mod 仍发送按键，`ShortcutInputService.Alt.cs` 先放开 Alt 再发，之后把它按回去；游戏会把鼠标拉回画面中央，`PointerGuard` 和 Core 的 `PointerKeeper` 负责放回原处，但还不能每次都成功（已知问题）。EFF 的 Mod 不发送按键：Core 的 `EffSwitch` 算出下一个值，由 `EffReload` 写入并让 EFF 重新读取（见 8.8）。
+  Clicking with Alt held (5.1): in the open world Endfield shows the pointer only under Alt. For EFMI Mods the key is still sent: `ShortcutInputService.Alt.cs` lifts Alt, sends it and presses Alt again. The game pulls the pointer to the middle; `PointerGuard` with Core `PointerKeeper` puts it back, which does not work every time yet (a known issue). EFF Mods get no key: Core `EffSwitch` works out the next value, and `EffReload` writes it and has EFF read it (see 8.8).
+- 性能页（5.1，只在 EFF 仓库）：`Overlay/ShortcutOverlayController.Performance.cs` 显示 Core `EffPerformance` 从 `eff_log.txt` 读到的帧率和帧时间（EFF 每 30 秒写一次），以及用户在 EFF 面板里导出的最新报告。
+  Performance page (5.1, EFF repositories only): `Overlay/ShortcutOverlayController.Performance.cs` shows the frame rate and times Core `EffPerformance` reads from `eff_log.txt`, which EFF writes every 30 seconds, and the newest report exported in EFF's panel.
 - 导览（4.9.0）：`Overlay/ShortcutOverlayController.Guide.cs` 在第一次打开时逐个指出各部分并标注核心或常用（`FeatureCatalog.Ranks`），看过后在 `beta-shell.json` 记下 `OverlayGuideSeen`。
   Tour (4.9.0): `Overlay/ShortcutOverlayController.Guide.cs` points out each part on the first open and marks it core or common (`FeatureCatalog.Ranks`); `OverlayGuideSeen` in `beta-shell.json` records that it was shown.
 
@@ -379,7 +395,7 @@ flowchart TB
 | `Online*Adapter.cs` | 在线页状态与图片加载的适配层（与 Core 测试共用）。Adapters for online page state and image loading, also compiled into Core tests. |
 | `UiCrashDiagnostics.cs` | 界面崩溃的本地诊断。Local diagnostics for UI crashes. |
 | `Models/` | 窗口使用的记录与配置类型，每个类型一个文件（如 `BetaShellConfig`、`WorkspaceRepository`、`ModPersistentSlot`）。Records and configuration types, one per file. |
-| `Controls/` | XAML 控件：`PageHeader`、`EmptyState`、`KeyVisual`（键帽）、`OnlineModRow`、`OnlineModTile`、`PaneSplitter`、`FlowPanel`（在线页子分类标签换行排列 / wraps the Online subcategory chips）；`DelegateElementFactory` 让代码构建的 `ItemsRepeater` 只创建可见行。XAML controls; `DelegateElementFactory` lets code-built repeaters create only visible rows. |
+| `Controls/` | XAML 控件：`PageHeader`、`EmptyState`、`KeyVisual`（键帽）、`OnlineModRow`、`OnlineModTile`、`PaneSplitter`、`FlowPanel`（在线页子分类标签换行排列 / wraps the Online subcategory chips）、`ScrollGutter`（给滚动条留位置，不盖住按钮 / room for a scroll bar so that it covers no button）、`PluginJobView`（插件的进度、步骤和日志 / a plugin's progress, step and log）；`DelegateElementFactory` 让代码构建的 `ItemsRepeater` 只创建可见行。XAML controls; `DelegateElementFactory` lets code-built repeaters create only visible rows. |
 | `ViewModels/` | 可绑定的 ViewModel：设置、仪表盘、仓库卡片、路径、工作区（角色列表、Mod 列表、详情）、在线页与卡片、更新、快捷键。Bindable view models for each page. |
 
 ### 5.6 写法 / How pages are written
@@ -421,26 +437,36 @@ flowchart TB
     Lay["Layout"]
     End["Endfield"]
   end
+  subgraph ext["EFF, plugins and AI"]
+    direction LR
+    Eff["Eff"]
+    Plg["Plugins"]
+    Ai["Ai"]
+  end
   Inf["Infrastructure"]
   files --> Inf
   net --> Inf
   other --> Inf
+  ext --> Inf
 ```
 
 | 目录 / Folder | 内容 / Contents |
 | --- | --- |
 | `Archives` | `ArchiveExtractor`（ZIP、7-Zip、Bandizip、Windows tar）、RAR5 与 7-Zip 清单校验、错误分类、导入布局（`ArchiveImportLayout`：最多去掉 4 层单文件夹包装，更新时按原有 INI 路径保持深度）。Extraction, listing checks, error kinds, import layout (up to 4 levels of single-folder wrapping removed; updates keep the depth of the existing INI paths). |
-| `Configuration` | `config.ini` 读写、原子写入与损坏恢复（`ConfigurationFileStore`）、主题偏好、“新功能”何时显示（`WhatsNewPolicy`）。config.ini, atomic writes and recovery, theme preference, when What's New shows. |
-| `Deployment` | 部署布局与按角色单选/多选、目录联接、安装事务与回滚、复制记录（`CopyDeploymentLedger`）、文件与 INI 冲突检测、组合部署、旧库整理导入、角色文件夹规划。Layout and selection, junctions, transactions, copy records, conflicts, combination deployment, library import. |
+| `Eff` | 终末地的 EFF（5.1）：安装检查与安装（`EffInstallation`、`EffInstaller`、`EffReleases`）、`mod.ini` 清单（`EffModManifest`）、`state.ini` 的读写（`EffStateEngine`）、让运行中的 EFF 重新读取并从日志确认（`EffReload`）、开关（`EffSwitch`）、链接（`EffLinks`）、快速检查与作者工具的完整检查（`EffModCheck`、`EffTools`）、转换后微调（`EffModTuning`）、性能数据（`EffPerformance`）、判断 Mod 属于哪种加载方式（`ModLoaderDetection`）。都是按 EFF 的公开格式自己写的，不含 EFF 的代码。Endfield's EFF (5.1): inspecting and installing it, the `mod.ini` manifest, reading and writing `state.ini`, having a running EFF read again with the answer taken from its log, switches, links, the quick check and the full one with the author's tools, small changes after a conversion, performance figures, and telling which loader a Mod is for. Written from EFF's public formats; it contains none of EFF's code. |
+| `Plugins` | 插件（5.1）：`plugin.json` 的内容（`PluginInfo`）、列表、安装和存放位置（`PluginStore`）、调用插件程序并逐行读取回答（`PluginProgram`）、结果的命名（`PluginResults`）。Plugins (5.1): what `plugin.json` says, the list, installing and where things lie, calling a plugin's program and reading its answers line by line, and naming the results. |
+| `Ai` | AI 工具接口（5.1）：标准输入输出上的 MCP 服务（`AiToolServer`）和通往运行中管理器的命名管道（`AiToolPipe`，只有同一用户能打开，不开放网络端口）。The AI tools interface (5.1): an MCP server over standard input and output, and the named pipe to the running manager, which only the same user can open; no network port. |
+| `Configuration` | `config.ini` 读写、原子写入与损坏恢复（`ConfigurationFileStore`）、主题偏好、“新功能”何时显示（`WhatsNewPolicy`）、首次安装的页面提示（`PageHints`）。config.ini, atomic writes and recovery, theme preference, when What's New shows, the page hints of a first install. |
+| `Deployment` | 部署布局与按角色单选/多选、目录联接、安装事务与回滚、复制记录（`CopyDeploymentLedger`）、文件与 INI 冲突检测、组合部署、旧库整理导入、保留副本里改过的设置（`CopiedModSettings`）、角色文件夹规划（`CharacterFolderPlanner`：新文件夹用仓库里更常见的那种语言命名，一样多时跟随界面语言；放着 Mod 的文件夹不当成角色文件夹）。Layout and selection, junctions, transactions, copy records, conflicts, combination deployment, library import, keeping the settings changed in a copy, and planning character folders (a new one is named in the language most folders use, the interface language on a tie; a folder that holds a Mod is not taken for a character's). |
 | `Presets` | 组合预设与恢复预览、组合包、持久参数引擎、变体导入、`d3dx_user.ini` 快照、热重载（`LoaderHotReload`）、保存前刷新加载器状态（`LoaderStateCapture`）、方案分享、默认槽位、菜单状态变量、预设图片、加载器自动保存间隔。Presets, bundles, persistent state, snapshots, hot reload, flush-before-capture, sharing, Default slots, preset pictures. |
-| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`；平时用 `SwitchableHttpHandler`：压缩、10 秒连接超时、连接最多复用 2 分钟、改代理后换新的连接池，翻译请求遇到 429 时只换自己的连接池）、图片和翻译的内存缓存（`OnlineImageMemoryCache`、`OnlineTranslationCache`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却、内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）、批量检查更新（`GameBananaUpdateChecker`）、在线展示图的挑选和按同一张图分组（`OnlinePreviewSelectionPolicy`），以及角色识别的规则（`CharacterImageMatcher` 比较参考图，`CharacterNameReader` 把读到的文字对应到角色名和别名）。Every online request and its parsing, the HTTP client factory with sample mode and its handler (compression, connect timeout, bounded connection lifetime, a new pool after a proxy change), in-memory image and translation caches, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, browse and sort policies, cooldown, which addresses the embedded GameBanana page may open, batched update checks (`GameBananaUpdateChecker`), choosing and grouping online screenshots (`OnlinePreviewSelectionPolicy`), and the character recognition rules (`CharacterImageMatcher` for reference pictures, `CharacterNameReader` for matching read text to names and aliases). |
-| `Shortcuts` | INI 按键扫描与缓存、按键计划、描述格式化、游戏窗口识别、权限策略。Key binding scanning and cache, key plans, descriptions, game window detection, privilege policy. |
+| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`；平时用 `SwitchableHttpHandler`：压缩、10 秒连接超时、连接最多复用 2 分钟、改代理后换新的连接池，翻译请求遇到 429 时只换自己的连接池）、图片和翻译的内存缓存（`OnlineImageMemoryCache`、`OnlineTranslationCache`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却、内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）、批量检查更新（`GameBananaUpdateChecker`）、在线展示图的挑选和按同一张图分组（`OnlinePreviewSelectionPolicy`）、不下载就判断在线 Mod 属于 EFF 还是 EFMI（`GameBananaModFiles`）、把网站不能筛选的结果逐页汇总（`OnlineGathering`，EFF 专区），以及角色识别的规则（`CharacterImageMatcher` 比较参考图，`CharacterNameReader` 把读到的文字对应到角色名和别名）。Every online request and its parsing, the HTTP client factory with sample mode and its handler (compression, connect timeout, bounded connection lifetime, a new pool after a proxy change), in-memory image and translation caches, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, browse and sort policies, cooldown, which addresses the embedded GameBanana page may open, batched update checks (`GameBananaUpdateChecker`), choosing and grouping online screenshots (`OnlinePreviewSelectionPolicy`), telling EFF from EFMI Mods without downloading them (`GameBananaModFiles`), gathering what the site cannot filter page by page (`OnlineGathering`, the EFF zone), and the character recognition rules (`CharacterImageMatcher` for reference pictures, `CharacterNameReader` for matching read text to names and aliases). |
+| `Shortcuts` | INI 按键扫描与缓存、按键计划、描述格式化、游戏窗口识别、权限策略、分辨鼠标是用户移动的还是游戏移动的（`PointerKeeper`）。Key binding scanning and cache, key plans, descriptions, game window detection, privilege policy, telling the user's pointer moves from the game's. |
 | `Updates` | 版本与发布策略（`ApplicationReleasePolicy`）、读取最新版本、下载与 SHA-256 校验（`ApplicationUpdateClient`）、Mod 更新替换与恢复、更新页列表的状态、筛选、搜索与排序。Release policy, latest release, download and checksum, Mod update replacement, Updates list policies. |
-| `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、Mod 预览图（`ModPreviewImagePolicy`：排除 INI 引用的贴图、候选顺序、不覆盖已有文件的保存路径）、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录。Scanning, dashboard counts and path status, avatars, Mod previews (`ModPreviewImagePolicy`: leaving out textures referenced by INI files, candidate order, save paths that never overwrite), command palette search, workspace policies, XXMI launch, batch collections. |
-| `Endfield` | 桥接迁移与资格判断、干员目录解析、内置干员表（嵌入资源）、只读的 Mod 兼容检查（`EndfieldModCompatibility`：EFMI 版本、XXMI DLL、旧匹配写法、RabbitFX、Intel 合并骨架）。Bridge integration, operator catalog, embedded operator list, the read-only Mod compatibility check. |
+| `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、Mod 预览图（`ModPreviewImagePolicy`：排除 INI 引用的贴图、候选顺序、不覆盖已有文件的保存路径）、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录、刷新时沿用没变的条目以免列表抖动（`RepositoryRefresh`）、Mod 大小（`ModFolderSize`）。Scanning, dashboard counts and path status, avatars, Mod previews (`ModPreviewImagePolicy`: leaving out textures referenced by INI files, candidate order, save paths that never overwrite), command palette search, workspace policies, XXMI launch, batch collections, keeping unchanged entries on a refresh so that lists stay still, Mod sizes. |
+| `Endfield` | 桥接迁移与资格判断、干员目录解析、内置干员表（嵌入资源）、启动参数里的图形模式（`EndfieldGraphics`：Vulkan 或 DX11）、只读的 Mod 兼容检查（`EndfieldModCompatibility`：EFMI 版本、XXMI DLL、旧匹配写法、RabbitFX、Intel 合并骨架）。Bridge integration, operator catalog, embedded operator list, the graphics mode in the start arguments (Vulkan or DX11), the read-only Mod compatibility check. |
 | `Layout` | 窗口、弹窗和页面布局策略：仪表盘、在线、设置（`SettingsLayoutPolicy`）、快捷键、更新、浮窗（`OverlayLayoutPolicy`）。Window, dialog and page layout policies, including the overlay's placement. |
 | `DeveloperTools` | 开发者工具和主程序共用的只读检查：安装位置（`DeveloperToolsLocation`）、复制记录与槽位检查（`StateRecordAudit`）、日志解析（`LogReader`）、缓存清单与清除规则（`CacheInventory`）、语言文件比较（`LanguageFileComparer`）、诊断统计（`DiagnosticSummary`）。Read-only checks shared by the Developer Tools and the app. |
-| `Infrastructure` | 路径安全（`PathSafety`）、不跟随链接的目录操作（`SafeDirectoryTree`）、错误标记（`ErrorTags`）、恢复用 JSON、日志轮换、单实例策略。Path safety, link-safe tree operations, error tags, recovery JSON, log rotation, single instance. |
+| `Infrastructure` | 路径安全（`PathSafety`）、不跟随链接的目录操作（`SafeDirectoryTree`）、错误标记（`ErrorTags`）、恢复用 JSON、日志轮换、单实例策略、以管理员身份启动（`StartupElevation`）、给有文件被打开的文件夹改名（`FolderMove`）。Path safety, link-safe tree operations, error tags, recovery JSON, log rotation, single instance, starting as administrator, renaming a folder while files in it are open. |
 
 ## 7. 数据与状态 / Data and state
 
@@ -459,6 +485,8 @@ flowchart LR
     PRE["Core.Presets"]
     SPS["ShortcutPanelService"]
     ODS["OnlineDownloadService"]
+    EFS["EffService<br/>Core.Eff"]
+    PLS["PluginService"]
     UPD["Updater"]
   end
   subgraph app["WinUI3 folder"]
@@ -470,12 +498,15 @@ flowchart LR
     BK["backups/"]
     SN["snapshots/"]
     CR["character-references/"]
+    PLC["cache/plugins<br/>cache/eff"]
   end
   subgraph user["User folders"]
     direction TB
     TM["Target Mods folder"]
     UI["d3dx_user.ini"]
     MF["Mod folders<br/>preview images"]
+    EG["Game folder<br/>EFF, state.ini"]
+    PLD["IMM-Plugins<br/>plugin downloads"]
   end
   SCS --> BSJ
   ADS --> DB
@@ -487,26 +518,36 @@ flowchart LR
   PRE --> SN
   SPS --> CR
   ODS --> MF
+  EFS --> EG
+  EFS --> PLC
+  EFS --> BK
+  PLS --> PLC
+  PLS --> PLD
+  PLS --> MF
   UPD --> BK
 ```
 
 | 位置 / Location | 内容 / Contents | 写入方 / Written by |
 | --- | --- | --- |
 | `WinUI3/config.ini` | 主题、语言、快捷键说明、Mod 链接、在线安装来源（值为 Base64）。Theme, language, shortcut notes, Mod links, install origins (Base64 values). | `ConfigurationService`、`ShellConfigService` |
-| `WinUI3/beta-shell.json` | 仓库与路径（`Repositories`）、当前页面与界面状态、在线偏好、组合预设（`ConfigurationProfiles`）、状态槽位（`ModPersistentSlots`）、复制记录（`CopyDeployments`）、浮窗设置与位置（`OverlayPlacements`）、网络代理（`NetworkProxy`、`NetworkProxyAddress`）、已看过的“新功能”和浮窗导览（`OverlayGuideSeen`）、本地标签和手动选的封面（`LocalLibraries`）。Repositories, UI state, online preferences, presets, state slots, copy records, overlay settings and places, the network proxy, the What's New and overlay tour markers (`OverlayGuideSeen`), local tags and chosen covers (`LocalLibraries`). | `ConfigurationService`、`ShellConfigService` |
+| `WinUI3/beta-shell.json` | 仓库与路径（`Repositories`）、当前页面与界面状态、在线偏好、组合预设（`ConfigurationProfiles`）、状态槽位（`ModPersistentSlots`）、复制记录（`CopyDeployments`）、浮窗设置与位置（`OverlayPlacements`）、网络代理（`NetworkProxy`、`NetworkProxyAddress`）、已看过的“新功能”和浮窗导览（`OverlayGuideSeen`）、本地标签和手动选的封面（`LocalLibraries`）；5.1 起还有仓库的加载方式（`ModLoader`）和让路时停用的 Mod（`PausedMods`）、`AllowBothEndfieldLoaders`、插件选项（`PluginChoices`）、AI 工具开关（`AiTools`）、以管理员身份启动（`StartAsAdministrator`）。Repositories, UI state, online preferences, presets, state slots, copy records, overlay settings and places, the network proxy, the What's New and overlay tour markers (`OverlayGuideSeen`), local tags and chosen covers (`LocalLibraries`); since 5.1 also a repository's loader (`ModLoader`) and the Mods paused for the other one (`PausedMods`), `AllowBothEndfieldLoaders`, plugin options (`PluginChoices`), the AI tools switch (`AiTools`) and `StartAsAdministrator`. | `ConfigurationService`、`ShellConfigService` |
 | `WinUI3/cache/app-index.db` | SQLite：在线分页、角色目录、详情、指标、收藏、仓库索引。Online pages, characters, details, metrics, favorites, repository index. | `AppDataStore` |
 | `WinUI3/cache/online-images` | 在线图片缓存，可重新生成。Re-creatable image cache. | `ImageService` |
 | `WinUI3/cache/gamebanana-webview2` | 点赞用的 GameBanana 网页的 WebView2 配置文件（含登录）。The WebView2 profile of the GameBanana page, including its sign-in. | WebView2；`GameBananaWebSession` 删除 / deletes |
+| `WinUI3/cache/plugins` | 已安装插件的程序（`installed/<id>`）和下载中的安装包。Installed plugins' programs and their packages while downloading. | `PluginService` |
+| `WinUI3/cache/eff` | 下载的 EFF 安装包和作者的检查工具，可重新下载。EFF's package and its author's checking tools; can be downloaded again. | `EffService` |
+| `<盘符>:\IMM-Plugins\<插件 id>` 或 / or `%LOCALAPPDATA%\IMM\<id>` | 插件自己下载和保留的文件（Endfield Studio、Blender 等，2–3 GB），移除插件时一起删除。不放在程序文件夹里，是因为其中的路径很长，会超过 Windows 的 260 个字符；程序在系统盘或该位置不能写时用第二个位置。What a plugin downloads and keeps (Endfield Studio, Blender and so on, 2 to 3 GB), removed with the plugin. It is not in the app's folder because its long paths would pass Windows' 260 characters; the second place is used when the app is on the system drive or the first cannot be written. | 插件程序 / the plugin's program |
 | `WinUI3/snapshots/user-ini`、`snapshots/preset-previews` | 整份 `d3dx_user.ini` 快照；状态槽位与组合预设的图片（不进诊断报告）。Whole `d3dx_user.ini` snapshots; preset pictures (never in diagnostics). | `Core.Presets` |
 | `WinUI3/character-references` | 每个仓库一个文件：角色识别的参考图、终末地队伍栏的头像（每个角色最多各 6 张）和每个角色优先的 Mod。One file per repository: recognition references and squad bar portraits (up to 6 of each per character) and each character's preferred Mod. | `ShortcutPanelService` |
-| `WinUI3/backups` | 配置备份、安装事务备份、软件更新备份（`backups/updates`）、终末地启动设置与恢复点。Configuration, install, update and Endfield launch backups. | Core、更新器、启动组件 / Core, updater, launch component |
+| `WinUI3/backups` | 配置备份、安装事务备份、软件更新备份（`backups/updates`）、终末地启动设置与恢复点；5.1 起还有副本里改过的设置（`copied-settings`）和 EFF 的备份：被安装替换的文件（`eff-install`）、`eff.ini`（`eff-settings`）、`state.ini`（`eff-state`）、AI 微调前的文件（`eff-tuning`）。Configuration, install, update and Endfield launch backups; since 5.1 also settings changed in copies (`copied-settings`) and EFF's: files an install replaced (`eff-install`), `eff.ini` (`eff-settings`), `state.ini` (`eff-state`) and files before a change through the AI tools (`eff-tuning`). | Core、更新器、启动组件 / Core, updater, launch component |
 | `WinUI3/diagnostics` | 快捷键发送记录、界面操作记录、崩溃诊断。Shortcut send log, UI action trail, crash diagnostics. | 主程序 / Application |
 | 加载器的 `d3dx_user.ini` / the loader's `d3dx_user.ini` | 加载器保存的 `global persist` 值；只在用户操作时读写，写入前备份。Loader-saved persistent values; read or written only on user actions, backed up first. | `ModPersistentPresetEngine`、`LoaderHotReload` |
+| 游戏文件夹（EFF）/ the game folder (EFF) | 用户点击安装后放入的 EFF 文件；`plugin\mods` 是 EFF 仓库的目标文件夹，每个 Mod 的 `state.ini` 保存它的参数；`plugin\eff.ini` 只在打开链接方式时改一项，改前备份。游戏自己的文件不改。EFF's files, put there on the user's click; `plugin\mods` is the target of an EFF repository, where each Mod's `state.ini` holds its values; in `plugin\eff.ini` one setting is changed when links are switched on, after a backup. The game's own files are left alone. | `EffInstaller`、`EffStateEngine`、`EffLinks` |
 | 目标 Mods 文件夹 / target Mods folder | 部署的 Mod（复制或目录联接）。Deployed Mods (copies or junctions). | `Core.Deployment` |
 | Mod 文件夹 / Mod folders | `.imm_avatar.*` 头像、写入默认值时的 `.imm-persist-*.bak`、从 GameBanana 下载的预览图（`preview*.*`，先写临时文件再改名，不覆盖已有文件或 INI 引用的贴图）。Avatars, default-write backups, and previews from GameBanana (`preview*.*`, written to a temporary file and renamed, never over an existing file or a texture referenced by an INI file). | `CharacterFolderAvatars`、`ModPersistentPresetEngine`、`OnlineDownloadService` |
 
-配置写入采用临时文件替换和轮换备份。外部网络只访问 GameBanana、米游社与 HoYoWiki、终末地官网、Google 翻译接口和 GitHub Releases；请求都在 Core 的客户端里，只有点赞用的 GameBanana 网页由 WebView2 直接加载。
-Configuration is written atomically with rotated backups. Network access is limited to GameBanana, the miHoYo wiki and HoYoWiki, the Endfield site, the Google translate endpoint and GitHub Releases; every request is made by a Core client, except the GameBanana page for likes, which WebView2 loads itself.
+配置写入采用临时文件替换和轮换备份。外部网络只访问 GameBanana、米游社与 HoYoWiki、终末地官网、Google 翻译接口和 GitHub（本软件、EFF 和插件的发布页，以及插件列表）；请求都在 Core 的客户端里，只有点赞用的 GameBanana 网页由 WebView2 直接加载。插件自己下载它需要的程序，下载前先由管理器询问。
+Configuration is written atomically with rotated backups. Network access is limited to GameBanana, the miHoYo wiki and HoYoWiki, the Endfield site, the Google translate endpoint and GitHub (the releases of this app, EFF and the plugins, and the plugin list); every request is made by a Core client, except the GameBanana page for likes, which WebView2 loads itself. A plugin downloads the programs it needs itself, after the manager has asked.
 
 ## 8. 关键流程 / Key flows
 
@@ -679,6 +720,78 @@ sequenceDiagram
   T-->>U: new version, up to date or failed
 ```
 
+### 8.8 EFF 的参数切换 / Switching values with EFF
+
+图：EFF 重新读取时，对原来就有的 Mod 保留内存里的值，不看 `state.ini`，所以换参数要读两次：先让这个 Mod 暂时不可见（给 `mod.ini` 改名，链接则给链接改名），再写入新值并放回来。和 EFMI 的 F10 不同，EFF 会把结果写进 `eff_log.txt`，所以这里的“成功”是 EFF 自己的回答；20 秒内没有回答时会如实说明。
+Diagram: on a reload EFF keeps the values it has in memory for a Mod that was there before, whatever `state.ini` says. New values therefore take two reloads: one with the Mod out of sight (its `mod.ini`, or the link, renamed), and one with it back and the values written. Unlike EFMI's F10, EFF writes the outcome to `eff_log.txt`, so a success here is EFF's own answer; without one in 20 seconds the app says so.
+
+```mermaid
+sequenceDiagram
+  participant O as Overlay
+  participant R as EffReload
+  participant F as Mod folder
+  participant E as EFF in the game
+  O->>R: new values
+  R->>F: hide the Mod
+  R->>E: reload key
+  E-->>R: eff_log.txt
+  R->>F: write state.ini, show it again
+  R->>E: reload key
+  E-->>R: accepted or refused
+  R-->>O: EFF's answer
+```
+
+### 8.9 用插件转换 Mod / Converting a Mod with a plugin
+
+图：转换按顺序进行，一次一个。插件先回答能不能工作、需要下载什么，用户同意后才准备和转换；结果完整了才放进 EFF 仓库，原 Mod 不改，新 Mod 不启用。一个文件夹里有几个独立的 Mod 时，插件返回几个结果（5.1.1）。
+Diagram: conversions run one after another. The plugin first says whether it can work and what it has to download, and prepares and converts only after the user agreed. A result enters the EFF repository once it is whole; the original stays as it is and the new Mod is not enabled. For a folder with several separate Mods the plugin returns several results (5.1.1).
+
+```mermaid
+sequenceDiagram
+  participant C as Convert page
+  participant S as PluginService
+  participant P as Plugin program
+  participant T as Endfield Studio
+  participant L as EFF repository
+  C->>S: queue Mods
+  S->>P: ask
+  P-->>S: ready, or what to download
+  opt something is missing
+    S->>C: ask the user
+    S->>P: prepare
+  end
+  S->>P: run
+  P->>T: convert
+  T-->>P: EFF Mod and report
+  P-->>S: progress, log, result
+  S->>L: move in, not enabled
+  S-->>C: done, partly or failed
+```
+
+### 8.10 AI 工具的一次调用 / A call of the AI tools
+
+图：AI 程序启动不带窗口的本程序，用 MCP 对话；每个调用经命名管道交给运行中的管理器。只读的调用直接回答，转换和修改要用户在窗口里同意。
+Diagram: the AI program starts this one without a window and talks MCP; every call goes through a named pipe to the running manager. Calls that only read are answered at once; converting and changing wait for the user's approval in the window.
+
+```mermaid
+sequenceDiagram
+  participant A as AI program
+  participant V as App, no window
+  participant M as Running manager
+  actor U as User
+  A->>V: tool call (MCP)
+  V->>M: named pipe
+  alt reads only
+    M-->>V: state, error or settings
+  else converts or changes
+    M->>U: ask in the window
+    U-->>M: allow or refuse
+    M->>M: back up, then do it
+    M-->>V: result
+  end
+  V-->>A: answer
+```
+
 ## 9. 构建、测试与发布 / Build, test and release
 
 | 步骤 / Step | 入口 / Entry |
@@ -688,7 +801,7 @@ sequenceDiagram
 | 完整验证 / Full verification | `scripts\test-all.ps1`：四个单元测试套件与覆盖率门槛、WinUI x64 Release 构建、启动器与更新器编译、组装 `ReleaseSource` 与验证包。Four unit suites with coverage gates, WinUI x64 Release build, launcher and updater, staged release source and verification package. |
 | 界面测试 / UI tests | `scripts\test-ui.ps1 -Application <ReleaseSource>`：在 `test-all.ps1` 之后启动构建好的程序，用 FlaUI 检查首次安装、各页面、对话框、浮窗等；CI 在 `test-all` 之后运行。Starts the built app and checks it with FlaUI; CI runs it after test-all. |
 | 正式版打包 / Stable package | `scripts\package-stable-release.ps1`：写入 `PACKAGE-INFO.json`（版本、源码提交、程序集哈希、测试结果）；`-ForGitHubRelease` 要求干净源码和对应 CI。Writes `PACKAGE-INFO.json`; `-ForGitHubRelease` requires clean source and its CI run. |
-| 安装版 / Installer | `scripts\package-installer.ps1` 用 `installer\IntegratedModManager.iss`（Inno Setup 7）从发布 ZIP 生成按用户安装的 `Integrated_Mod_Manager-Setup-vX.Y.Z.exe`，`scripts	est-installer.ps1` 静默检查安装、重装和卸载。包内只带“开始使用”、LICENSING.md 和当前发布说明（`scripts\package-docs.ps1`）。Builds the per-user installer from the release ZIP and checks it; the package ships only the start guide, LICENSING.md and the current release notes. |
+| 安装版 / Installer | `scripts\package-installer.ps1` 用 `installer\IntegratedModManager.iss`（Inno Setup 7）从发布 ZIP 生成按用户安装的 `Integrated_Mod_Manager-Setup-vX.Y.Z.exe`，`scripts\test-installer.ps1` 静默检查安装、重装和卸载。包内只带“开始使用”、LICENSING.md 和当前发布说明（`scripts\package-docs.ps1`）。Builds the per-user installer from the release ZIP and checks it; the package ships only the start guide, LICENSING.md and the current release notes. |
 | 发布说明 / Release notes | `scripts\new-release-notes.ps1`：从 `docs/releases/v<版本>.md` 生成 Release 正文，相对链接指向该标签。Builds the release body from `docs/releases/v<version>.md`. |
 | 升级演练 / Upgrade rehearsal | `scripts\test-preview-upgrade.ps1`：用上一版公开安装包自带的更新器升级隔离副本，再回滚（路径用绝对路径）。The previous public package's updater upgrades an isolated copy and rolls it back. |
 | 测试夹具 / Fixtures | `scripts\new-*-fixture.ps1`、`scripts\fake-3dmigoto-loader.ps1`（模拟加载器）、`tools/online-fixtures`（在线样例）、`tools/ui-baseline`（截图基线）。Fixture scripts, a simulated loader, online samples, screenshot baselines. |
@@ -738,8 +851,10 @@ sequenceDiagram
   Core tags exceptions with a kind through `ErrorTags`; the UI maps kinds to messages instead of matching text.
 - 路径包含判断统一用 `PathSafety`；目录遍历、复制、删除用不跟随链接的 `SafeDirectoryTree`。
   Path containment uses `PathSafety`; tree walks, copies and deletes use the link-safe `SafeDirectoryTree`.
-- 写入用户文件前先备份，失败时还原；不修改游戏文件，不读写游戏内存。
-  Back up user files before writing and restore on failure; never modify game files or game memory.
+- 写入用户文件前先备份，失败时还原；不修改游戏自己的文件，不读写游戏内存。EFF 只在用户点击安装时放进游戏文件夹。
+  Back up user files before writing and restore on failure; never modify the game's own files or its memory. EFF goes into the game folder only when the user clicks to install it.
+- 插件是单独的程序：不加载进本程序，只通过命令行参数和逐行 JSON 往来；第三方工具由用户同意后从作者的发布页下载，不打包、不转发，并写明作者、地址和许可证。
+  Plugins are programs of their own: never loaded into the app, they talk through command-line arguments and one JSON answer a line. Third-party tools are downloaded from their authors' releases after the user agreed, never bundled or re-hosted, and named with author, address and licence.
 - PowerShell 脚本含中文时保存为带 BOM 的 UTF-8，Windows PowerShell 5.1 才能正确读取。
   PowerShell scripts containing Chinese are saved as UTF-8 with BOM so Windows PowerShell 5.1 reads them correctly.
 - 文档里的 Mermaid 图：短节点名、短标签，长标签用 `<br/>` 换行，标签只用一种语言；优先 `flowchart TB` 和子图；只用 flowchart、sequenceDiagram、stateDiagram-v2 的基本写法，GitHub 才能完整显示。
@@ -747,5 +862,5 @@ sequenceDiagram
 
 ## 11. 许可证边界 / Licensing boundary
 
-仓库中的文件按 MIT 授权，`src/IntegratedModManager.EndfieldLaunch/` 除外，它是 AGPL-3.0-only（源自 EndfieldBridge、endfield-nolauncher 和 Better-Endfield）。由于主程序包含该组件，v4.3.0 起的发布包整体按 AGPL-3.0-only 分发。详见 [LICENSING.md](../LICENSING.md)。
-Repository files are MIT except `src/IntegratedModManager.EndfieldLaunch/`, which is AGPL-3.0-only. Because the application includes it, release packages from v4.3.0 on are distributed as a whole under AGPL-3.0-only. See LICENSING.md.
+仓库中的文件按 MIT 授权，`src/IntegratedModManager.EndfieldLaunch/` 除外，它是 AGPL-3.0-only（源自 EndfieldBridge、endfield-nolauncher 和 Better-Endfield）。由于主程序包含该组件，v4.3.0 起的发布包整体按 AGPL-3.0-only 分发。EFF、Endfield Studio 和 Blender 不在发布包里，由用户同意后从各自作者处下载，按它们自己的许可证使用。详见 [LICENSING.md](../LICENSING.md)。
+Repository files are MIT except `src/IntegratedModManager.EndfieldLaunch/`, which is AGPL-3.0-only. Because the application includes it, release packages from v4.3.0 on are distributed as a whole under AGPL-3.0-only. EFF, Endfield Studio and Blender are not in the packages; they are downloaded from their authors after the user agreed and keep their own licences. See LICENSING.md.
