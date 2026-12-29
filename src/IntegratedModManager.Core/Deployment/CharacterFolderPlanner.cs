@@ -11,7 +11,6 @@ public enum CharacterFolderReason
     Ambiguous,
     UnknownCharacter,
     MultipleCharacters,
-    MixedNamingLanguage,
     NoNameInLanguage,
     InvalidName,
     NameConflict
@@ -78,11 +77,9 @@ public static class CharacterFolderPlanner
         HashSet<string>? extraNonCharacter = nonCharacterFolderNames is { Count: > 0 }
             ? new HashSet<string>(nonCharacterFolderNames, StringComparer.OrdinalIgnoreCase)
             : null;
-        bool? chinese = NamingLanguage(childFolders, extraNonCharacter);
-        if (chinese is null && childFolders.Any(folder => IsCharacterLikeFolder(folder, extraNonCharacter)))
-            return Ask(CharacterFolderReason.MixedNamingLanguage);
-        bool useChinese = chinese ?? interfaceIsChinese;
-        string? name = (useChinese ? chineseName : englishName)?.Trim();
+        bool useChinese = NamingLanguage(childFolders, extraNonCharacter) ?? interfaceIsChinese;
+        // A new character often has no name in the other language yet; its folder is found again by either name.
+        string? name = Name(useChinese ? chineseName : englishName) ?? Name(useChinese ? englishName : chineseName);
         if (string.IsNullOrEmpty(name)) return Ask(CharacterFolderReason.NoNameInLanguage);
         if (!IsSafeFolderName(name)) return Ask(CharacterFolderReason.InvalidName);
         if (childFileNames.Contains(name, StringComparer.OrdinalIgnoreCase)
@@ -91,12 +88,12 @@ public static class CharacterFolderPlanner
         return new(CharacterFolderAction.Create, CharacterFolderReason.NoMatchCreate, System.IO.Path.Combine(repositoryRoot, name));
 
         static CharacterFolderPlan Ask(CharacterFolderReason reason) => new(CharacterFolderAction.AskUser, reason, null);
+        static string? Name(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     /// <summary>
-    /// true = Chinese names, false = English names, null = genuinely mixed or no character-like folders.
-    /// Non-character utility/category folders are ignored, and a clear 3:1 majority (at least 3 folders)
-    /// wins over an isolated folder in the other script.
+    /// true = more Chinese names, false = more English names, null = as many of both or no character-like folders.
+    /// Non-character utility/category folders are ignored.
     /// </summary>
     internal static bool? NamingLanguage(
         IEnumerable<string> childFolders,
@@ -110,12 +107,7 @@ public static class CharacterFolderPlanner
             else englishCount++;
         }
 
-        if (chineseCount == 0 && englishCount == 0) return null;
-        if (englishCount == 0) return true;
-        if (chineseCount == 0) return false;
-        if (chineseCount >= 3 && chineseCount >= englishCount * 3) return true;
-        if (englishCount >= 3 && englishCount >= chineseCount * 3) return false;
-        return null;
+        return chineseCount == englishCount ? null : chineseCount > englishCount;
     }
 
     private static bool IsCharacterLikeFolder(string folder, IReadOnlySet<string>? extraNonCharacterNames = null)

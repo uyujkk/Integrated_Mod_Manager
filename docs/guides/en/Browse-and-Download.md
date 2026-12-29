@@ -37,7 +37,7 @@ The app tries to detect Patreon, subscriptions, payment, like-to-unlock, delayed
 ## Download and install
 
 1. Click **Download** on a card or in Details. When an item has several files, the newest usable archive is chosen by default; you can pick another.
-2. Confirm the destination character folder; if the character has no folder yet, you can create one after confirming. With **Remember confirmed download folders per repository and character** on, confirmed locations are reused (and asked again if a folder no longer exists).
+2. Confirm the destination character folder; if the character has no folder yet, a new one is preselected and created after confirming, named in the language most folders of the repository use. With **Remember confirmed download folders per repository and character** on, confirmed locations are reused (and asked again if a folder no longer exists).
 3. The archive is extracted and installed, its source link and preview are recorded, and it is marked installed.
 
 - **Duplicate hints:** you are told when the same file is already installed, when another variant of the same item is installed, or when an old record can't be matched.

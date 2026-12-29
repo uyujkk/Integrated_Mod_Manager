@@ -43,8 +43,6 @@ public sealed class CharacterFolderPlannerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(new[] { "莱万汀", "Laevatain" }, CharacterFolderReason.MixedNamingLanguage)]
-    [InlineData(new[] { "莱万汀", "祀", "Laevatain" }, CharacterFolderReason.MixedNamingLanguage)]
     [InlineData(new[] { "Perlica A", "Perlica B" }, CharacterFolderReason.Ambiguous)]
     public void UncertainRepositoriesAskTheUser(string[] names, CharacterFolderReason reason)
     {
@@ -86,6 +84,17 @@ public sealed class CharacterFolderPlannerTests : IDisposable
         Assert.Equal(Path.Combine(Root, "Perlica"), Plan(Folders("UI", "Weapons"), uiChinese: false).Path);
     }
 
+    [Theory]
+    [InlineData(new[] { "伊冯", "庄方怡", "提弗洛斯", "祀", "Arcane", "Liino" }, false, "佩丽卡")]
+    [InlineData(new[] { "祀", "Arcane", "Liino" }, true, "Perlica")]
+    [InlineData(new[] { "祀", "Arcane" }, true, "佩丽卡")]
+    [InlineData(new[] { "祀", "Arcane" }, false, "Perlica")]
+    public void ARepositoryWithBothKindsOfNamesStillGetsANewFolder(string[] names, bool uiChinese, string expected)
+    {
+        var plan = Plan(Folders(names), uiChinese: uiChinese);
+        Assert.Equal((CharacterFolderAction.Create, Path.Combine(Root, expected)), (plan.Action, plan.Path));
+    }
+
     [Fact]
     public void ClearMajorityNamingLanguageWinsOverIsolatedOtherScriptFolder()
     {
@@ -116,8 +125,12 @@ public sealed class CharacterFolderPlannerTests : IDisposable
         => Assert.Equal(CharacterFolderReason.UnknownCharacter, Plan(Folders("莱万汀"), aliases: []).Reason);
 
     [Fact]
-    public void MissingNameInTheRepositoryLanguageAsksTheUser()
-        => Assert.Equal(CharacterFolderReason.NoNameInLanguage, Plan(Folders("莱万汀"), zh: null).Reason);
+    public void ACharacterWithoutANameInTheRepositoryLanguageGetsItsOtherName()
+    {
+        Assert.Equal(Path.Combine(Root, "Perlica"), Plan(Folders("莱万汀"), zh: null).Path);
+        Assert.Equal(Path.Combine(Root, "佩丽卡"), Plan(Folders("Laevatain"), en: " ").Path);
+        Assert.Equal(CharacterFolderReason.NoNameInLanguage, Plan(Folders("莱万汀"), zh: null, en: null).Reason);
+    }
 
     [Theory]
     [InlineData("CON")]
