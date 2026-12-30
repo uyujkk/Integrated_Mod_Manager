@@ -234,12 +234,26 @@ public sealed class ShortcutActionTests
                 });
             }).Start();
             string state = Path.Combine(plugin, "mods", "Coat", "state.ini"), style = string.Empty;
-            // EFF's part: it answers each reload key in its log.
+            int away = 0;
+            // EFF's part: it answers each reload key in its log, and saves what the key in the mod.ini it has read sets.
             eff = new(() =>
             {
+                string loaded = string.Empty;
                 for (int answered = 0; !done.Token.WaitHandle.WaitOne(30);)
-                    for (int keys = TestTargetWindow.KeysIn(log).Count(line => line.EndsWith("/F10", StringComparison.Ordinal)); answered < keys; answered++)
-                        File.AppendAllText(Path.Combine(plugin, "eff_log.txt"), $"[DEMAND-F10-COMMIT] generation={answered}\n");
+                    foreach (string key in TestTargetWindow.KeysIn(log).Skip(answered).ToArray())
+                    {
+                        answered++;
+                        if (key.EndsWith("/F10", StringComparison.Ordinal))
+                        {
+                            string ini = Path.Combine(plugin, "mods", "Coat", "mod.ini");
+                            if (!File.Exists(ini)) away++;
+                            loaded = File.Exists(ini) ? File.ReadAllText(ini) : string.Empty;
+                            File.AppendAllText(Path.Combine(plugin, "eff_log.txt"), $"[DEMAND-F10-COMMIT] generation={answered} changed=1 owners=0\n");
+                        }
+                        else if (key.EndsWith("/F24", StringComparison.Ordinal) && loaded.Contains("key=F24", StringComparison.Ordinal))
+                            File.WriteAllLines(state, ["; EFF Mod ID: Test_Coat", "[Values]", .. loaded.Split("\n[").Where(section => section.Contains("key=F24", StringComparison.Ordinal))
+                                .Select(section => section.Split('\n').Single(line => line.StartsWith('$')))]);
+                    }
             });
             eff.Start();
             Window overlay = OpenOverlay(app);
@@ -266,7 +280,9 @@ public sealed class ShortcutActionTests
             string sent = Path.Combine(app.AppFolder, "diagnostics", "shortcut-input.jsonl");
             WaitUntil(() => File.ReadAllLines(sent).Any(line => line.Contains("\"PointerPutBack\":", StringComparison.Ordinal)), "the note on the pointer");
             Assert.DoesNotContain(File.ReadAllLines(sent), line => line.Contains("\"PointerPutBack\":0,", StringComparison.Ordinal));
-            Assert.True(File.Exists(Path.Combine(plugin, "mods", "Coat", "mod.ini")));
+            // The character stays as it is on the screen: its Mod was never out of EFF's sight, and has its own mod.ini again.
+            Assert.Equal(0, away);
+            Assert.DoesNotContain("F24", File.ReadAllText(Path.Combine(plugin, "mods", "Coat", "mod.ini")));
             Assert.DoesNotContain(TestTargetWindow.KeysIn(log), line => line.EndsWith("/D1", StringComparison.Ordinal) || line.EndsWith("/ShiftKey", StringComparison.Ordinal) || line.EndsWith("/ControlKey", StringComparison.Ordinal));
 
             skirt.Patterns.Invoke.Pattern.Invoke();

@@ -453,7 +453,7 @@ flowchart TB
 | 目录 / Folder | 内容 / Contents |
 | --- | --- |
 | `Archives` | `ArchiveExtractor`（ZIP、7-Zip、Bandizip、Windows tar）、RAR5 与 7-Zip 清单校验、错误分类、导入布局（`ArchiveImportLayout`：最多去掉 4 层单文件夹包装，更新时按原有 INI 路径保持深度）。Extraction, listing checks, error kinds, import layout (up to 4 levels of single-folder wrapping removed; updates keep the depth of the existing INI paths). |
-| `Eff` | 终末地的 EFF（5.1）：安装检查与安装（`EffInstallation`、`EffInstaller`、`EffReleases`）、`mod.ini` 清单（`EffModManifest`）、`state.ini` 的读写（`EffStateEngine`）、让运行中的 EFF 重新读取并从日志确认（`EffReload`）、开关（`EffSwitch`）、链接（`EffLinks`）、快速检查与作者工具的完整检查（`EffModCheck`、`EffTools`）、转换后微调（`EffModTuning`）、性能数据（`EffPerformance`）、判断 Mod 属于哪种加载方式（`ModLoaderDetection`）。都是按 EFF 的公开格式自己写的，不含 EFF 的代码。Endfield's EFF (5.1): inspecting and installing it, the `mod.ini` manifest, reading and writing `state.ini`, having a running EFF read again with the answer taken from its log, switches, links, the quick check and the full one with the author's tools, small changes after a conversion, performance figures, and telling which loader a Mod is for. Written from EFF's public formats; it contains none of EFF's code. |
+| `Eff` | 终末地的 EFF（5.1）：安装检查与安装（`EffInstallation`、`EffInstaller`、`EffReleases`）、`mod.ini` 清单（`EffModManifest`）、`state.ini` 的读写（`EffStateEngine`）、让运行中的 EFF 重新读取并从日志确认（`EffReload`）、不重建模型地设置参数（`EffValueKeys`）、开关（`EffSwitch`）、链接（`EffLinks`）、快速检查与作者工具的完整检查（`EffModCheck`、`EffTools`）、转换后微调（`EffModTuning`）、性能数据（`EffPerformance`）、判断 Mod 属于哪种加载方式（`ModLoaderDetection`）。都是按 EFF 的公开格式自己写的，不含 EFF 的代码。Endfield's EFF (5.1): inspecting and installing it, the `mod.ini` manifest, reading and writing `state.ini`, having a running EFF read again with the answer taken from its log, setting values without a new model, switches, links, the quick check and the full one with the author's tools, small changes after a conversion, performance figures, and telling which loader a Mod is for. Written from EFF's public formats; it contains none of EFF's code. |
 | `Plugins` | 插件（5.1）：`plugin.json` 的内容（`PluginInfo`）、列表、安装和存放位置（`PluginStore`）、调用插件程序并逐行读取回答（`PluginProgram`）、结果的命名（`PluginResults`）。Plugins (5.1): what `plugin.json` says, the list, installing and where things lie, calling a plugin's program and reading its answers line by line, and naming the results. |
 | `Ai` | AI 工具接口（5.1）：标准输入输出上的 MCP 服务（`AiToolServer`）和通往运行中管理器的命名管道（`AiToolPipe`，只有同一用户能打开，不开放网络端口）。The AI tools interface (5.1): an MCP server over standard input and output, and the named pipe to the running manager, which only the same user can open; no network port. |
 | `Configuration` | `config.ini` 读写、原子写入与损坏恢复（`ConfigurationFileStore`）、主题偏好、“新功能”何时显示（`WhatsNewPolicy`）、首次安装的页面提示（`PageHints`）。config.ini, atomic writes and recovery, theme preference, when What's New shows, the page hints of a first install. |
@@ -722,8 +722,8 @@ sequenceDiagram
 
 ### 8.8 EFF 的参数切换 / Switching values with EFF
 
-图：EFF 重新读取时，对原来就有的 Mod 保留内存里的值，不看 `state.ini`，所以换参数要读两次：先让这个 Mod 暂时不可见（给 `mod.ini` 改名，链接则给链接改名），再写入新值并放回来。和 EFMI 的 F10 不同，EFF 会把结果写进 `eff_log.txt`，所以这里的“成功”是 EFF 自己的回答；20 秒内没有回答时会如实说明。
-Diagram: on a reload EFF keeps the values it has in memory for a Mod that was there before, whatever `state.ini` says. New values therefore take two reloads: one with the Mod out of sight (its `mod.ini`, or the link, renamed), and one with it back and the values written. Unlike EFMI's F10, EFF writes the outcome to `eff_log.txt`, so a success here is EFF's own answer; without one in 20 seconds the app says so.
+图：EFF 重新读取时，对原来就有的 Mod 保留内存里的值，不看 `state.ini`。所以画面里的角色用按键换参数（`EffValueKeys`）：临时给 `mod.ini` 加上由 F24 设置全部参数的按键段，EFF 读取后发送 F24，等 EFF 把值写进 `state.ini`，再放回原来的 `mod.ini`。只改控制部分时 EFF 不重建模型，角色不会闪动或离开画面。角色不在画面里，或参数不能用按键设置时，仍要让 Mod 暂时不可见再放回来（给 `mod.ini` 改名，链接则给链接改名），EFF 会重建模型两次；每次等重建完成，并间隔 0.5 秒再发下一次按键。和 EFMI 的 F10 不同，EFF 会把结果写进 `eff_log.txt`，所以这里的“成功”是 EFF 自己的回答；20 秒内没有回答时会如实说明。
+Diagram: on a reload EFF keeps the values it has in memory for a Mod that was there before, whatever `state.ini` says. The values of a character on the screen are therefore set by a key (`EffValueKeys`): for a moment `mod.ini` gets key sections that set all of them on F24, EFF reads it, F24 goes out, EFF saves the values to `state.ini`, and the Mod's own `mod.ini` returns. A change to the controls alone does not make EFF build the model again, so the character neither flickers nor leaves the picture. When the character is not on the screen, or a key cannot set the values, the Mod still goes out of sight and comes back (its `mod.ini`, or the link, renamed), and EFF builds the model twice; each time the app waits until that is done, and another 0.5 seconds before the next key. Unlike EFMI's F10, EFF writes the outcome to `eff_log.txt`, so a success here is EFF's own answer; without one in 20 seconds the app says so.
 
 ```mermaid
 sequenceDiagram
@@ -732,10 +732,18 @@ sequenceDiagram
   participant F as Mod folder
   participant E as EFF in the game
   O->>R: new values
-  R->>F: hide the Mod
+  R->>F: mod.ini with keys for the values
   R->>E: reload key
   E-->>R: eff_log.txt
-  R->>F: write state.ini, show it again
+  R->>E: F24
+  E->>F: state.ini
+  R->>F: the Mod's own mod.ini again
+  opt not on the screen, or no key can set the values
+    R->>F: hide the Mod
+    R->>E: reload key
+    E-->>R: eff_log.txt
+    R->>F: write state.ini, show it again
+  end
   R->>E: reload key
   E-->>R: accepted or refused
   R-->>O: EFF's answer

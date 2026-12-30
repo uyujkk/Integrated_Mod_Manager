@@ -368,6 +368,298 @@ public sealed class EffTests : IDisposable
         Assert.Equal((EffReloadStatus.Confirmed, "Old Coat: runtime accepts format 3 Mods only"), (done.Status, done.Skipped.Single()));
         EffReloadResult refused = EffReload.Answer("[x] [DEMAND-F10-REJECT] phase=prepare reason=duplicate id previousGenerationRetained=1 resourcePayloadBytesRead=0\n")!;
         Assert.Equal((EffReloadStatus.Refused, "duplicate id"), (refused.Status, refused.Detail));
+
+        Assert.Null(EffReload.Answer("[x] [DEMAND-F10-COMMIT] generation=2 mods=1 chan"));
+        EffReloadResult same = EffReload.Answer("[x] [DEMAND-F10-COMMIT] generation=30 mods=5 targets=173 changed=0 paths=0 owners=0 pendingUIPaths=0\r\n")!;
+        Assert.True(same.NothingShown);
+        EffReloadResult other = EffReload.Answer("[x] [DEMAND-F10-COMMIT] generation=30 mods=5 targets=107 changed=1 paths=2 owners=2 pendingUIPaths=0\n")!;
+        Assert.False(other.NothingShown);
+    }
+
+    // Reported from the game: a character stayed away after a preset, when the second key followed the first at once.
+    [Fact]
+    public async Task TheSecondKeyComesSomeTimeAfterTheCharactersAreBuilt()
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=2\n"));
+        string log = EffReload.LogBeside(Anchor);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var keys = new List<TimeSpan>();
+        TimeSpan built = TimeSpan.MaxValue;
+        Task building = Task.CompletedTask;
+        EffReloadResult result = await EffReload.ReadValuesAgainAsync(Anchor, [new(Path.Combine(Deployed(), "state.ini"), [], File.ReadAllBytes(Path.Combine(Deployed(), "state.ini")))], _ =>
+        {
+            keys.Add(clock.Elapsed);
+            // The end of the reload before this one, which says nothing of this one.
+            File.AppendAllText(log, "[DEMAND-F10-SETTLED] generation=1\n[DEMAND-F10-COMMIT] generation=2 changed=1 owners=2\n");
+            bool first = keys.Count == 1;
+            building = Task.Run(async () =>
+            {
+                await Task.Delay(300);
+                if (first) built = clock.Elapsed;
+                File.AppendAllText(log, "[DEMAND-F10-SETTLED] generation=2\n");
+            });
+            return Task.CompletedTask;
+        }, TimeSpan.FromSeconds(60), poll: TimeSpan.FromMilliseconds(10), rest: TimeSpan.FromMilliseconds(400));
+        await building;
+        Assert.Equal((EffReloadStatus.Confirmed, 2), (result.Status, keys.Count));
+        Assert.True(keys[1] - built >= TimeSpan.FromMilliseconds(350), $"built at {built}, the second key at {keys[1]}");
+    }
+
+    [Fact]
+    public async Task NoCharacterOnTheScreenIsNotWaitedFor()
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=2\n"));
+        int sent = 0;
+        // Nothing says that it is done, and the rest is far longer than the test may take.
+        Task<EffReloadResult> reload = EffReload.ReadValuesAgainAsync(Anchor, [new(Path.Combine(Deployed(), "state.ini"), [], [])], _ =>
+        {
+            sent++;
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2 changed=1 owners=0\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromMinutes(5), poll: TimeSpan.FromMilliseconds(10), rest: TimeSpan.FromHours(1));
+        Assert.Equal((EffReloadStatus.Confirmed, 2), ((await reload.WaitAsync(TimeSpan.FromMinutes(1))).Status, sent));
+    }
+
+    [Fact]
+    public async Task AnEffThatNeverSaysItIsDoneStillGetsBothKeys()
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=2\n"));
+        int sent = 0;
+        EffReloadResult result = await EffReload.ReadValuesAgainAsync(Anchor, [new(Path.Combine(Deployed(), "state.ini"), [], [])], _ =>
+        {
+            sent++;
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(300), poll: TimeSpan.FromMilliseconds(10), rest: TimeSpan.Zero);
+        Assert.Equal((EffReloadStatus.Confirmed, 2), (result.Status, sent));
+    }
+
+    // Reported from the game: after a few presets in a row the character was out of the picture. EFF gives a character it builds
+    // anew the place the old one has at that moment, so new values must not make it build one.
+    [Theory]
+    [InlineData("$style=2\n$glow=0\n$alpha=0.25\n")]
+    [InlineData("$style=1\n")]
+    public async Task ACharacterOnTheScreenGetsItsValuesWithoutBeingBuiltAgain(string values)
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=0\n$alpha=0.5\n"));
+        var game = new Game(Anchor);
+        game.Memory["Coat"]["$temporary"] = "9";
+        EffReloadResult result = await game.SetAsync(State(values), "Coat");
+        Assert.Equal((EffReloadStatus.Confirmed, 0, 2, 1), (result.Status, game.Built, game.Reloads, game.SetKeys));
+        foreach (string line in values.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Assert.Equal(line.Split('=')[1], game.Memory["Coat"][line.Split('=')[0]]);
+        // One that is not named has the author's value again, as after a start of the game, and one that is not saved stays.
+        if (!values.Contains("$glow", StringComparison.Ordinal)) Assert.Equal(("1", "0.8"), (game.Memory["Coat"]["$glow"], game.Memory["Coat"]["$alpha"]));
+        Assert.Equal("9", game.Memory["Coat"]["$temporary"]);
+        Assert.DoesNotContain(game.Memory["Coat"].Keys, name => name.Contains("imm", StringComparison.Ordinal));
+        AssertAsBefore("Coat", State(values));
+    }
+
+    [Fact]
+    public async Task OnlyAModThatIsNotOnTheScreenGoesOutAndComesBack()
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=0\n"));
+        Mod(Deployed("Hat"), Ini.Replace("Test_Coat", "Test_Hat"), State("$style=0\n").Replace("Test_Coat", "Test_Hat"));
+        var game = new Game(Anchor) { NotShown = "Hat" };
+        EffReloadResult result = await game.SetAsync(State("$style=2\n"), "Coat", "Hat");
+        Assert.Equal((EffReloadStatus.Confirmed, "Hat,Hat", 3), (result.Status, string.Join(",", game.CameOrWent), game.Reloads));
+        Assert.Equal(("2", "2"), (game.Memory["Coat"]["$style"], game.Memory["Hat"]["$style"]));
+        AssertAsBefore("Coat", State("$style=2\n"));
+        AssertAsBefore("Hat", State("$style=2\n"));
+    }
+
+    // What EFF would refuse, or would not read from the changed controls, takes the other way at once.
+    [Theory]
+    [InlineData("", "", "$style=7\n")]
+    [InlineData("type=bool", "type=int", "$glow=0.5\n")]
+    [InlineData("default=0.80", "default=0.80\nmax=1", "$alpha=1.5\n")]
+    [InlineData("default=0.80", "default=0.80\nmin=0", "$alpha=-1\n")]
+    [InlineData("[RuleCoat]", "[ControlAlpha]\nvariable=$alpha\nlabel=a\nmin=0\nmax=1\n\n[RuleCoat]", "$alpha=2\n")]
+    [InlineData("key=Ctrl+1", "key=Shift+F24", "$style=2\n")]
+    [InlineData("controls=ini", "controls=ini\nkey_switch_enabled=false", "$style=2\n")]
+    [InlineData("controls=ini", "controls=resource", "$style=2\n")]
+    [InlineData("", "", "$style=2\n\n[Settings]\nkey_switch_enabled=1\n")]
+    public async Task WhatNoKeyCanSetIsReadFromTheFile(string from, string to, string values)
+    {
+        Install();
+        Mod(Deployed(), from.Length == 0 ? Ini : Ini.Replace(from, to), State("$style=0\n"));
+        var game = new Game(Anchor);
+        EffReloadResult result = await game.SetAsync(State(values), "Coat");
+        Assert.Equal((EffReloadStatus.Confirmed, 2, 2, 0), (result.Status, game.Built, game.Reloads, game.SetKeys));
+        Assert.Equal(values.Split('\n')[0].Split('=')[1], game.Memory["Coat"][values.Split('=')[0]]);
+        Assert.Equal(State(values), File.ReadAllText(Path.Combine(Deployed(), "state.ini")));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ARefusedFileOrAnotherValueTakesTheOtherWay(bool refuses, bool ruleChangesIt)
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=0\n"));
+        var game = new Game(Anchor) { RefusesNewKeys = refuses, RuleSets = ruleChangesIt ? ("$glow", "0") : null };
+        EffReloadResult result = await game.SetAsync(State("$style=2\n"), "Coat");
+        Assert.Equal((EffReloadStatus.Confirmed, 2), (result.Status, game.Built));
+        Assert.Equal(("2", "1"), (game.Memory["Coat"]["$style"], game.Memory["Coat"]["$glow"]));
+        AssertAsBefore("Coat", State("$style=2\n"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AKeyThatDoesNotGoOutLeavesTheModAsItWas(int failing)
+    {
+        Install();
+        Mod(Deployed(), state: State("$style=0\n"));
+        var game = new Game(Anchor) { FailingKey = failing };
+        EffReloadResult result = await game.SetAsync(State("$style=2\n"), "Coat");
+        Assert.Equal((EffReloadStatus.KeyNotSent, "no window", 0), (result.Status, result.Detail, game.Built));
+        Assert.Equal(Ini, File.ReadAllText(Path.Combine(Deployed(), "mod.ini")));
+        Assert.Equal(["mod.ini", "state.ini"], Directory.GetFiles(Deployed()).Select(Path.GetFileName).Order());
+    }
+
+    // The app stopped while the Mod had the other mod.ini, once in a folder and once in the library behind a link.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStoppedChangeOfValuesIsUndoneAtTheNextStart(bool linked)
+    {
+        Install();
+        string mods = Path.Combine(_root, "plugin", "mods"), source = Mod(linked ? Path.Combine(_root, "library", "Coat") : Deployed(), state: State("$style=0\n"));
+        if (linked)
+        {
+            Directory.CreateDirectory(mods);
+            DirectoryLinkDeployment.CreateJunction(Deployed(), source);
+        }
+        byte[] changed = [];
+        var game = new Game(Anchor) { OnSetKey = () => changed = File.ReadAllBytes(Path.Combine(source, "mod.ini")) };
+        await game.SetAsync(State("$style=2\n"), "Coat");
+        Assert.Equal((0, Ini), (game.Built, File.ReadAllText(Path.Combine(source, "mod.ini"))));
+
+        File.Move(Path.Combine(source, "mod.ini"), Path.Combine(source, EffReload.HeldName));
+        File.WriteAllBytes(Path.Combine(source, "mod.ini"), changed);
+        Assert.Equal(1, EffReload.Recover(mods));
+        Assert.Equal(Ini, File.ReadAllText(Path.Combine(source, "mod.ini")));
+        Assert.False(File.Exists(Path.Combine(source, EffReload.HeldName)));
+
+        // Any other mod.ini is the user's, and so is the one beside it.
+        File.WriteAllText(Path.Combine(source, EffReload.HeldName), "mine");
+        Assert.Equal(0, EffReload.Recover(mods));
+        EffReloadResult result = await game.SetAsync(State("$style=1\n"), "Coat");
+        Assert.Equal(linked ? EffReloadStatus.Confirmed : EffReloadStatus.FolderInUse, result.Status);
+        Assert.Equal((Ini, "mine"), (File.ReadAllText(Path.Combine(source, "mod.ini")), File.ReadAllText(Path.Combine(source, EffReload.HeldName))));
+        if (linked) DirectoryLinkDeployment.RemoveLink(Deployed());
+    }
+
+    private void AssertAsBefore(string mod, string state)
+    {
+        string id = "Test_" + mod;
+        Assert.Equal(Ini.Replace("Test_Coat", id), File.ReadAllText(Path.Combine(Deployed(mod), "mod.ini")));
+        Assert.Equal(state.Replace("Test_Coat", id), File.ReadAllText(Path.Combine(Deployed(mod), "state.ini")));
+        Assert.Equal(["mod.ini", "state.ini"], Directory.GetFiles(Deployed(mod)).Select(Path.GetFileName).Order());
+    }
+
+    /// <summary>
+    /// EFF as its version 2.0.45 does it: a Mod it had keeps its values in memory over a reload, a new one reads state.ini, one
+    /// that came or went has its character built again, and a key sets values only of Mods on the screen and is saved.
+    /// </summary>
+    private sealed class Game
+    {
+        private readonly string _anchor;
+        private Dictionary<string, string> _loaded;
+        private int _sent;
+        public Dictionary<string, Dictionary<string, string>> Memory { get; } = [];
+        public List<string> CameOrWent { get; } = [];
+        public int Built => CameOrWent.Count;
+        public int Reloads { get; private set; }
+        public int SetKeys { get; private set; }
+        public string? NotShown { get; init; }
+        public bool RefusesNewKeys { get; init; }
+        public (string Variable, string Value)? RuleSets { get; init; }
+        public int FailingKey { get; init; }
+        public Action? OnSetKey { get; init; }
+
+        public Game(string anchor)
+        {
+            _anchor = anchor;
+            _loaded = Read();
+            foreach (string mod in _loaded.Keys) Memory[mod] = Saved(mod);
+        }
+
+        public Task<EffReloadResult> SetAsync(string state, params string[] mods)
+        {
+            var edits = new List<ModPersistentFileEdit>();
+            foreach (string mod in mods)
+            {
+                string path = Path.Combine(EffStateEngine.ModsRoot(_anchor), mod, "state.ini");
+                byte[] before = File.ReadAllBytes(path), after = System.Text.Encoding.UTF8.GetBytes(state.Replace("Test_Coat", "Test_" + mod));
+                File.WriteAllBytes(path, after);
+                edits.Add(new(path, before, after));
+            }
+            return EffReload.ReadValuesAgainAsync(_anchor, edits, _ => Press(Reload), TimeSpan.FromSeconds(60), poll: TimeSpan.FromMilliseconds(5), rest: TimeSpan.Zero, setKey: (_, _) => Press(Set));
+        }
+
+        private Task Press(Action takes)
+        {
+            if (++_sent == FailingKey) throw new InvalidOperationException("no window");
+            takes();
+            return Task.CompletedTask;
+        }
+
+        private Dictionary<string, string> Read() => EffModManifest.FindLoaded(EffStateEngine.ModsRoot(_anchor)).ToDictionary(root => Path.GetFileName(root)!, root => File.ReadAllText(Path.Combine(root, "mod.ini")));
+
+        private Dictionary<string, string> Saved(string mod)
+        {
+            IReadOnlyDictionary<string, string> file = EffStateEngine.ReadValues(Path.Combine(EffStateEngine.ModsRoot(_anchor), mod, "state.ini"));
+            return EffModManifest.Parse(_loaded[mod])!.Variables.ToDictionary(variable => variable.Variable, variable => file.GetValueOrDefault(variable.Variable) ?? variable.Default)
+                .Concat(EffModManifest.Parse(_loaded[mod])!.DeclaresVariables ? [] : file).DistinctBy(pair => pair.Key).ToDictionary();
+        }
+
+        private void Reload()
+        {
+            Reloads++;
+            string log = EffReload.LogBeside(_anchor);
+            Dictionary<string, string> now = Read();
+            if (RefusesNewKeys && now.Values.Any(text => text.Contains("type=press", StringComparison.Ordinal)))
+            {
+                File.AppendAllText(log, "[x] [DEMAND-F10-REJECT] phase=prepare reason=an unknown key previousGenerationRetained=1\n");
+                return;
+            }
+            string[] different = [.. now.Keys.Except(_loaded.Keys).Concat(_loaded.Keys.Except(now.Keys))];
+            Dictionary<string, string> before = _loaded;
+            _loaded = now;
+            foreach (string gone in before.Keys.Except(now.Keys)) Memory.Remove(gone);
+            foreach (string mod in now.Keys)
+            {
+                Dictionary<string, string> saved = Saved(mod);
+                if (before.ContainsKey(mod))
+                {
+                    foreach (string lost in Memory[mod].Keys.Where(name => name.Contains("imm", StringComparison.Ordinal)).ToArray()) Memory[mod].Remove(lost);
+                    foreach ((string name, string value) in saved) Memory[mod].TryAdd(name, value);
+                }
+                else Memory[mod] = saved;
+            }
+            CameOrWent.AddRange(different);
+            File.AppendAllText(log, $"[x] [DEMAND-F10-COMMIT] generation={Reloads} changed=1 owners={different.Length} pendingUIPaths=0\n[x] [DEMAND-F10-SETTLED] generation={Reloads}\n");
+        }
+
+        private void Set()
+        {
+            SetKeys++;
+            OnSetKey?.Invoke();
+            foreach ((string mod, string text) in _loaded.Where(pair => pair.Key != NotShown))
+            {
+                foreach (string section in text.Split("\n[").Where(section => section.Contains("key=F24\ntype=press\n", StringComparison.Ordinal)))
+                    if (section.Split('\n').Single(line => line.StartsWith('$')).Split('=') is [var name, var value]) Memory[mod][name] = value;
+                if (RuleSets is { } rule) Memory[mod][rule.Variable] = rule.Value;
+                File.WriteAllText(Path.Combine(EffStateEngine.ModsRoot(_anchor), mod, "state.ini"), "; EFF Mod ID: Test_" + mod + "\n[Values]\n"
+                    + string.Concat(Memory[mod].Where(pair => pair.Key != "$temporary").OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value + "\n")));
+            }
+        }
     }
 
     [Fact]
@@ -388,7 +680,7 @@ public sealed class EffTests : IDisposable
             seen.Add(string.Join(",", EffModManifest.FindRoots(Path.Combine(_root, "plugin", "mods")).Select(Path.GetFileName)));
             // A game that saves its old value over the file as the Mod leaves.
             if (seen.Count == 1) File.WriteAllText(Path.Combine(_root, "plugin", "mods", "Coat", "state.ini"), State("$style=0\n"));
-            File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n");
+            File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n[DEMAND-F10-SETTLED] generation\n");
             return Task.CompletedTask;
         }
         EffReloadResult result = await EffReload.ReadValuesAgainAsync(Anchor, [new(Path.Combine(Deployed(), "state.ini"), [], wanted)], Key,
@@ -509,7 +801,7 @@ public sealed class EffTests : IDisposable
         {
             seen.Add(EffModManifest.FindLoaded(mods).Count);
             Assert.True(File.Exists(Path.Combine(source, "mod.ini")));
-            File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n");
+            File.AppendAllText(log, "[DEMAND-F10-COMMIT] generation\n[DEMAND-F10-SETTLED] generation\n");
             return Task.CompletedTask;
         }, TimeSpan.FromSeconds(5), poll: TimeSpan.FromMilliseconds(10));
         Assert.Equal(EffReloadStatus.Confirmed, result.Status);
@@ -702,7 +994,7 @@ public sealed class EffTests : IDisposable
         int sent = 0;
         EffReloadResult result = await EffReload.SendAsync(Anchor, _ =>
         {
-            if (++sent == 2 && answered) File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+            if (++sent == 2 && answered) File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n[DEMAND-F10-SETTLED] generation=2\n");
             return Task.CompletedTask;
         }, TimeSpan.FromSeconds(3), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(100));
         Assert.Equal((expected, sends), (result.Status, sent));
@@ -718,7 +1010,7 @@ public sealed class EffTests : IDisposable
         {
             if (++sent != 2) return;
             await Task.Delay(400, token);
-            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n");
+            File.AppendAllText(EffReload.LogBeside(Anchor), "[DEMAND-F10-COMMIT] generation=2\n[DEMAND-F10-SETTLED] generation=2\n");
         }, TimeSpan.FromMilliseconds(300), poll: TimeSpan.FromMilliseconds(10), again: TimeSpan.FromMilliseconds(1));
         Assert.Equal((EffReloadStatus.Confirmed, 2), (result.Status, sent));
     }

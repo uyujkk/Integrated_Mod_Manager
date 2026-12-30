@@ -273,12 +273,17 @@ internal sealed partial class SlotService(AppServices services)
         catch (InvalidOperationException ex) { return (new(HotApplyStage.Failed, subject, HotApplyFailure.KeyNotSent, ex.Message), T("HotReload.KeyNotSent", ex.Message)); }
         EffReloadResult answer = await EffReload.ReadValuesAgainAsync(settings, files, async _ =>
         {
-            await ShortcutInputService.WaitForPointerKeyOnlyAsync();
             long log = EffReload.LogLength(settings);
-            await _shortcutInput.SendCompletelyAsync(target, plan, 120, _shortcuts.InputMode, _services.Language.Current, _shortcutInput.PointerWindow,
-                () => EffReload.HasBegunAReload(settings, log));
+            await SendAsync(plan, () => EffReload.HasBegunAReload(settings, log));
             keySent?.Invoke();
-        }, again: pointer ? TimeSpan.FromSeconds(1) : null);
+        }, again: pointer ? TimeSpan.FromSeconds(1) : null, setKey: (arrived, _) => SendAsync(new([EffReload.ValueKey], []), arrived));
+
+        async Task SendAsync(ShortcutKeyPlan keys, Func<bool> arrived)
+        {
+            await ShortcutInputService.WaitForPointerKeyOnlyAsync();
+            await _shortcutInput.SendCompletelyAsync(target, keys, 120, _shortcuts.InputMode, _services.Language.Current, _shortcutInput.PointerWindow, arrived);
+        }
+
         string text = EffReloadText(answer, key.Expression ?? string.Empty);
         return (answer.Status switch
         {

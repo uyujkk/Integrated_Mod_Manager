@@ -206,7 +206,7 @@ public static class EffStateEngine
         return (Owner(text) is not { } owner || SameOwner(owner, id)) && Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(file) ? text : null;
     }
 
-    private static Dictionary<string, string> ValuesIn(string text, string? ownerId)
+    internal static Dictionary<string, string> ValuesIn(string text, string? ownerId)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         if (ownerId is not null && Owner(text) is { } owner && !SameOwner(owner, ownerId)) return values;
@@ -335,7 +335,7 @@ public static class EffStateEngine
     }
 
     // The name EFF itself uses for an unfinished save: it leaves such a file out of the Mod.
-    private static void WriteWhole(string path, byte[] bytes)
+    internal static void WriteWhole(string path, byte[] bytes)
     {
         string temporary = path + ".tmp-" + Environment.ProcessId;
         try
