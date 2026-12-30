@@ -1,4 +1,3 @@
-using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Online;
 
