@@ -2924,6 +2924,7 @@
   "Convert.Advanced": "高级设置",
   "Storage.Title": "存储空间",
   "Storage.Description": "查看并清理备份和缓存",
+  "Storage.Total": "备份和缓存共占用 {0}",
   "Storage.Measuring": "正在计算…",
   "Storage.Clear": "清理",
   "Storage.OldMods": "旧版 Mod 备份",

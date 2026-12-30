@@ -95,8 +95,12 @@ internal sealed class PluginService(AppServices services)
         return list;
     }
 
-    /// <summary>The programs a plugin works with and their versions; null when the plugin is too old to say.</summary>
-    public async Task<IReadOnlyList<PluginModule>?> ModulesAsync(PluginInfo plugin) => (await Task.Run(() => CallAsync(plugin, ["state"], null, CancellationToken.None))).Modules;
+    /// <summary>
+    /// The programs a plugin works with and their versions; null when the plugin is too old to say. A plugin looks for newer
+    /// ones now and then; with <paramref name="now"/> at once.
+    /// </summary>
+    public async Task<IReadOnlyList<PluginModule>?> ModulesAsync(PluginInfo plugin, bool now = false)
+        => (await Task.Run(() => CallAsync(plugin, now ? ["state", "--fresh"] : ["state"], null, CancellationToken.None))).Modules;
 
     /// <summary>Gets what a plugin still needs, or newer versions of it. <paramref name="progress"/> is called on the UI thread.</summary>
     public Task<PluginAnswer> PrepareAsync(PluginInfo plugin, Action<PluginAnswer> progress)

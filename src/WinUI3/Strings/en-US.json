@@ -2924,6 +2924,7 @@
   "Convert.Advanced": "Advanced settings",
   "Storage.Title": "Storage",
   "Storage.Description": "See and clean up backups and caches",
+  "Storage.Total": "Backups and caches take {0}",
   "Storage.Measuring": "Calculating…",
   "Storage.Clear": "Clean up",
   "Storage.OldMods": "Older versions of Mods",

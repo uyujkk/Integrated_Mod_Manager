@@ -2924,6 +2924,7 @@
   "Convert.Advanced": "Дополнительные настройки",
   "Storage.Title": "Хранилище",
   "Storage.Description": "Просмотр и очистка резервных копий и кэша",
+  "Storage.Total": "Резервные копии и кэш занимают {0}",
   "Storage.Measuring": "Подсчёт…",
   "Storage.Clear": "Очистить",
   "Storage.OldMods": "Прежние версии модов",

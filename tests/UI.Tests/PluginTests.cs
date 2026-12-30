@@ -449,6 +449,54 @@ public sealed class PluginTests
         Assert.True(app.IsRunning);
     }
 
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void TheStorageBarShowsEveryPartAndLosesTheOneThatIsCleanedUp(string theme)
+    {
+        using AppSession app = WithBothLoaders(out _, shell => (shell["CurrentPrimarySection"], shell["ThemePreference"]) = ("settings", theme));
+        InstallFiles(app);
+        string Fill(int bytes, params string[] path)
+        {
+            string file = Path.Combine(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, new byte[bytes]);
+            return file;
+        }
+        string old = Path.Combine(app.TestData, ".imm-mod-update-backups", Guid.NewGuid().ToString("N"));
+        Fill(2, old, "update.json");
+        string[] stays =
+        [
+            Fill(2_300_000, old, "original", "x.dds"), Fill(400_000, app.AppFolder, "backups", "mod-installs", "one", "x.dds"),
+            Fill(700_000, app.Root, "backups", "updates", "one", "x.dll"), Fill(1_500_000, app.TestData, "PluginData", Id, "data", "x.bin")
+        ];
+        string picture = Fill(300_000, app.AppFolder, "cache", "online-images", "x.img");
+        Start(app);
+        app.Resize(1400, 1000);
+        app.Find("StorageExpander", TimeSpan.FromSeconds(20));
+        app.Expand("StorageExpander");
+        AutomationElement? Button(string kind) => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("StorageClear_" + kind));
+        int Named(string key) => app.MainWindow.FindAllDescendants(cf => cf.ByName(app.Text(key))).Length;
+        WaitUntil(() => new[] { "OldMods", "Installs", "AppUpdates", "Online", "Conversion" }.All(kind => Button(kind) is { IsEnabled: true }), "each part is counted");
+        Assert.Contains("MB", app.Find("StorageTotal").Name, StringComparison.Ordinal);
+        AppSession.ScrollIntoView(app.Find("StorageClear_Conversion"));
+        app.Capture("storage-" + theme);
+
+        // Without its data a part is gone from the bar and from the names below it; the others stay.
+        int online = Named("Storage.Online"), installs = Named("Storage.Installs");
+        AppSession.Invoke(app.Find("StorageClear_Online"));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
+        WaitUntil(() => Button("Online") is { IsEnabled: false }, "the cache is cleaned up");
+        WaitUntil(() => Named("Storage.Online") == online - 1, "its name is gone");
+        Assert.Equal(installs, Named("Storage.Installs"));
+        Assert.False(File.Exists(picture));
+        Assert.All(stays, file => Assert.True(File.Exists(file), file));
+        app.Resize(900, 800);
+        AppSession.ScrollIntoView(app.Find("StorageClear_OldMods"));
+        app.Capture("storage-narrow-" + theme);
+        app.AssertNoErrors();
+    }
+
     [Fact]
     public void AnOnlineModIsDownloadedAndConvertedWithOneClick()
     {

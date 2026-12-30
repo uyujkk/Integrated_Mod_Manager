@@ -102,6 +102,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _onlineSummary = string.Empty;
     private IReadOnlyList<SettingInfoItem> _onlineInfo = [];
     private IReadOnlyList<StorageRow> _storage = [];
+    private string _storageTotal = string.Empty;
     private string _diagnosticsStatus = string.Empty;
     private int _proxyModeIndex;
     private IReadOnlyList<string> _proxyModeOptions = [];
@@ -363,6 +364,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _storage = value;
             OnPropertyChanged(nameof(Storage));
+        }
+    }
+
+    /// <summary>What all of it takes, as a sentence.</summary>
+    public string StorageTotal
+    {
+        get => _storageTotal;
+        set
+        {
+            _storageTotal = value;
+            OnPropertyChanged(nameof(StorageTotal));
         }
     }
 

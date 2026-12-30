@@ -316,7 +316,7 @@ Most data is under `WinUI3`:
 
 What the conversion plugin downloads (2 to 3 GB) is not under `WinUI3`: it is in `IMM-Plugins` at the root of the app's drive, or in `%LOCALAPPDATA%\IMM` when the app is on the system drive. Removing the plugin removes it. In an EFF repository a Mod's values are in the `state.ini` of its folder.
 
-**Storage** in the settings shows what each of these takes and cleans them up one by one.
+**Storage** in the settings shows a coloured bar with the share of each of these and lists their sizes below it, where they can be cleaned up one by one. Point at a part of the bar for its name, size and share.
 
 | Item | Automatically | By hand |
 | --- | --- | --- |

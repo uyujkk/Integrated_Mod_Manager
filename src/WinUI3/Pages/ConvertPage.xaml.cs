@@ -473,7 +473,7 @@ public sealed partial class ConvertPage : UserControl
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException) { AppLog.LogApplicationIssue("Load the plugin list", ex); }
         foreach (PluginInfo plugin in Converters(Plugins.Installed()))
         {
-            try { _modules[plugin.Id] = await Plugins.ModulesAsync(plugin); }
+            try { _modules[plugin.Id] = await Plugins.ModulesAsync(plugin, now); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception) { AppLog.LogApplicationIssue("Plugin " + plugin.Id, ex); }
         }
         await ShowStorageAsync();

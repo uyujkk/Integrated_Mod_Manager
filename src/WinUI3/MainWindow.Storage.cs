@@ -12,12 +12,19 @@ public sealed partial class MainWindow
     {
         int round = ++_storageRound;
         StorageKind[] kinds = [.. _services.Storage.Kinds];
-        SettingsView.Storage = [.. kinds.Select(kind => StorageRowOf(kind, null))];
+        // What was there stays until the new sizes are known, so that the bar does not flicker.
+        if (SettingsView.Storage.Count == 0)
+        {
+            SettingsView.StorageTotal = T("Storage.Measuring");
+            SettingsView.Storage = [.. kinds.Select(kind => StorageRowOf(kind, null))];
+        }
         try
         {
             long[] sizes = await Task.WhenAll(kinds.Select(_services.Storage.MeasureAsync));
             // The language may have changed, or something was cleaned up meanwhile: the newest one shows.
-            if (round == _storageRound) SettingsView.Storage = [.. kinds.Zip(sizes, (kind, bytes) => StorageRowOf(kind, bytes))];
+            if (round != _storageRound) return;
+            SettingsView.StorageTotal = T("Storage.Total", StorageSizeText.Format(sizes.Sum()));
+            SettingsView.Storage = [.. kinds.Zip(sizes, (kind, bytes) => StorageRowOf(kind, bytes))];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LogApplicationIssue("Measure the storage", ex); }
     }
@@ -32,7 +39,7 @@ public sealed partial class MainWindow
     };
 
     private StorageRow StorageRowOf(StorageKind kind, long? bytes)
-        => new(kind, StorageTextOf(kind).Name, StorageTextOf(kind).Hint, bytes is { } size ? StorageSizeText.Format(size) : T("Storage.Measuring"), T("Storage.Clear"), bytes > 0);
+        => new(kind, StorageTextOf(kind).Name, StorageTextOf(kind).Hint, bytes ?? 0, bytes is { } size ? StorageSizeText.Format(size) : T("Storage.Measuring"), T("Storage.Clear"));
 
     private async Task ClearStorageAsync(StorageKind kind)
     {
