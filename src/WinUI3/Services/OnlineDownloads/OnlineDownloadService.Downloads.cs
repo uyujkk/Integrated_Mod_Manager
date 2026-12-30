@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Configuration;
+using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Online;
 
 namespace ModFolderCopier.WinUI;
@@ -21,7 +22,7 @@ internal sealed partial class OnlineDownloadService
     }
 
     internal async Task<string?> ResolveOnlineDownloadFolderAsync(OnlineModCard mod, OnlineDownloadContext context,
-        IReadOnlyCollection<string> aliases, string? confirmedDestination)
+        IReadOnlyCollection<string> aliases, string? confirmedDestination, bool askWhenKnown = true)
     {
         // Retry is explicitly routed to its original confirmed destination, never the current picker.
         if (confirmedDestination is not null)
@@ -33,6 +34,7 @@ internal sealed partial class OnlineDownloadService
         string key = DownloadFolderKey(context, mod);
         if (_services.Online.Preferences.RememberDownloadFolders && _services.Online.Preferences.DownloadFolders.TryGetValue(key, out string? remembered)
             && IsUsableRememberedFolder(remembered, context)) return remembered;
+        if (!askWhenKnown && PlanCharacterFolder(mod, context.RepositoryPath, aliases) is { Action: CharacterFolderAction.UseExisting, Path: { } known }) return known;
         string? selected = await PickDownloadFolderAsync(mod, context, aliases);
         if (_services.Online.Preferences.RememberDownloadFolders && IsUsableRememberedFolder(selected, context))
         {
@@ -69,7 +71,7 @@ internal sealed partial class OnlineDownloadService
             if (!await ConfirmRestoredDownloadAsync(task, request)) return;
             await DownloadAndExtractOnlineModAsync(request.Mod, request.File, refreshDownloadInfo: true,
                 capturedContext: request.Context, capturedEndfieldMetadata: request.EndfieldMetadata,
-                capturedCharacterAliases: request.CharacterAliases, confirmedDestination: request.Destination);
+                capturedCharacterAliases: request.CharacterAliases, confirmedDestination: request.Destination, convert: request.Convert);
         }
         catch (Exception ex) { await ReportOnlineActionErrorAsync(ex.Message, T("OnlineDownloads.CannotRestartDownload"), ex); }
         finally { task.RetryInProgress = false; if (!_services.IsClosing) _host.RefreshDownloadTaskCard(task); }
@@ -87,4 +89,4 @@ return await RestoredDownloadDialog.ConfirmAsync(_services, request.Context.Repo
 }
 
 public sealed record OnlineDownloadRetryRequest(OnlineModCard Mod, OnlineDownloadCandidate? File,
-    OnlineDownloadContext Context, bool EndfieldMetadata, IReadOnlyCollection<string> CharacterAliases, string Destination);
+    OnlineDownloadContext Context, bool EndfieldMetadata, IReadOnlyCollection<string> CharacterAliases, string Destination, bool Convert = false);

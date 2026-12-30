@@ -81,6 +81,7 @@ public sealed partial class ConvertPage : UserControl
         ConvertStopButton.Content = T("Plugins.Stop");
         ConvertStopAllButton.Content = T("Plugins.StopAll");
         ConvertOptionsTitle.Text = T("Convert.Options");
+        ConvertAdvanced.Header = T("Convert.Advanced");
         ConvertRepairs.Header = T("Convert.Repairs");
         ConvertAiTitle.Text = T("Ai.Title");
         AutomationProperties.SetName(ConvertAiSwitch, T("Ai.Title"));
@@ -368,12 +369,14 @@ public sealed partial class ConvertPage : UserControl
     private void RenderOptions()
     {
         ConvertOptions.Children.Clear();
+        ConvertAdvancedOptions.Children.Clear();
         ConvertRepairOptions.Children.Clear();
         _filling = true;
         ConvertAiSwitch.IsOn = _services.AiTools.Enabled;
         _filling = false;
         ConvertAiCopyButton.Visibility = _services.AiTools.Enabled ? Visibility.Visible : Visibility.Collapsed;
         ConvertAiCard.Visibility = Converter is null ? Visibility.Collapsed : Visibility.Visible;
+        ConvertAdvanced.Visibility = Converter?.Action.Options.Any(option => option.Advanced) == true ? Visibility.Visible : Visibility.Collapsed;
         ConvertRepairs.Visibility = Converter?.Action.Options.Any(option => option.Repair) == true ? Visibility.Visible : Visibility.Collapsed;
         ConvertOptionsCard.Visibility = Converter is null ? Visibility.Collapsed : Visibility.Visible;
         if (Converter is not { } converter) return;
@@ -390,7 +393,7 @@ public sealed partial class ConvertPage : UserControl
                 else Plugins.Choices[key] = value;
                 SaveSettings();
             };
-            AddOption("ConvertOption_" + option.Id, Plugins.Text(option.Name), Plugins.Text(option.Text), box, option.Repair ? ConvertRepairOptions : ConvertOptions);
+            AddOption("ConvertOption_" + option.Id, Plugins.Text(option.Name), Plugins.Text(option.Text), box, option.Repair ? ConvertRepairOptions : option.Advanced ? ConvertAdvancedOptions : ConvertOptions);
         }
         var again = new ToggleSwitch { IsOn = _again, OnContent = string.Empty, OffContent = string.Empty, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         again.Toggled += (_, _) => _again = again.IsOn;

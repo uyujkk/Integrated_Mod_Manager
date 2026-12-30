@@ -75,8 +75,13 @@ public sealed partial class OnlinePage
         var favorite = new MenuFlyoutItem { Text = IsSavedAuthor(mod) ? T("OnlineLibrary.UnsaveAuthor") : T("OnlineLibrary.SaveAuthor"), IsEnabled = mod.AuthorId > 0 };
         favorite.Click += (_, _) => ToggleSavedAuthor(mod);
         menu.Items.Add(favorite);
+        var convert = new MenuFlyoutItem { Text = T("Eff.DownloadAndConvert") };
+        convert.Click += async (_, _) => await _host.RunUiActionAsync("Download and convert", () => _services.OnlineDownloads.DownloadAndExtractOnlineModAsync(mod, convert: true));
+        menu.Items.Add(convert);
         menu.Opening += (_, _) =>
         {
+            convert.Visibility = _services.OnlineDownloads.CanConvert(mod) ? Visibility.Visible : Visibility.Collapsed;
+            convert.IsEnabled = !IsOnlineDownloadActionBlocked(mod);
             save.Text = IsSavedOnlineMod(mod) ? T("OnlineLibrary.RemoveFromSaved") : T("OnlineLibrary.SaveForLater");
             favorite.Text = IsSavedAuthor(mod) ? T("OnlineLibrary.UnsaveAuthor") : T("OnlineLibrary.SaveAuthor");
         };

@@ -60,6 +60,20 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(("efmi", "eff"), (Assert.Single(plugin.Actions).From, plugin.Actions[0].To));
     }
 
+    [Fact]
+    public void AnOptionSaysWhereItBelongsAndWhetherTheGameMayRun()
+    {
+        const string yes = "\"name\": {\"en-US\": \"Yes\"}", options = "\"options\": [{\"id\": \"care\", " + yes + ", \"repair\": true, \"choices\": [{\"value\": \"usual\", " + yes + "}, {\"value\": \"careful\", " + yes + "}]}, "
+            + "{\"id\": \"spare\", " + yes + ", \"advanced\": true, \"choices\": [{\"value\": \"on\", \"besideGame\": true, " + yes + "}, {\"value\": \"off\", \"besideGame\": \"true\", " + yes + "}]}]";
+        PluginAction action = PluginInfo.Parse(Json(Manifest().Replace("\"to\": \"eff\",", "\"to\": \"eff\", " + options + ",", StringComparison.Ordinal)))!.Actions[0];
+        Assert.Equal([(true, false), (false, true)], action.Options.Select(option => (option.Repair, option.Advanced)));
+        // Without a word about it the first value counts.
+        Assert.True(action.RunsBesideGame([]));
+        Assert.True(action.RunsBesideGame(["care=careful", "spare=on"]));
+        Assert.False(action.RunsBesideGame(["spare=off"]));
+        Assert.False(PluginInfo.Parse(Json(Manifest()))!.Actions[0].RunsBesideGame([]));
+    }
+
     [Theory]
     [InlineData("../up", "test.exe", 1)]
     [InlineData("Test", "test.exe", 1)]

@@ -314,7 +314,7 @@ public sealed class EffRepositoryTests
     }
 
     // The samples answered as the site does: the first Mod's archive holds an EFF Mod, the second one's an EFMI Mod.
-    private static void AddLoaderSamples(AppSession app)
+    internal static void AddLoaderSamples(AppSession app)
     {
         string folder = Path.Combine(app.TestData, "OnlineFixtures"), index = Path.Combine(folder, "fixtures.json");
         JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;

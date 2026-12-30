@@ -100,6 +100,9 @@
                         <StackPanel Spacing="10">
                             <TextBlock x:Name="ConvertOptionsTitle" Style="{StaticResource SectionTitleTextStyle}" />
                             <StackPanel x:Name="ConvertOptions" Spacing="10" />
+                            <Expander x:Name="ConvertAdvanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel x:Name="ConvertAdvancedOptions" Spacing="10" />
+                            </Expander>
                             <Expander x:Name="ConvertRepairs" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                 <StackPanel x:Name="ConvertRepairOptions" Spacing="10" />
                             </Expander>

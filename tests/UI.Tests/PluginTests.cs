@@ -79,6 +79,10 @@ public sealed class PluginTests
                 {
                     ["id"] = "care", ["name"] = new JsonObject { ["en-US"] = "Care" }, ["text"] = new JsonObject { ["en-US"] = "How careful it is." },
                     ["choices"] = new JsonArray(new JsonObject { ["value"] = "usual", ["name"] = new JsonObject { ["en-US"] = "Usual" } }, new JsonObject { ["value"] = "careful", ["name"] = new JsonObject { ["en-US"] = "Careful" } })
+                }, new JsonObject
+                {
+                    ["id"] = "spare", ["advanced"] = true, ["name"] = new JsonObject { ["en-US"] = "Leave the graphics card alone" },
+                    ["choices"] = new JsonArray(new JsonObject { ["value"] = "off", ["name"] = new JsonObject { ["en-US"] = "Off" } }, new JsonObject { ["value"] = "on", ["besideGame"] = true, ["name"] = new JsonObject { ["en-US"] = "On" } })
                 }) })
         };
         using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
@@ -93,6 +97,20 @@ public sealed class PluginTests
         JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
         fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = url, ["file"] = "plugin.zip" });
         fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = "https://raw.githubusercontent.com/uyujkk/Integrated_Mod_Manager_Plugins/main/plugins.json", ["file"] = "plugins.json" });
+        File.WriteAllText(index, fixtures.ToJsonString());
+    }
+
+    private static void AddDownload(AppSession app, string url, params (string Name, string Text)[] files)
+    {
+        string folder = Path.Combine(app.TestData, "OnlineFixtures"), index = Path.Combine(folder, "fixtures.json"), name = url[(url.LastIndexOf('/') + 1)..];
+        using (ZipArchive zip = ZipFile.Open(Path.Combine(folder, name), ZipArchiveMode.Create))
+            foreach ((string file, string text) in files)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(file).Open());
+                writer.Write(text);
+            }
+        JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
+        fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = url, ["file"] = name, ["contentType"] = "application/zip" });
         File.WriteAllText(index, fixtures.ToJsonString());
     }
 
@@ -373,6 +391,114 @@ public sealed class PluginTests
         AppSession.Invoke(app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(10)));
         AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
         WaitUntil(() => !app.Shows("ConvertNavButton"), "the page is gone");
+    }
+
+    [Fact]
+    public void AnOnlineModIsDownloadedAndConvertedWithOneClick()
+    {
+        using AppSession app = WithBothLoaders(out string library, shell =>
+        {
+            foreach (JsonNode? repository in shell["Repositories"]!.AsArray()) repository!["OnlineCategoryId"] = "90001";
+            shell["CurrentPrimarySection"] = "online";
+        });
+        EffRepositoryTests.AddLoaderSamples(app);
+        AddDownload(app, "https://files.example.invalid/sample-990101.zip", ("Sample Mod 02/mod.ini", "[TextureOverrideBody]\nhash = 12345678\n"), ("Sample Mod 02/Body.ib", "made up"));
+        InstallFiles(app);
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "tool"), "x");
+        Start(app);
+        app.Resize(1400, 900);
+        void Open(string mod)
+        {
+            Mouse.Click(OnlineTests.Visible(app, mod).GetClickablePoint());
+            WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == mod, "the details of " + mod);
+        }
+        AutomationElement? Convert() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("ConvertOnlineDetailButton"));
+        string originals = Path.Combine(app.TestData, "ModRepository");
+        string[] Folders(string root) => [.. Directory.EnumerateDirectories(root).Where(path => Path.GetFileName(path).StartsWith("Sample Hero", StringComparison.Ordinal))
+            .SelectMany(Directory.GetDirectories).Select(path => Path.GetRelativePath(root, path)).Where(path => !path.Contains(".imm-", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+        // The first is for EFF: there is nothing to convert.
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("OnlineLoaderTag")).Any(tag => tag.Name == "EFF"), "the loaders are known");
+        Open("Sample Mod 01");
+        WaitUntil(() => app.Find("OnlineDetailPaneStatusTextBlock").Name.Contains(app.Text("Eff.TagEff"), StringComparison.Ordinal), "the loader in the details");
+        Assert.True(Convert() is null or { IsOffscreen: true });
+
+        // A new character's folder is asked for as always; the rest goes by itself.
+        Open("Sample Mod 02");
+        WaitUntil(() => Convert() is { IsEnabled: true, IsOffscreen: false }, "the button");
+        app.Capture("online-convert-button");
+        AppSession.Invoke(Convert()!);
+        AppSession.Invoke(app.Find("PrimaryButton", TimeSpan.FromSeconds(10)));
+        WaitUntil(() => Folders(library).Length == 1 && File.Exists(Path.Combine(library, Folders(library)[0], "mod.ini")), "the Mod in the EFF repository", 40);
+        Assert.Equal(Folders(originals), Folders(library));
+
+        // Once more: neither a second download nor a second Mod.
+        WaitUntil(() => Convert() is { IsEnabled: true }, "the button again");
+        AppSession.Invoke(Convert()!);
+        app.FindByName(app.Text("Plugins.AllThere"), TimeSpan.FromSeconds(15));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("CloseButton")), "close");
+        Assert.Single(Folders(originals));
+        Assert.Single(Folders(library));
+
+        // The converted one deleted, the download that is there is used.
+        Directory.Delete(Path.Combine(library, Folders(library)[0]), recursive: true);
+        WaitUntil(() => Convert() is { IsEnabled: true }, "the button once more");
+        AppSession.Invoke(Convert()!);
+        WaitUntil(() => Folders(library).Length == 1, "the Mod converted again", 40);
+        Assert.Single(Folders(originals));
+        Assert.True(app.IsRunning);
+    }
+
+    [Fact]
+    public void AConversionWaitsForTheGameUnlessItLeavesTheCardAlone()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        InstallFiles(app);
+        string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold"), game = Path.Combine(app.Root, "Endfield.exe"),
+            made = Path.Combine(library, "TestCharacter", "TestModB");
+        File.WriteAllText(Path.Combine(data, "tool"), "x");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), game);
+        Start(app);
+        AppSession.Invoke(app.Find("RepositoryNavButton", TimeSpan.FromSeconds(20)));
+        using (TestTargetWindow.Start(program: game))
+        {
+            ConvertMod(app, "TestModB");
+            WaitUntil(() => Shown(app) == app.Text("Plugins.WaitingForGame"), "it waits");
+            app.Capture("plugin-waits-for-game");
+            Thread.Sleep(3000);
+            Assert.False(Directory.Exists(library) && Directory.EnumerateFileSystemEntries(library).Any(), "nothing is done meanwhile");
+            File.WriteAllText(hold, "x");
+        }
+        WaitUntil(() => Shown(app) == "Working on it", "it starts by itself");
+
+        // The game started over it: it stops, leaves nothing, and begins again after the game.
+        using (TestTargetWindow.Start(program: game))
+        {
+            WaitUntil(() => Shown(app) == app.Text("Plugins.WaitingForGame"), "it stops");
+            WaitUntil(() => !Directory.EnumerateFileSystemEntries(library).Any(), "nothing is left");
+            File.Delete(hold);
+        }
+        WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result", 40);
+        app.InvokeByName(app.Text("Common.Close"));
+        Assert.True(File.Exists(Path.Combine(made, "mod.ini")));
+
+        // A plugin that leaves the graphics card alone does not wait.
+        AppSession.Invoke(app.Find("ConvertNavButton"));
+        AutomationElement advanced = app.Find("ConvertAdvanced", TimeSpan.FromSeconds(10));
+        AppSession.ScrollIntoView(advanced);
+        advanced.Patterns.ExpandCollapse.Pattern.Expand();
+        AutomationElement choice = app.Find("ConvertOption_spare", TimeSpan.FromSeconds(5));
+        AppSession.ScrollIntoView(choice);
+        choice.AsComboBox().Select("On");
+        app.WaitForSaved(saved => saved.ToJsonString().Contains("test-plugin/spare", StringComparison.Ordinal), "The choice should be saved");
+        app.Capture("convert-advanced");
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        using (TestTargetWindow.Start(program: game))
+        {
+            ConvertMod(app, "TestModB");
+            WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result while the game runs");
+        }
+        Assert.Equal(2, Directory.GetDirectories(Path.Combine(library, "TestCharacter")).Length);
     }
 
     [Fact]

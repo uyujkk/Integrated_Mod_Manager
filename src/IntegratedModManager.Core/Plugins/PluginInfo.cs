@@ -11,6 +11,10 @@ public sealed record PluginAction(string From, string To, IReadOnlyDictionary<st
 {
     /// <summary>What the user can choose for it.</summary>
     public IReadOnlyList<PluginOption> Options { get; init; } = [];
+
+    /// <summary>Whether it may work while the game runs, with these choices ("option=value"; an option that is not named has its first value).</summary>
+    public bool RunsBesideGame(IEnumerable<string> chosen)
+        => Options.Any(option => option.BesideGame.Contains(chosen.Where(choice => choice.StartsWith(option.Id + "=", StringComparison.Ordinal)).Select(choice => choice[(option.Id.Length + 1)..]).LastOrDefault() ?? option.Choices[0].Value));
 }
 
 /// <summary>A choice of a plugin's action, one of a few values. The first one is used unless the user picks another.</summary>
@@ -19,6 +23,12 @@ public sealed record PluginOption(string Id, IReadOnlyDictionary<string, string>
 {
     /// <summary>Only for a Mod that failed or looks wrong; kept apart from the usual ones.</summary>
     public bool Repair { get; init; }
+
+    /// <summary>About how it works, not about what it makes; kept apart as well.</summary>
+    public bool Advanced { get; init; }
+
+    /// <summary>The values with which it leaves the game's graphics card alone, so it may work while the game runs.</summary>
+    public IReadOnlyCollection<string> BesideGame { get; init; } = [];
 }
 
 /// <summary>What a plugin says of itself in its plugin.json, and the plugin list says of it before it is installed.</summary>
@@ -45,8 +55,15 @@ public sealed partial record PluginInfo(string Id, Version Version, string Progr
 
     private static PluginOption[] Options(JsonElement action)
         => [.. Items(action, "options").Select(item => new PluginOption(String(item, "id"), Texts(item, "name"), Texts(item, "text"),
-                [.. Items(item, "choices").Select(choice => (Value: String(choice, "value"), Name: Texts(choice, "name"))).Where(choice => ValuePattern().IsMatch(choice.Value) && choice.Name.Count > 0)]) { Repair = item.TryGetProperty("repair", out JsonElement repair) && repair.ValueKind == JsonValueKind.True })
+                [.. Items(item, "choices").Select(choice => (Value: String(choice, "value"), Name: Texts(choice, "name"))).Where(choice => ValuePattern().IsMatch(choice.Value) && choice.Name.Count > 0)])
+            {
+                Repair = Is(item, "repair"), Advanced = Is(item, "advanced"),
+                BesideGame = [.. Items(item, "choices").Where(choice => Is(choice, "besideGame")).Select(choice => String(choice, "value"))]
+            })
             .Where(option => ValuePattern().IsMatch(option.Id) && option.Name.Count > 0 && option.Choices.Count > 1)];
+
+    private static bool Is(JsonElement parent, string name)
+        => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
 
     /// <summary>The text of a language of the app ("zh", "en", "ru"), else the English one.</summary>
     public static string Pick(IReadOnlyDictionary<string, string> texts, string language)

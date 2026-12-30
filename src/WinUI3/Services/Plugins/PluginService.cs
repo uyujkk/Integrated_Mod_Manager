@@ -118,6 +118,10 @@ internal sealed class PluginService(AppServices services)
 
     private static bool IsConversion(PluginAction action) => action is { From: "efmi", To: "eff" };
 
+    /// <summary>What turns an EFMI Mod into an EFF one; null without a plugin for it.</summary>
+    public (PluginInfo Plugin, PluginAction Action)? Converter
+        => Installed().SelectMany(plugin => plugin.Actions.Where(IsConversion).Select(action => ((PluginInfo, PluginAction)?)(plugin, action))).FirstOrDefault();
+
     /// <summary>
     /// Whether the Convert page has something to do while this repository is the current one: its game has both kinds of
     /// Mods, there is a library of the one to convert, and the plugin for it is installed.
@@ -189,12 +193,7 @@ internal sealed class PluginService(AppServices services)
     /// <param name="skipThere">Leaves out those whose name is in the other repository already.</param>
     public async Task QueueAsync(PluginInfo plugin, PluginAction action, IReadOnlyList<(string Path, string Character)> mods, bool skipThere)
     {
-        if (services.Eff.FindGameFolder() is not { } game)
-        {
-            await services.Dialogs.MessageAsync(Text(action.Label), T("Plugins.NoGame"));
-            return;
-        }
-        if ((services.Eff.Repository ?? await services.Eff.CreateRepositoryAsync()) is not { } target) return;
+        if (await FindTargetAsync(action) is not var (game, target)) return;
         PluginJob[] jobs = [.. mods.Where(mod => !skipThere || !PluginResults.Exists(target.SourcePath, mod.Character, mod.Path))
             .Select(mod => new PluginJob(plugin, action, mod.Path, mod.Character, target, game) { Options = ChosenFor(plugin, action) })];
         if (jobs.Length == 0)
@@ -204,6 +203,20 @@ internal sealed class PluginService(AppServices services)
         }
         Add(jobs);
         if (jobs.Length < mods.Count) services.Workspace.Status = T("Plugins.Skipped", mods.Count - jobs.Length);
+    }
+
+    /// <summary>
+    /// The game's folder and the repository for the results, which the user is asked to make when there is none; null, and
+    /// the reason said, when one is missing.
+    /// </summary>
+    public async Task<(string Game, WorkspaceRepository Target)?> FindTargetAsync(PluginAction action)
+    {
+        if (services.Eff.FindGameFolder() is not { } game)
+        {
+            await services.Dialogs.MessageAsync(Text(action.Label), T("Plugins.NoGame"));
+            return null;
+        }
+        return (services.Eff.Repository ?? await services.Eff.CreateRepositoryAsync()) is { } target ? (game, target) : null;
     }
 
     /// <summary>Lets plugins work on these Mods, one after another; the first one starts at once when nothing runs.</summary>
@@ -340,6 +353,61 @@ internal sealed class PluginService(AppServices services)
             Fail(job, unprepared);
             return;
         }
+        // A conversion that computes on the game's graphics card has hung the game. Unless the plugin leaves that card alone, it
+        // waits until the game is closed, and one that the game is started over begins again after it.
+        if (job.Action.RunsBesideGame(job.Options))
+        {
+            await MakeAsync(job, half, stop);
+            return;
+        }
+        while (true)
+        {
+            if (IsGameRunning(job))
+            {
+                Again(T("Plugins.WaitingForGame"));
+                while (IsGameRunning(job)) await Task.Delay(GameLook, stop);
+                Again(T("Plugins.Preparing"));
+            }
+            using var paused = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            Task watching = StopForGameAsync(job, paused);
+            try
+            {
+                await MakeAsync(job, half, paused.Token);
+                return;
+            }
+            catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
+            finally
+            {
+                await paused.CancelAsync();
+                await watching;
+            }
+        }
+
+        void Again(string text) => _ui.TryEnqueue(() =>
+        {
+            if (job.IsOver) return;
+            (job.StartedUtc, job.Percent) = (DateTime.UtcNow, half > 0 ? half : null);
+            Write(job, "▸ " + text);
+            Set(job, PluginJobState.Running, text);
+        });
+    }
+
+    private static readonly TimeSpan GameLook = TimeSpan.FromSeconds(2);
+
+    private bool IsGameRunning(PluginJob job) => services.ShortcutPanel.IsGameRunning(job.Target);
+
+    private async Task StopForGameAsync(PluginJob job, CancellationTokenSource paused)
+    {
+        try
+        {
+            while (!IsGameRunning(job)) await Task.Delay(GameLook, paused.Token);
+            await paused.CancelAsync();
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task MakeAsync(PluginJob job, int half, CancellationToken stop)
+    {
         // Beside its later place, under a name the lists leave out: a Mod is never seen half there.
         string character = Path.Combine(job.Target.SourcePath, job.Character), staging = Path.Combine(character, ".imm-import-" + Guid.NewGuid().ToString("N"));
         bool newCharacter = !Directory.Exists(character);
