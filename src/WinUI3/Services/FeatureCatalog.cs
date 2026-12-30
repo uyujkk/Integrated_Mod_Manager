@@ -189,6 +189,8 @@ internal static class FeatureCatalog
             "TraySettingsCard", null, "", null),
         new("StartAsAdministrator", 7, PrimarySection.Settings, "\uE7EF", T("Settings.StartAsAdministrator"), T("Features.StartAsAdministrator.Where"), T("Features.StartAsAdministrator.Words"),
             "AdministratorSettingsCard", null, "", null),
+        new("Storage", 7, PrimarySection.Settings, "\uEDA2", T("Storage.Title"), T("Features.Storage.Where"), T("Features.Storage.Words"),
+            "StorageExpander", null, "", null),
         new("AppUpdate", 7, PrimarySection.Settings, "\uE777", T("Features.AppUpdate"), T("Features.AppUpdate.Where"), T("Features.AppUpdate.Words"),
             "CheckUpdatesButton", null, "", null),
         new("NetworkProxy", 7, PrimarySection.Settings, "\uE909", T("Features.NetworkProxy"), T("Features.NetworkProxy.Where"), T("Features.NetworkProxy.Words"),

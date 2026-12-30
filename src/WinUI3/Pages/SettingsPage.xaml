@@ -129,6 +129,23 @@
                     </toolkit:SettingsCard.HeaderIcon>
                     <ToggleSwitch x:Name="StartAsAdministratorToggleSwitch" IsOn="{x:Bind ViewModel.StartAsAdministrator, Mode=TwoWay}" />
                 </toolkit:SettingsCard>
+                <!-- Measured when it is opened. -->
+                <toolkit:SettingsExpander x:Name="StorageExpander" Expanded="OnStorageExpanded" ItemsSource="{x:Bind ViewModel.Storage, Mode=OneWay}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xEDA2;" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.ItemTemplate>
+                        <DataTemplate x:DataType="local:StorageRow">
+                            <toolkit:SettingsCard Header="{x:Bind Header}" Description="{x:Bind Description}">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <TextBlock Text="{x:Bind Size}" VerticalAlignment="Center" Style="{StaticResource MutedTextStyle}" />
+                                    <Button Content="{x:Bind ClearText}" IsEnabled="{x:Bind CanClear}" Tag="{x:Bind Kind}" Click="OnClearStorageClicked"
+                                            AutomationProperties.AutomationId="{x:Bind AutomationId}" AutomationProperties.Name="{x:Bind Name}" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                        </DataTemplate>
+                    </toolkit:SettingsExpander.ItemTemplate>
+                </toolkit:SettingsExpander>
 
                 <!-- How the app looks for updates, and what the latest release says. -->
                 <TextBlock x:Name="SettingsUpdateOptionsTitleTextBlock" Style="{StaticResource SettingsGroupTitleStyle}" />

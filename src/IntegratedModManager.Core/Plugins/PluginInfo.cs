@@ -12,6 +12,12 @@ public sealed record PluginAction(string From, string To, IReadOnlyDictionary<st
     /// <summary>What the user can choose for it.</summary>
     public IReadOnlyList<PluginOption> Options { get; init; } = [];
 
+    /// <summary>A file in each Mod it makes, by which one is told from others; empty when a new one cannot take its place.</summary>
+    public string Mark { get; init; } = string.Empty;
+
+    /// <summary>What versions before this one made gains from being made again; null when nothing does.</summary>
+    public Version? Renew { get; init; }
+
     /// <summary>Whether it may work while the game runs, with these choices ("option=value"; an option that is not named has its first value).</summary>
     public bool RunsBesideGame(IEnumerable<string> chosen)
         => Options.Any(option => option.BesideGame.Contains(chosen.Where(choice => choice.StartsWith(option.Id + "=", StringComparison.Ordinal)).Select(choice => choice[(option.Id.Length + 1)..]).LastOrDefault() ?? option.Choices[0].Value));
@@ -50,7 +56,11 @@ public sealed partial record PluginInfo(string Id, Version Version, string Progr
         return new(id, version, program, name, Texts(root, "text"),
             [.. Items(root, "credits").Select(item => new PluginCredit(String(item, "name"), String(item, "author"), String(item, "license"), String(item, "url")))
                 .Where(credit => credit.Name.Length > 0 && credit.Url.StartsWith("https://", StringComparison.Ordinal))],
-            [.. Items(root, "actions").Where(item => String(item, "on") == "mod").Select(item => new PluginAction(String(item, "from"), String(item, "to"), Texts(item, "label")) { Options = Options(item) }).Where(action => action.Label.Count > 0)]);
+            [.. Items(root, "actions").Where(item => String(item, "on") == "mod").Select(item => new PluginAction(String(item, "from"), String(item, "to"), Texts(item, "label"))
+            {
+                Options = Options(item), Mark = MarkPattern().IsMatch(String(item, "mark")) ? String(item, "mark") : string.Empty,
+                Renew = Version.TryParse(String(item, "renew"), out Version? renew) ? renew : null
+            }).Where(action => action.Label.Count > 0)]);
     }
 
     private static PluginOption[] Options(JsonElement action)
@@ -85,6 +95,9 @@ public sealed partial record PluginInfo(string Id, Version Version, string Progr
 
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,29}$", RegexOptions.CultureInvariant)]
     private static partial Regex ValuePattern();
+
+    [GeneratedRegex(@"^\.?[A-Za-z0-9][A-Za-z0-9_-]{0,59}\.[a-z0-9]{1,8}$", RegexOptions.CultureInvariant)]
+    private static partial Regex MarkPattern();
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,59}\.exe$", RegexOptions.CultureInvariant)]
     private static partial Regex ProgramPattern();

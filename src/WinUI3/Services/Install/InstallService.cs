@@ -469,7 +469,12 @@ internal sealed partial class InstallService(AppServices services)
         }
     }
 
-    public void PruneInstallTransactionsByStorageLimit(string? preservePath)
+    public void PruneInstallTransactionsByStorageLimit(string? preservePath) => PruneInstallTransactions(preservePath, InstallBackupPruning.LimitBytes(_backupLimitGb()));
+
+    /// <summary>Removes all of them but the last one, which the user can still undo, and those of changes still running.</summary>
+    public void ClearInstallBackups() => PruneInstallTransactions(null, 0);
+
+    private void PruneInstallTransactions(string? preservePath, long limitBytes)
     {
         try
         {
@@ -484,7 +489,7 @@ internal sealed partial class InstallService(AppServices services)
             string[] open;
             lock (_openTransactions) open = [.. _openTransactions];
             // The last change the user can undo, and the backups of changes still running, are never pruned (P2-07).
-            InstallBackupPruning.PruneKeeping(backups, InstallBackupPruning.LimitBytes(_backupLimitGb()), services.Deployment.InstallBackupPath,
+            InstallBackupPruning.PruneKeeping(backups, limitBytes, services.Deployment.InstallBackupPath,
                 [preservePath, LastTransactionPath, .. open], path =>
             {
                 try

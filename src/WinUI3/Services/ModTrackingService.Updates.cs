@@ -137,7 +137,7 @@ internal sealed partial class ModTrackingService
             if (!_services.Repositories.Items.Any(item => item.Id == repositoryId && string.Equals(item.SourcePath, repositoryPath, StringComparison.OrdinalIgnoreCase))
                 || !_services.Tracking.Origins.TryGetValue(result.Path, out var current) || !ReferenceEquals(current, origin))
                 throw new IOException(T("ModUpdates.TheOriginalRepositoryOrTrackingRecord"));
-            string backupRoot = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath)))!, ".imm-mod-update-backups");
+            string backupRoot = ModUpdateBackups.FolderFor(repositoryPath) ?? throw new IOException("There is no place for a backup beside " + repositoryPath);
             task.ReplacementCommitting = true;
             _services.Downloads.UpdateTask(task, DownloadTaskState.Extracting, 98, M("ModUpdates.BackingUp"), forceRefresh: true);
             ModUpdateReplacementResult replaced;
@@ -152,6 +152,7 @@ internal sealed partial class ModTrackingService
                 throw;
             }
             committed = true;
+            _ = Task.Run(_services.Storage.PruneOldMods);
             origin.LastKnownUpdatedAt = mod.UpdatedAt;
             origin.DownloadFileId = selected.FileId;
             origin.DownloadFileName = selected.FileName;

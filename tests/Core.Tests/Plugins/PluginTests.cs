@@ -225,6 +225,38 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void OnlyWhatThePluginMadeIsReplacedAndOnlyAnOlderOneIsOffered()
+    {
+        PluginAction Action(string more) => PluginInfo.Parse(Json(Manifest().Replace("\"to\": \"eff\",", "\"to\": \"eff\", " + more, StringComparison.Ordinal)))!.Actions[0];
+        PluginAction action = Action("\"mark\": \".made.json\", \"renew\": \"1.2.0\",");
+        string hero = Directory.CreateDirectory(Path.Combine(_root, "made", "Hero")).FullName, coat = Directory.CreateDirectory(Path.Combine(hero, "Coat")).FullName;
+        // One of the same name that the user got elsewhere.
+        Assert.Null(PluginResults.Replaceable(hero, "Coat", string.Empty, action));
+        Assert.False(PluginResults.IsOutdated(coat, action));
+
+        File.WriteAllText(Path.Combine(coat, ".made.json"), "{}");
+        Assert.Equal(coat, PluginResults.Replaceable(hero, "Coat", string.Empty, action));
+        Assert.Null(PluginResults.Replaceable(hero, "Coat", "Red", action));
+        Assert.True(PluginResults.IsOutdated(coat, action));
+        foreach ((string version, bool outdated) in new[] { ("1.1.9", true), ("1.2.0", false), ("1.10.0", false), ("?", true) })
+        {
+            PluginResults.WriteStamp(coat, new("test", version, ["physics=on"]));
+            Assert.Equal(outdated, PluginResults.IsOutdated(coat, action));
+        }
+        Assert.Equal(["physics=on"], PluginResults.ReadStamp(coat)!.Options);
+        File.WriteAllText(Path.Combine(coat, PluginResults.StampFile), "not json");
+        Assert.True(PluginResults.IsOutdated(coat, action));
+
+        // A plugin that does not say so, or names a path, replaces nothing.
+        foreach (PluginAction other in new[] { Action(string.Empty), Action("\"mark\": \"../x.json\", \"renew\": \"1.2.0\",") })
+        {
+            Assert.Equal(string.Empty, other.Mark);
+            Assert.Null(PluginResults.Replaceable(hero, "Coat", string.Empty, other));
+            Assert.False(PluginResults.IsOutdated(coat, other));
+        }
+    }
+
+    [Fact]
     public void AnAnswerIsReadyOrAsksFirst()
     {
         Assert.True(PluginAnswer.Parse("""{"ready": true}""")!.Ready);

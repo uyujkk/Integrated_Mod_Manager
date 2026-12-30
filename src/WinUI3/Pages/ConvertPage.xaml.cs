@@ -28,8 +28,9 @@ public sealed partial class ConvertPage : UserControl
     private readonly Dictionary<string, IReadOnlyList<PluginModule>?> _modules = [];
     private PluginJob? _lastJob;
     private int _lastEnded = -1;
-    // Another copy of what was converted before; for this visit only.
-    private bool _again;
+    // What is done with Mods that were converted before; for this visit only.
+    private PluginRepeat _repeat = PluginRepeat.Skip;
+    private const int NotYetFilter = 0, OutdatedFilter = 1, AllFilter = 2;
 
     internal ConvertPage(AppServices services)
     {
@@ -126,6 +127,7 @@ public sealed partial class ConvertPage : UserControl
         ConvertRepositoryPicker.Visibility = sources.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         _filling = false;
         string? there = _services.Eff.Repository?.SourcePath;
+        PluginAction? action = Converter?.Action;
         string language = _services.Language.Current.ToString();
         List<ConvertItem> items = [];
         if (source is not null)
@@ -141,7 +143,7 @@ public sealed partial class ConvertPage : UserControl
                 });
                 await Task.Run(() =>
                 {
-                    MarkThere(items, there);
+                    MarkThere(items, there, action);
                     foreach (ConvertItem item in items) item.Stamp = language + "|" + string.Join('|', item.Files.Select(file => file + "?" + File.GetLastWriteTimeUtc(file).Ticks));
                 });
             }
@@ -150,21 +152,25 @@ public sealed partial class ConvertPage : UserControl
         if (scan != _scan) return;
         HashSet<string> chosen = [.. Chosen.Select(item => item.Path)];
         // What is as it was keeps its row, its picture and its details, so that coming back does not draw the list anew.
-        _items = RepositoryRefresh.Keep([.. _items], items, item => item.Path + "|" + item.Stamp, (shown, found) => shown.IsThere = found.IsThere);
+        _items = RepositoryRefresh.Keep([.. _items], items, item => item.Path + "|" + item.Stamp, (shown, found) => (shown.IsThere, shown.IsOutdated) = (found.IsThere, found.IsOutdated));
         ShowStates();
         FillFilter();
         Filter(chosen);
     }
 
-    private static void MarkThere(IEnumerable<ConvertItem> items, string? library)
+    private static void MarkThere(IEnumerable<ConvertItem> items, string? library, PluginAction? action)
     {
-        foreach (ConvertItem item in items) item.IsThere = library is not null && PluginResults.Exists(library, item.Character, item.Path);
+        foreach (ConvertItem item in items)
+        {
+            IReadOnlyList<string> made = library is null ? [] : PluginResults.Find(library, item.Character, item.Path);
+            (item.IsThere, item.IsOutdated) = (made.Count > 0, action is not null && made.Any(folder => PluginResults.IsOutdated(folder, action)));
+        }
     }
 
     private void ShowStates()
     {
         foreach (ConvertItem item in _items)
-            item.State = Plugins.Find(item.Path) is { } job ? T(job.State == PluginJobState.Waiting ? "Plugins.Waiting" : "Convert.Working") : item.IsThere ? T("Convert.There") : string.Empty;
+            item.State = Plugins.Find(item.Path) is { } job ? T(job.State == PluginJobState.Waiting ? "Plugins.Waiting" : "Convert.Working") : item.IsOutdated ? T("Convert.Outdated") : item.IsThere ? T("Convert.There") : string.Empty;
     }
 
     private void FillFilter()
@@ -173,6 +179,7 @@ public sealed partial class ConvertPage : UserControl
         _filling = true;
         ConvertFilterBox.Items.Clear();
         ConvertFilterBox.Items.Add(T("Convert.NotYet", _items.Count(item => !item.IsThere)));
+        ConvertFilterBox.Items.Add(T("Convert.CanRenew", _items.Count(item => item.IsOutdated)));
         ConvertFilterBox.Items.Add(T("Convert.All", _items.Count));
         ConvertFilterBox.SelectedIndex = index;
         _filling = false;
@@ -181,22 +188,27 @@ public sealed partial class ConvertPage : UserControl
     private void Filter(HashSet<string>? chosen = null)
     {
         chosen ??= [.. Chosen.Select(item => item.Path)];
-        bool all = ConvertFilterBox.SelectedIndex == 1;
+        int filter = ConvertFilterBox.SelectedIndex;
         _filling = true;
-        _shown.Update(_items.Where(item => (all || !item.IsThere) && RepositoryWorkspacePolicy.MatchesQuery(item.Name, item.Character, ConvertSearchBox.Text)));
+        _shown.Update(_items.Where(item => (filter == AllFilter || (filter == OutdatedFilter ? item.IsOutdated : !item.IsThere)) && RepositoryWorkspacePolicy.MatchesQuery(item.Name, item.Character, ConvertSearchBox.Text)));
         foreach (ConvertItem item in _shown.Where(item => chosen.Contains(item.Path) && !ConvertList.SelectedItems.Contains(item))) ConvertList.SelectedItems.Add(item);
         _filling = false;
         ConvertEmptyText.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ConvertEmptyText.Text = Source is null ? T("Convert.NoRepository") : _items.Count == 0 ? T("Convert.NoMods") : ConvertSearchBox.Text.Trim().Length > 0 ? T("RepositoryWorkspace.NoMatchingModsTryAnotherSearch") : T("Convert.AllDone");
+        ConvertEmptyText.Text = Source is null ? T("Convert.NoRepository") : _items.Count == 0 ? T("Convert.NoMods") : ConvertSearchBox.Text.Trim().Length > 0 ? T("RepositoryWorkspace.NoMatchingModsTryAnotherSearch") : filter == OutdatedFilter ? T("Convert.NoneOutdated") : T("Convert.AllDone");
         UpdateButtons();
     }
+
+    // Those of an older version are listed to be replaced.
+    private PluginRepeat Repeat => ConvertFilterBox.SelectedIndex == OutdatedFilter ? PluginRepeat.Replace : _repeat;
 
     private IEnumerable<ConvertItem> Chosen => ConvertList.SelectedItems.OfType<ConvertItem>();
 
     private void UpdateButtons()
     {
         int count = Chosen.Count();
-        ConvertStartButton.Content = count > 0 ? T("Convert.Start", count) : T("Convert.Choose");
+        ConvertStartButton.Content = count > 0 ? T(Repeat == PluginRepeat.Replace ? "Convert.Renew" : "Convert.Start", count) : T("Convert.Choose");
+        ConvertRenewHint.Visibility = ConvertFilterBox.SelectedIndex == OutdatedFilter && _shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ConvertRenewHint.Text = T("Convert.RenewHint");
         ConvertStartButton.IsEnabled = count > 0 && Converter is not null && !_working;
         ConvertSelectAllButton.Content = T(count > 0 && count == _shown.Count ? "Convert.SelectNone" : "Convert.SelectAll");
         ConvertSelectAllButton.IsEnabled = _shown.Count > 0;
@@ -261,7 +273,7 @@ public sealed partial class ConvertPage : UserControl
         UpdateButtons();
         try
         {
-            await Plugins.QueueAsync(converter.Plugin, converter.Action, [.. Chosen.Select(item => (item.Path, item.Character))], skipThere: !_again);
+            await Plugins.QueueAsync(converter.Plugin, converter.Action, [.. Chosen.Select(item => (item.Path, item.Character))], Repeat);
             ConvertList.SelectedItems.Clear();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { Say(ex); }
@@ -297,7 +309,7 @@ public sealed partial class ConvertPage : UserControl
         RenderHints();
         RenderResults();
         if (!finished) { ShowStates(); return; }
-        MarkThere(_items, _services.Eff.Repository?.SourcePath);
+        MarkThere(_items, _services.Eff.Repository?.SourcePath, Converter?.Action);
         ShowStates();
         FillFilter();
         Filter();
@@ -395,9 +407,16 @@ public sealed partial class ConvertPage : UserControl
             };
             AddOption("ConvertOption_" + option.Id, Plugins.Text(option.Name), Plugins.Text(option.Text), box, option.Repair ? ConvertRepairOptions : option.Advanced ? ConvertAdvancedOptions : ConvertOptions);
         }
-        var again = new ToggleSwitch { IsOn = _again, OnContent = string.Empty, OffContent = string.Empty, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        again.Toggled += (_, _) => _again = again.IsOn;
-        AddOption("ConvertAgainSwitch", T("Convert.Again"), T("Convert.AgainHint"), again, ConvertOptions);
+        PluginRepeat[] ways = converter.Action.Mark.Length > 0 ? [PluginRepeat.Skip, PluginRepeat.Replace, PluginRepeat.Another] : [PluginRepeat.Skip, PluginRepeat.Another];
+        var again = new ComboBox { MinWidth = 150, VerticalAlignment = VerticalAlignment.Center };
+        foreach (PluginRepeat way in ways) again.Items.Add(new ComboBoxItem { Content = way switch { PluginRepeat.Skip => T("Convert.RepeatSkip"), PluginRepeat.Replace => T("Convert.RepeatReplace"), _ => T("Convert.RepeatAnother") } });
+        again.SelectedIndex = Math.Max(0, Array.IndexOf(ways, _repeat));
+        again.SelectionChanged += (_, _) =>
+        {
+            if (again.SelectedIndex >= 0) _repeat = ways[again.SelectedIndex];
+            UpdateButtons();
+        };
+        AddOption("ConvertRepeatBox", T("Convert.Again"), T("Convert.AgainHint"), again, ConvertOptions);
     }
 
     private void AddOption(string id, string name, string text, Control control, StackPanel into)

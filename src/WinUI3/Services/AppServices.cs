@@ -16,6 +16,7 @@ internal sealed class AppServices
         Install = new(this);
         Eff = new(this);
         Plugins = new(this);
+        Storage = new(this);
         AiTools = new(this);
         ModToggle = new(this);
         Tracking = new(Repositories);
@@ -91,6 +92,10 @@ internal sealed class AppServices
     /// <summary>EFF beside EFMI: which repository is whose, and one making way for the other.</summary>
     public EffService Eff { get; }
     public PluginService Plugins { get; }
+
+    /// <summary>What the backups and caches take, and cleaning them up.</summary>
+    public StorageService Storage { get; }
+
     public AiToolsService AiTools { get; }
 
     /// <summary>Restores a combination preset: preview, take-over, conflicts and the run, asking nothing (OV-25).</summary>

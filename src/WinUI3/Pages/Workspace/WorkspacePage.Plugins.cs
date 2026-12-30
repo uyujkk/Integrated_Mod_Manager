@@ -24,8 +24,8 @@ public sealed partial class WorkspacePage
         if (!batch && plugins.Find(mods[0].Path) is { } same && same != plugins.Job) _services.Status.Notify(T("Plugins.Queued", 1), InfoBarSeverity.Informational);
         else if (batch || plugins.Find(mods[0].Path) is null)
         {
-            // Only the context menu requests another copy. A batch may have just one box checked.
-            await plugins.QueueAsync(plugin, action, [.. mods.Select(mod => (mod.Path, mod.Character))], skipThere: batch);
+            // Only the context menu offers to make one again. A batch may have just one box checked.
+            await plugins.QueueAsync(plugin, action, [.. mods.Select(mod => (mod.Path, mod.Character))], batch ? PluginRepeat.Skip : PluginRepeat.Ask);
         }
         if (!batch && plugins.Job is { IsOver: false } job && string.Equals(job.ModPath, mods[0].Path, StringComparison.OrdinalIgnoreCase)) await PluginJobDialog.ShowAsync(_services);
     }

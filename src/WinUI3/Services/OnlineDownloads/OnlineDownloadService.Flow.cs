@@ -173,7 +173,7 @@ internal sealed partial class OnlineDownloadService
             (context, convert) = routed;
             if (convert && FindDownloaded(effectiveMod, effectiveFile, context) is { } there)
             {
-                await ConvertAsync(there, context, skipThere: true);
+                await ConvertAsync(there, context, PluginRepeat.Skip);
                 return;
             }
         }
@@ -333,7 +333,7 @@ internal sealed partial class OnlineDownloadService
             catch (Exception refreshException) { _host.LogApplicationIssue("Refresh online task UI", refreshException); }
         }
         // Only now: what it may have to ask must not hold up the other downloads.
-        if (convert && installedFolder is not null) await ConvertAsync(installedFolder, context, skipThere: false);
+        if (convert && installedFolder is not null) await ConvertAsync(installedFolder, context, PluginRepeat.Another);
     }
 
     internal async Task<string> DownloadOnlineModArchiveAsync(

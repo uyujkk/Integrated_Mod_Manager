@@ -109,6 +109,11 @@ public sealed partial class SettingsPage : UserControl
         AutomationProperties.SetName(CheckUpdatesButton, T("Localization.CheckForAppUpdates"));
         RefreshUpdateButtonLabels();
 
+        StorageExpander.Header = T("Storage.Title");
+        StorageExpander.Description = T("Storage.Description");
+        AutomationProperties.SetName(StorageExpander, T("Storage.Title"));
+        if (StorageExpander.IsExpanded) ViewModel.Request(SettingsAction.ShowStorage);
+
         // Network (issue #169).
         SettingsNetworkTitleTextBlock.Text = T("Settings.Network");
         SetCard(NetworkProxySettingsCard, T("Settings.NetworkProxy"), T("Settings.NetworkProxyDescription"));
@@ -250,6 +255,11 @@ public sealed partial class SettingsPage : UserControl
     private void OnEditCharacterMappingsClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.EditCharacterMappings);
 
     private void OnClearGameBananaSignInClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.ClearGameBananaSignIn);
+
+    private void OnStorageExpanded(object? sender, EventArgs e) => ViewModel.Request(SettingsAction.ShowStorage);
+
+    private void OnClearStorageClicked(object sender, RoutedEventArgs e)
+        => ViewModel.Request(SettingsAction.ClearStorage, ((sender as FrameworkElement)?.Tag as StorageKind?)?.ToString());
 
     private void OnExportDiagnosticsClicked(object sender, RoutedEventArgs e) => ViewModel.Request(SettingsAction.ExportDiagnostics);
 

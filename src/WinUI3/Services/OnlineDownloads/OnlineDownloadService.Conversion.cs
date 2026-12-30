@@ -33,14 +33,13 @@ internal sealed partial class OnlineDownloadService
                 && OnlineInstallationDetectionPolicy.Matches(mod.ItemId, mod.ProfileUrl, origin.ItemId, origin.ProfileUrl)
                 && IsPathInsideDirectory(origin.Path, context.RepositoryPath) && Directory.Exists(origin.Path))?.Path : null;
 
-    /// <param name="skipThere">Says so instead when the EFF repository has the Mod already.</param>
-    private async Task ConvertAsync(string modFolder, OnlineDownloadContext context, bool skipThere)
+    private async Task ConvertAsync(string modFolder, OnlineDownloadContext context, PluginRepeat repeat)
     {
         if (_services.IsClosing || _services.Plugins.Converter is not var (plugin, action)) return;
         string folder = Path.GetDirectoryName(modFolder)!, character = Path.GetRelativePath(context.RepositoryPath, folder);
         // Right in the repository's folder, or in one the user picked elsewhere.
         if (character == ".") character = string.Empty;
         else if (!IsPathInsideDirectory(folder, context.RepositoryPath)) character = Path.GetFileName(folder);
-        await _services.Plugins.QueueAsync(plugin, action, [(modFolder, character)], skipThere);
+        await _services.Plugins.QueueAsync(plugin, action, [(modFolder, character)], repeat);
     }
 }

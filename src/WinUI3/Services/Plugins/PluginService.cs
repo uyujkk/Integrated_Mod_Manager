@@ -1,13 +1,18 @@
 using System.ComponentModel;
+using IntegratedModManager.Core.Deployment;
 using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Online;
 using IntegratedModManager.Core.Plugins;
+using IntegratedModManager.Core.Updates;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 
 namespace ModFolderCopier.WinUI;
 
 internal enum PluginJobState { Waiting, Asking, Question, Running, Done, Partly, Failed, Canceled }
+
+/// <summary>What happens with a Mod of which there is a result already.</summary>
+internal enum PluginRepeat { Skip, Replace, Another, Ask }
 
 /// <summary>One Mod a plugin works on. Changed on the UI thread only.</summary>
 internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string modPath, string character, WorkspaceRepository target, string gameFolder)
@@ -33,6 +38,8 @@ internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string m
     public DateTime? EndedUtc { get; set; }
     /// <summary>What was chosen for it, as "id=value"; only what differs from the plugin's own choice.</summary>
     public IReadOnlyList<string> Options { get; init; } = [];
+    /// <summary>The new Mod takes the place of the one that was made before, where there is one.</summary>
+    public bool Replaces { get; init; }
     /// <summary>The reason in technical words and the converter's last lines, when it failed.</summary>
     public string Detail { get; set; } = string.Empty;
     public string Output { get; set; } = string.Empty;
@@ -40,11 +47,11 @@ internal sealed class PluginJob(PluginInfo plugin, PluginAction action, string m
     public IReadOnlyList<string> Hints { get; set; } = [];
     /// <summary>The same work once more, with other choices.</summary>
     public PluginJob With(string choice)
-        => new(Plugin, Action, ModPath, Character, Target, GameFolder) { Options = [.. Options.Where(option => option.Split('=')[0] != choice.Split('=')[0]), choice] };
+        => new(Plugin, Action, ModPath, Character, Target, GameFolder) { Replaces = Replaces, Options = [.. Options.Where(option => option.Split('=')[0] != choice.Split('=')[0]), choice] };
     /// <summary>The Mod it made.</summary>
     public string Folder { get; set; } = string.Empty;
     /// <summary>The same work once more.</summary>
-    public PluginJob Again() => new(Plugin, Action, ModPath, Character, Target, GameFolder) { Options = Options };
+    public PluginJob Again() => new(Plugin, Action, ModPath, Character, Target, GameFolder) { Replaces = Replaces, Options = Options };
     public bool IsOver => State >= PluginJobState.Done;
 }
 
@@ -190,12 +197,18 @@ internal sealed class PluginService(AppServices services)
     /// Lets a plugin work on these Mods of any characters. Asks for a repository to put the results in when there is none
     /// yet, and says why when nothing is to be done.
     /// </summary>
-    /// <param name="skipThere">Leaves out those whose name is in the other repository already.</param>
-    public async Task QueueAsync(PluginInfo plugin, PluginAction action, IReadOnlyList<(string Path, string Character)> mods, bool skipThere)
+    public async Task QueueAsync(PluginInfo plugin, PluginAction action, IReadOnlyList<(string Path, string Character)> mods, PluginRepeat repeat)
     {
         if (await FindTargetAsync(action) is not var (game, target)) return;
-        PluginJob[] jobs = [.. mods.Where(mod => !skipThere || !PluginResults.Exists(target.SourcePath, mod.Character, mod.Path))
-            .Select(mod => new PluginJob(plugin, action, mod.Path, mod.Character, target, game) { Options = ChosenFor(plugin, action) })];
+        if (repeat is PluginRepeat.Replace or PluginRepeat.Ask)
+        {
+            int replaced = await Task.Run(() => mods.Sum(mod => PluginResults.Find(target.SourcePath, mod.Character, mod.Path).Count(folder => PluginResults.IsMadeBy(folder, action))));
+            if (replaced == 0) repeat = PluginRepeat.Another;
+            else if (await AskToReplaceAsync(action, target, replaced, mayKeep: repeat == PluginRepeat.Ask) is { } answer) repeat = answer;
+            else return;
+        }
+        PluginJob[] jobs = [.. mods.Where(mod => repeat != PluginRepeat.Skip || !PluginResults.Exists(target.SourcePath, mod.Character, mod.Path))
+            .Select(mod => new PluginJob(plugin, action, mod.Path, mod.Character, target, game) { Options = ChosenFor(plugin, action), Replaces = repeat == PluginRepeat.Replace })];
         if (jobs.Length == 0)
         {
             await services.Dialogs.MessageAsync(Text(action.Label), T("Plugins.AllThere"));
@@ -204,6 +217,19 @@ internal sealed class PluginService(AppServices services)
         Add(jobs);
         if (jobs.Length < mods.Count) services.Workspace.Status = T("Plugins.Skipped", mods.Count - jobs.Length);
     }
+
+    private async Task<PluginRepeat?> AskToReplaceAsync(PluginAction action, WorkspaceRepository target, int count, bool mayKeep)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = T("Plugins.ReplaceTitle", count), Content = new TextBlock { Text = T("Plugins.ReplaceText", BackupsOf(target)), TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap, MaxWidth = 460 },
+            PrimaryButtonText = T("Plugins.Replace"), SecondaryButtonText = mayKeep ? T("Plugins.KeepBoth") : string.Empty, CloseButtonText = T("Common.Cancel"), DefaultButton = ContentDialogButton.Primary
+        };
+        return await services.Dialogs.ShowAsync(dialog) switch { ContentDialogResult.Primary => PluginRepeat.Replace, ContentDialogResult.Secondary => PluginRepeat.Another, _ => null };
+    }
+
+    private static string BackupsOf(WorkspaceRepository repository)
+        => ModUpdateBackups.FolderFor(repository.SourcePath) ?? throw new IOException("There is no place for a backup beside " + repository.SourcePath);
 
     /// <summary>
     /// The game's folder and the repository for the results, which the user is asked to make when there is none; null, and
@@ -353,9 +379,16 @@ internal sealed class PluginService(AppServices services)
             Fail(job, unprepared);
             return;
         }
+        // What the user changed in the old one is taken over; without reading it that would be lost.
+        if (job.Replaces && PluginResults.Find(job.Target.SourcePath, job.Character, job.ModPath).Any(folder => PluginResults.IsMadeBy(folder, job.Action) && EffModManifest.Read(folder) is null))
+        {
+            Tell(job, PluginJobState.Failed, T("Plugins.OldUnreadable"));
+            return;
+        }
         // A conversion that computes on the game's graphics card has hung the game. Unless the plugin leaves that card alone, it
         // waits until the game is closed, and one that the game is started over begins again after it.
-        if (job.Action.RunsBesideGame(job.Options))
+        // Nor is a Mod replaced that the game has loaded.
+        if (job.Action.RunsBesideGame(job.Options) && !ReplacesLoaded(job))
         {
             await MakeAsync(job, half, stop);
             return;
@@ -392,9 +425,38 @@ internal sealed class PluginService(AppServices services)
         });
     }
 
+    private static bool ReplacesLoaded(PluginJob job)
+        => job.Replaces && PluginResults.Find(job.Target.SourcePath, job.Character, job.ModPath).Any(folder => Directory.Exists(ModDeploymentLayout.DeployedPath(job.Target.TargetPath, folder)));
+
     private static readonly TimeSpan GameLook = TimeSpan.FromSeconds(2);
 
     private bool IsGameRunning(PluginJob job) => services.ShortcutPanel.IsGameRunning(job.Target);
+
+    // The keys come from the new files, and a copy at the loader is made again; a link shows the new files by itself. False
+    // when an old copy is still in use.
+    private Task<bool> RenewAsync(WorkspaceRepository repository, IReadOnlyList<string> replaced)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (replaced.Count == 0 || !_ui.TryEnqueue(async () =>
+        {
+            bool all = true;
+            try
+            {
+                foreach (string folder in replaced)
+                {
+                    await services.ShortcutBindings.RebuildAutomaticAsync(folder);
+                    all &= await services.ModToggle.RenewCopyAsync(repository, folder) ?? true;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.LogApplicationIssue("After a converted Mod was replaced", ex);
+                all = false;
+            }
+            done.SetResult(all);
+        })) done.SetResult(true);
+        return done.Task;
+    }
 
     private async Task StopForGameAsync(PluginJob job, CancellationTokenSource paused)
     {
@@ -427,13 +489,28 @@ internal sealed class PluginService(AppServices services)
                 return;
             }
             stop.ThrowIfCancellationRequested();
+            List<string> replaced = [], lost = [];
             foreach (PluginMod mod in mods)
             {
-                string target = PluginResults.Place(character, job.ModName, mod.Name);
-                Directory.Move(mod.Folder, target);
+                PluginResults.WriteStamp(mod.Folder, new(job.Plugin.Id, job.Plugin.Version.ToString(), job.Options));
+                string? old = job.Replaces ? PluginResults.Replaceable(character, job.ModName, mod.Name, job.Action) : null;
+                string target = old ?? PluginResults.Place(character, job.ModName, mod.Name);
+                if (old is null) Directory.Move(mod.Folder, target);
+                else
+                {
+                    ModUpdateSnapshot before = ModUpdateReplacement.Capture(job.Target.SourcePath, old);
+                    lost.AddRange(EffModCarryOver.Into(old, mod.Folder));
+                    ModUpdateReplacement.Replace(before, mod.Folder, BackupsOf(job.Target), string.Empty, CancellationToken.None, keepEffState: true);
+                    replaced.Add(old);
+                }
                 _ui.TryEnqueue(() => job.Folder = job.Folder.Length > 0 ? job.Folder : target);
             }
-            Tell(job, made.Result == PluginAnswer.Done ? PluginJobState.Done : PluginJobState.Partly, made.Text);
+            string text = made.Text;
+            if (replaced.Count > 0) text = T("Plugins.And", text, T("Plugins.Replaced"));
+            if (lost.Count > 0) text = T("Plugins.And", text, T("Plugins.SettingsLost", string.Join(T("Common.ListSeparator"), lost.Distinct())));
+            if (!await RenewAsync(job.Target, replaced)) text = T("Plugins.And", text, T("CopiedSettings.CopyNotRenewed"));
+            if (replaced.Count > 0) services.Storage.PruneOldMods();
+            Tell(job, made.Result == PluginAnswer.Done && lost.Count == 0 ? PluginJobState.Done : PluginJobState.Partly, text);
         }
         finally
         {
