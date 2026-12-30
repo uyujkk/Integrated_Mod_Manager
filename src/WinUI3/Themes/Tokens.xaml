@@ -95,6 +95,13 @@
             <SolidColorBrush x:Key="ScrollBarTrackStroke" Color="#0A000000" />
             <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="#0A000000" />
             <SolidColorBrush x:Key="ScrollBarTrackStrokeDisabled" Color="#0A000000" />
+            <!-- no system brush: the parts of the storage bar. Any two can be told apart, also with a colour vision deficiency. -->
+            <SolidColorBrush x:Key="AppStorageOldModsBrush" Color="#007AFF" />
+            <SolidColorBrush x:Key="AppStorageInstallsBrush" Color="#FF9500" />
+            <SolidColorBrush x:Key="AppStorageAppUpdatesBrush" Color="#34C759" />
+            <SolidColorBrush x:Key="AppStorageOnlineBrush" Color="#30B0C7" />
+            <SolidColorBrush x:Key="AppStorageConversionBrush" Color="#FF2D55" />
+            <SolidColorBrush x:Key="AppStorageNoneBrush" Color="#14000000" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="AppPrimaryButtonBrush" Color="{ThemeResource SystemAccentColorLight2}" />
@@ -143,6 +150,12 @@
             <SolidColorBrush x:Key="ScrollBarTrackStroke" Color="#0FFFFFFF" />
             <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="#0FFFFFFF" />
             <SolidColorBrush x:Key="ScrollBarTrackStrokeDisabled" Color="#0FFFFFFF" />
+            <SolidColorBrush x:Key="AppStorageOldModsBrush" Color="#0A7DF2" />
+            <SolidColorBrush x:Key="AppStorageInstallsBrush" Color="#D68608" />
+            <SolidColorBrush x:Key="AppStorageAppUpdatesBrush" Color="#1E8237" />
+            <SolidColorBrush x:Key="AppStorageOnlineBrush" Color="#34A4B8" />
+            <SolidColorBrush x:Key="AppStorageConversionBrush" Color="#EB3357" />
+            <SolidColorBrush x:Key="AppStorageNoneBrush" Color="#1FFFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="AppPrimaryButtonBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -184,6 +197,12 @@
             <SolidColorBrush x:Key="AppTileBackgroundBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
             <SolidColorBrush x:Key="AppTilePointerOverBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
             <SolidColorBrush x:Key="AppTileBorderBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+            <SolidColorBrush x:Key="AppStorageOldModsBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AppStorageInstallsBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AppStorageAppUpdatesBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AppStorageOnlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AppStorageConversionBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AppStorageNoneBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>

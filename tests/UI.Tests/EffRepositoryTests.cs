@@ -314,7 +314,7 @@ public sealed class EffRepositoryTests
     }
 
     // The samples answered as the site does: the first Mod's archive holds an EFF Mod, the second one's an EFMI Mod.
-    private static void AddLoaderSamples(AppSession app)
+    internal static void AddLoaderSamples(AppSession app)
     {
         string folder = Path.Combine(app.TestData, "OnlineFixtures"), index = Path.Combine(folder, "fixtures.json");
         JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
@@ -371,8 +371,7 @@ public sealed class EffRepositoryTests
         AppSession.Invoke(app.Find("OnlineEffZoneButton"));
         WaitUntil(() => Tags().Contains("EFMI"), "the whole list again");
 
-        FlaUI.Core.Input.Mouse.Click(OnlineTests.Visible(app, "Sample Mod 01").GetClickablePoint());
-        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == "Sample Mod 01", "the details");
+        OnlineTests.OpenDetails(app, "Sample Mod 01");
         WaitUntil(() => app.Find("OnlineDetailPaneStatusTextBlock").Name.Contains(app.Text("Eff.TagEff"), StringComparison.Ordinal), "the loader in the details");
         AppSession.Invoke(app.Find("DownloadOnlineDetailButton"));
         app.FindByName(app.Text("Eff.DownloadTitleEff"), TimeSpan.FromSeconds(10));

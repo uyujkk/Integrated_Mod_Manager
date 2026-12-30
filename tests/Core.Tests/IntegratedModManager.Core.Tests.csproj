@@ -29,6 +29,7 @@
     <Compile Include="..\..\src\WinUI3\Models\RepositoryPresetInfo.cs" Link="WindowAdapters\RepositoryPresetInfo.cs" />
     <Compile Include="..\..\src\WinUI3\ViewModels\AppearanceSettingsViewModel.cs" Link="WindowAdapters\AppearanceSettingsViewModel.cs" />
     <Compile Include="..\..\src\WinUI3\Models\SettingInfoItem.cs" Link="WindowAdapters\SettingInfoItem.cs" />
+    <Compile Include="..\..\src\WinUI3\Models\StorageRow.cs" Link="WindowAdapters\StorageRow.cs" />
     <None Update="Configuration\Samples\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

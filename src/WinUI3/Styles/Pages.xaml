@@ -23,4 +23,23 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
     </Style>
+    <!-- The colours of the storage section, for the bar and the dots (StorageBar.FillOf). -->
+    <Style x:Key="StorageFillOldMods" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppStorageOldModsBrush}" />
+    </Style>
+    <Style x:Key="StorageFillInstalls" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppStorageInstallsBrush}" />
+    </Style>
+    <Style x:Key="StorageFillAppUpdates" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppStorageAppUpdatesBrush}" />
+    </Style>
+    <Style x:Key="StorageFillOnline" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppStorageOnlineBrush}" />
+    </Style>
+    <Style x:Key="StorageFillConversion" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppStorageConversionBrush}" />
+    </Style>
+    <Style x:Key="StorageFillNone" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AppStorageNoneBrush}" />
+    </Style>
 </ResourceDictionary>

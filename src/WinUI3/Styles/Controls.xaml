@@ -53,6 +53,11 @@
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
 
+    <!-- The name of something that cannot be chosen. -->
+    <Style x:Key="DisabledTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource AppDisabledForegroundBrush}" />
+    </Style>
+
     <Style x:Key="CaptionTextStyle" TargetType="TextBlock" BasedOn="{StaticResource MutedTextStyle}">
         <Setter Property="FontSize" Value="12" />
     </Style>

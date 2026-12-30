@@ -23,14 +23,14 @@
 </div>
 
 > [!NOTE]
-> **v5.1.1 is out.** Downloads for a new character get a folder of their own again, and a folder with several Mods can be converted to EFF. **5.1 brings EFF for Endfield:** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.1.1.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
+> **v5.2.0 is out.** EFMI Mods are downloaded and converted to EFF with one click, large downloads are faster and go on where they ended, and characters no longer disappear when EFF presets change. **EFF for Endfield, since 5.1:** EFF Mods get a repository of their own, and a plugin turns EFMI Mods into EFF ones; your EFMI repository works as before. If you still use 4.9.0 or earlier, please upgrade soon: 4.9.1 and later fix problems that could delete the wrong files. [Release notes](docs/releases/v5.2.0.md) · [Download](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [Version history](#version-history)
 
 > [!IMPORTANT]
 > This is an unofficial fan-made tool. It is not affiliated with, endorsed by, authorized by, or sponsored by XXMI, any game publisher, or any related developer. Follow the rules of the relevant game, platform, and mod author.
 
 ## Overview
 
-Integrated Mod Manager keeps your game Mods in order: it enables and swaps them, downloads and updates them, and switches them while you play. The current stable version is [v5.1.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.1).
+Integrated Mod Manager keeps your game Mods in order: it enables and swaps them, downloads and updates them, and switches them while you play. The current stable version is [v5.2.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.2.0).
 
 - **In order:** each game has a repository of its own, sorted by character, with pictures, tags, source links and key notes.
 - **Switching while you play:** an always-on-top overlay or a wheel changes Mods, outfits, presets and state slots without leaving the game.
@@ -39,7 +39,7 @@ Integrated Mod Manager keeps your game Mods in order: it enables and swaps them,
 
 Mods are copied to the folder the game reads, or linked there, and your library stays as it is. Copies are backed up before they are replaced or removed, so you can go back. New here? Start with the [Quick Start](./docs/guides/en/Quick-Start.md).
 
-The application, launcher, updater and Developer Tools use version **5.1.1** (`5.1.1.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
+The application, launcher, updater and Developer Tools use version **5.2.0** (`5.2.0.0`). The tool is maintained by `uyujkk`. The Bandizip extraction fallback was contributed by [CaramelizedCUDA](https://github.com/CaramelizedCUDA). The earlier [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) remains archived separately.
 
 ## Interface Preview
 
@@ -114,6 +114,18 @@ Endfield has two ways of loading Mods, and a Mod made for one does not work in t
 
 More in the [user guide](./docs/guides/en/User-Guide.md) and the [known issues](./docs/releases/v5.1.0.md#known-issues).
 
+## What's New in 5.2
+
+- **Download and convert:** with the conversion plugin installed, an EFMI Mod on the Online page is downloaded and converted to EFF with one click, also in a batch.
+- **Converted Mods renewed in bulk:** Mods that an earlier version of the plugin converted are marked and can be converted again and replaced together. Switch settings and saved values are kept, and the earlier version is backed up.
+- **Faster downloads that go on where they ended:** large files come in parts, a stalled connection is replaced, and a download that failed or was cut off by closing the app continues from there.
+- **Characters stay when EFF presets change:** a preset or state slot for the character on screen no longer builds the model again.
+- **Storage:** the settings show what backups and caches take and clean them up one by one.
+
+Known issue: converted Mods have no physics for hair and cloth for now.
+
+[5.2.0 release notes](./docs/releases/v5.2.0.md) · [Verification scope](./docs/verification/v5.2.0.md)
+
 ## What's New in 5.1
 
 - **EFF repositories for Endfield:** EFF is another way to load Mods in Endfield. Choose **Endfield · EFF** for a new repository, where EFF can be installed and updated in one step. It stays apart from EFMI, only one of the two is in use by default, and you are asked before switching.
@@ -135,6 +147,7 @@ Known issue: after clicking an EFF switch with Alt held, the pointer sometimes d
 
 | Version | Highlights | Notes |
 | --- | --- | --- |
+| **5.2.0** | One-click download and conversion to EFF, converting again in bulk, downloads in parts that resume, a Storage section, characters that stay when EFF presets change | [5.2.0](./docs/releases/v5.2.0.md) |
 | **5.1.1** | Folders for new characters fixed, several Mods in one folder converted to EFF | [5.1.1](./docs/releases/v5.1.1.md) |
 | **5.1.0** | EFF repositories for Endfield, a Plugins page with EFMI to EFF conversion, loader marks on Online cards, copies that keep changed settings | [5.1.0](./docs/releases/v5.1.0.md) |
 | **5.0.0** | Switching Mods in the game: an overlay with three pages, a selection wheel, automatic refresh, outfits, random Mods, four overlay styles and a ball | [5.0.0](./docs/releases/v5.0.0.md) |

@@ -38,7 +38,7 @@ public sealed class PluginTests
                 Thread.Sleep(1500);
                 while (File.Exists(Path.Combine(value("--data"), "hold"))) Thread.Sleep(50);
                 if (value("--mod").EndsWith("TestModA") && Array.IndexOf(a, "care=careful") < 0) { Console.WriteLine("{\"result\": \"failed\", \"text\": \"This one cannot be converted\", \"detail\": \"made up\", \"hints\": \"care=careful other=x\"}"); return 1; }
-                string made = Path.Combine(value("--out"), "made"); Directory.CreateDirectory(made);
+                string made = Path.Combine(value("--out"), "made"); Directory.CreateDirectory(made); File.WriteAllText(Path.Combine(made, ".made-by-test.json"), "{}");
                 File.WriteAllText(Path.Combine(made, "mod.ini"), "[Mod]\nformat=3\nid=made\ncontrols=ini\n\n[ReplaceMade]\ntarget.path=assets/a.prefab\ntarget.asset=Made\n\n[KeySwitch1]\nkey=ALT+1\ntype=cycle\n$coat=0,1\nlabel=toggle_1\n\n[Parameter_coat]\nvariable=$coat\ndefault=0\npersist=true\n");
                 if (Array.IndexOf(a, "--several") >= 0 && Directory.Exists(Path.Combine(value("--mod"), "Red"))) {
                     string blue = Path.Combine(value("--out"), "blue"); Directory.CreateDirectory(blue); File.WriteAllText(Path.Combine(blue, "mod.ini"), File.ReadAllText(Path.Combine(made, "mod.ini")).Replace("id=made", "id=blue"));
@@ -74,11 +74,19 @@ public sealed class PluginTests
             ["protocol"] = 1, ["id"] = Id, ["version"] = "1.0.0", ["program"] = "test-plugin.exe",
             ["name"] = new JsonObject { ["en-US"] = "Test plugin" }, ["text"] = new JsonObject { ["en-US"] = "Makes EFF Mods of EFMI Mods, for this test." },
             ["credits"] = new JsonArray(new JsonObject { ["name"] = "Test Studio", ["author"] = "Somebody", ["license"] = "AGPL-3.0", ["url"] = "https://github.com/somebody/test" }),
-            ["actions"] = new JsonArray(new JsonObject { ["id"] = "convert", ["on"] = "mod", ["from"] = "efmi", ["to"] = "eff", ["label"] = new JsonObject { ["en-US"] = "Convert for the test" },
+            ["actions"] = new JsonArray(new JsonObject { ["id"] = "convert", ["on"] = "mod", ["from"] = "efmi", ["to"] = "eff", ["mark"] = ".made-by-test.json", ["renew"] = "1.0.0", ["label"] = new JsonObject { ["en-US"] = "Convert for the test" },
                 ["options"] = new JsonArray(new JsonObject
                 {
                     ["id"] = "care", ["name"] = new JsonObject { ["en-US"] = "Care" }, ["text"] = new JsonObject { ["en-US"] = "How careful it is." },
                     ["choices"] = new JsonArray(new JsonObject { ["value"] = "usual", ["name"] = new JsonObject { ["en-US"] = "Usual" } }, new JsonObject { ["value"] = "careful", ["name"] = new JsonObject { ["en-US"] = "Careful" } })
+                }, new JsonObject
+                {
+                    ["id"] = "spare", ["advanced"] = true, ["name"] = new JsonObject { ["en-US"] = "Leave the graphics card alone" },
+                    ["choices"] = new JsonArray(new JsonObject { ["value"] = "off", ["name"] = new JsonObject { ["en-US"] = "Off" } }, new JsonObject { ["value"] = "on", ["besideGame"] = true, ["name"] = new JsonObject { ["en-US"] = "On" } })
+                }, new JsonObject
+                {
+                    ["id"] = "later", ["advanced"] = true, ["unavailable"] = true, ["name"] = new JsonObject { ["en-US"] = "Not yet" }, ["text"] = new JsonObject { ["en-US"] = "Cannot be chosen for now." },
+                    ["choices"] = new JsonArray(new JsonObject { ["value"] = "off", ["name"] = new JsonObject { ["en-US"] = "Off" } }, new JsonObject { ["value"] = "on", ["name"] = new JsonObject { ["en-US"] = "On" } })
                 }) })
         };
         using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
@@ -93,6 +101,23 @@ public sealed class PluginTests
         JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
         fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = url, ["file"] = "plugin.zip" });
         fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = "https://raw.githubusercontent.com/uyujkk/Integrated_Mod_Manager_Plugins/main/plugins.json", ["file"] = "plugins.json" });
+        File.WriteAllText(index, fixtures.ToJsonString());
+    }
+
+    // The size of a download is compared with the one the page names, so it must not shrink in the archive.
+    private static string Noise(int length) => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(length));
+
+    private static void AddDownload(AppSession app, string url, params (string Name, string Text)[] files)
+    {
+        string folder = Path.Combine(app.TestData, "OnlineFixtures"), index = Path.Combine(folder, "fixtures.json"), name = url[(url.LastIndexOf('/') + 1)..];
+        using (ZipArchive zip = ZipFile.Open(Path.Combine(folder, name), ZipArchiveMode.Create))
+            foreach ((string file, string text) in files)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(file).Open());
+                writer.Write(text);
+            }
+        JsonNode fixtures = JsonNode.Parse(File.ReadAllText(index))!;
+        fixtures["responses"]!.AsArray().Add(new JsonObject { ["prefix"] = url, ["file"] = name, ["contentType"] = "application/zip" });
         File.WriteAllText(index, fixtures.ToJsonString());
     }
 
@@ -373,6 +398,219 @@ public sealed class PluginTests
         AppSession.Invoke(app.Find("PluginRemove_" + Id, TimeSpan.FromSeconds(10)));
         AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
         WaitUntil(() => !app.Shows("ConvertNavButton"), "the page is gone");
+    }
+
+    [Fact]
+    public void ModsConvertedByAnOlderVersionAreReplacedAndTheOldOnesCanBeCleanedUp()
+    {
+        using AppSession app = WithBothLoaders(out string library);
+        InstallFiles(app);
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "tool"), "x");
+        string old = Directory.CreateDirectory(Path.Combine(library, "TestCharacter", "TestModB")).FullName, ini = Path.Combine(old, "mod.ini"), backups = Path.Combine(app.TestData, ".imm-mod-update-backups");
+        File.WriteAllText(ini, "[Mod]\nformat=3\nid=Older\ncontrols=ini\n\n[KeySwitch1]\nkey=CTRL+J\ntype=cycle\n$coat=0,1\nlabel=My coat\n\n[Parameter_coat]\nvariable=$coat\ntype=int\ndefault=1\npersist=true\n");
+        File.WriteAllText(Path.Combine(old, ".made-by-test.json"), "{}");
+        File.WriteAllText(Path.Combine(old, "older.txt"), "x");
+        Start(app);
+        string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, app.Text(key), values);
+
+        AppSession.Invoke(app.Find("ConvertNavButton", TimeSpan.FromSeconds(20)));
+        app.FindByName("TestModA", TimeSpan.FromSeconds(20));
+        WaitUntil(() =>
+        {
+            try { app.Find("ConvertFilterBox").AsComboBox().Select(Format("Convert.CanRenew", 1)); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { return false; }
+            return app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestModB")) is not null && app.MainWindow.FindFirstDescendant(cf => cf.ByName("TestModA")) is null;
+        }, "only the older one is listed");
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("ConvertSelectAllButton")), "select all");
+        WaitUntil(() => app.Find("ConvertStartButton").Name == Format("Convert.Renew", 1), "one is chosen");
+        app.Capture("convert-renew");
+        AppSession.Invoke(app.Find("ConvertStartButton"));
+        app.FindByName(Format("Plugins.ReplaceTitle", 1), TimeSpan.FromSeconds(10));
+        app.Capture("convert-replace-question");
+        AppSession.Invoke(app.Find("PrimaryButton"));
+        WaitUntil(() => File.Exists(Path.Combine(old, ".imm-plugin.json")), "the new one", 40);
+        app.FindByName(app.Text("Convert.NoneOutdated"), TimeSpan.FromSeconds(20));
+
+        // In the same place, with the id, the name, the key and the first value the old one had.
+        string made = File.ReadAllText(ini);
+        foreach (string kept in new[] { "id=Older", "key=CTRL+J", "label=My coat", "default=1", "[ReplaceMade]" }) Assert.Contains(kept, made, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(old, "older.txt")));
+        Assert.Single(Directory.GetDirectories(Path.Combine(library, "TestCharacter")));
+        string backup = Assert.Single(Directory.GetDirectories(backups));
+        Assert.True(File.Exists(Path.Combine(backup, "original", "older.txt")));
+
+        // The settings show what the older version takes, and clean it up.
+        AppSession.Invoke(app.Find("SettingsNavButton"));
+        app.Find("StorageExpander", TimeSpan.FromSeconds(10));
+        app.Expand("StorageExpander");
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("StorageClear_OldMods")) is { IsEnabled: true }, "the older version is counted");
+        app.Capture("settings-storage");
+        AppSession.Invoke(app.Find("StorageClear_OldMods"));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
+        WaitUntil(() => !Directory.Exists(backup), "the older version is gone");
+        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("StorageClear_OldMods")) is { IsEnabled: false }, "nothing is left to clean up");
+        Assert.True(File.Exists(ini));
+        Assert.True(app.IsRunning);
+    }
+
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void TheStorageBarShowsEveryPartAndLosesTheOneThatIsCleanedUp(string theme)
+    {
+        using AppSession app = WithBothLoaders(out _, shell => (shell["CurrentPrimarySection"], shell["ThemePreference"]) = ("settings", theme));
+        InstallFiles(app);
+        string Fill(int bytes, params string[] path)
+        {
+            string file = Path.Combine(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, new byte[bytes]);
+            return file;
+        }
+        string old = Path.Combine(app.TestData, ".imm-mod-update-backups", Guid.NewGuid().ToString("N"));
+        Fill(2, old, "update.json");
+        string[] stays =
+        [
+            Fill(2_300_000, old, "original", "x.dds"), Fill(400_000, app.AppFolder, "backups", "mod-installs", "one", "x.dds"),
+            Fill(700_000, app.Root, "backups", "updates", "one", "x.dll"), Fill(1_500_000, app.TestData, "PluginData", Id, "data", "x.bin")
+        ];
+        string picture = Fill(300_000, app.AppFolder, "cache", "online-images", "x.img");
+        Start(app);
+        app.Resize(1400, 1000);
+        app.Find("StorageExpander", TimeSpan.FromSeconds(20));
+        app.Expand("StorageExpander");
+        AutomationElement? Button(string kind) => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("StorageClear_" + kind));
+        int Named(string key) => app.MainWindow.FindAllDescendants(cf => cf.ByName(app.Text(key))).Length;
+        WaitUntil(() => new[] { "OldMods", "Installs", "AppUpdates", "Online", "Conversion" }.All(kind => Button(kind) is { IsEnabled: true }), "each part is counted");
+        Assert.Contains("MB", app.Find("StorageTotal").Name, StringComparison.Ordinal);
+        AppSession.ScrollIntoView(app.Find("StorageClear_Conversion"));
+        app.Capture("storage-" + theme);
+
+        // Without its data a part is gone from the bar and from the names below it; the others stay.
+        int online = Named("Storage.Online"), installs = Named("Storage.Installs");
+        AppSession.Invoke(app.Find("StorageClear_Online"));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("PrimaryButton")).FirstOrDefault(), "the confirmation");
+        WaitUntil(() => Button("Online") is { IsEnabled: false }, "the cache is cleaned up");
+        WaitUntil(() => Named("Storage.Online") == online - 1, "its name is gone");
+        Assert.Equal(installs, Named("Storage.Installs"));
+        Assert.False(File.Exists(picture));
+        Assert.All(stays, file => Assert.True(File.Exists(file), file));
+        app.Resize(900, 800);
+        AppSession.ScrollIntoView(app.Find("StorageClear_OldMods"));
+        app.Capture("storage-narrow-" + theme);
+        Assert.True(app.IsRunning);
+    }
+
+    [Fact]
+    public void AnOnlineModIsDownloadedAndConvertedWithOneClick()
+    {
+        using AppSession app = WithBothLoaders(out string library, shell =>
+        {
+            foreach (JsonNode? repository in shell["Repositories"]!.AsArray()) repository!["OnlineCategoryId"] = "90001";
+            shell["CurrentPrimarySection"] = "online";
+        });
+        EffRepositoryTests.AddLoaderSamples(app);
+        AddDownload(app, "https://files.example.invalid/sample-990101.zip", ("Sample Mod 02/mod.ini", "[TextureOverrideBody]\nhash = 12345678\n"), ("Sample Mod 02/Body.ib", Noise(1500)));
+        InstallFiles(app);
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "tool"), "x");
+        Start(app);
+        app.Resize(1400, 900);
+        void Open(string mod) => OnlineTests.OpenDetails(app, mod);
+        AutomationElement? Convert() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("ConvertOnlineDetailButton"));
+        string originals = Path.Combine(app.TestData, "ModRepository");
+        string[] Folders(string root) => [.. Directory.EnumerateDirectories(root).Where(path => Path.GetFileName(path).StartsWith("Sample Hero", StringComparison.Ordinal))
+            .SelectMany(Directory.GetDirectories).Select(path => Path.GetRelativePath(root, path)).Where(path => !path.Contains(".imm-", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+        // The first is for EFF: there is nothing to convert.
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("OnlineLoaderTag")).Any(tag => tag.Name == "EFF"), "the loaders are known");
+        Open("Sample Mod 01");
+        WaitUntil(() => app.Find("OnlineDetailPaneStatusTextBlock").Name.Contains(app.Text("Eff.TagEff"), StringComparison.Ordinal), "the loader in the details");
+        Assert.True(Convert() is null or { IsOffscreen: true });
+
+        // A new character's folder is asked for as always; the rest goes by itself.
+        Open("Sample Mod 02");
+        WaitUntil(() => Convert() is { IsEnabled: true, IsOffscreen: false }, "the button");
+        app.Capture("online-convert-button");
+        AppSession.Invoke(Convert()!);
+        AppSession.Invoke(app.Find("PrimaryButton", TimeSpan.FromSeconds(10)));
+        WaitUntil(() => Folders(library).Length == 1 && File.Exists(Path.Combine(library, Folders(library)[0], "mod.ini")), "the Mod in the EFF repository", 40);
+        Assert.Equal(Folders(originals), Folders(library));
+
+        // Once more: neither a second download nor a second Mod.
+        WaitUntil(() => Convert() is { IsEnabled: true }, "the button again");
+        AppSession.Invoke(Convert()!);
+        app.FindByName(app.Text("Plugins.AllThere"), TimeSpan.FromSeconds(15));
+        AppSession.ClickWhenReachable(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("CloseButton")), "close");
+        Assert.Single(Folders(originals));
+        Assert.Single(Folders(library));
+
+        // The converted one deleted, the download that is there is used.
+        Directory.Delete(Path.Combine(library, Folders(library)[0]), recursive: true);
+        WaitUntil(() => Convert() is { IsEnabled: true }, "the button once more");
+        AppSession.Invoke(Convert()!);
+        WaitUntil(() => Folders(library).Length == 1, "the Mod converted again", 40);
+        Assert.Single(Folders(originals));
+        Assert.True(app.IsRunning);
+    }
+
+    [Fact]
+    public void AConversionWaitsForTheGameUnlessItLeavesTheCardAlone()
+    {
+        using AppSession app = WithBothLoaders(out string library, shell => shell["PluginChoices"] = new JsonObject { [Id + "/later"] = "on" });
+        InstallFiles(app);
+        string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold"), game = Path.Combine(app.Root, "Endfield.exe"),
+            made = Path.Combine(library, "TestCharacter", "TestModB");
+        File.WriteAllText(Path.Combine(data, "tool"), "x");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), game);
+        Start(app);
+        AppSession.Invoke(app.Find("RepositoryNavButton", TimeSpan.FromSeconds(20)));
+        using (TestTargetWindow.Start(program: game))
+        {
+            ConvertMod(app, "TestModB");
+            WaitUntil(() => Shown(app) == app.Text("Plugins.WaitingForGame"), "it waits");
+            app.Capture("plugin-waits-for-game");
+            Thread.Sleep(3000);
+            Assert.False(Directory.Exists(library) && Directory.EnumerateFileSystemEntries(library).Any(), "nothing is done meanwhile");
+            File.WriteAllText(hold, "x");
+        }
+        WaitUntil(() => Shown(app) == "Working on it", "it starts by itself");
+
+        // The game started over it: it stops, leaves nothing, and begins again after the game.
+        using (TestTargetWindow.Start(program: game))
+        {
+            WaitUntil(() => Shown(app) == app.Text("Plugins.WaitingForGame"), "it stops");
+            WaitUntil(() => !Directory.EnumerateFileSystemEntries(library).Any(), "nothing is left");
+            File.Delete(hold);
+        }
+        WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result", 40);
+        app.InvokeByName(app.Text("Common.Close"));
+        Assert.True(File.Exists(Path.Combine(made, "mod.ini")));
+
+        // A plugin that leaves the graphics card alone does not wait.
+        AppSession.Invoke(app.Find("ConvertNavButton"));
+        AutomationElement advanced = app.Find("ConvertAdvanced", TimeSpan.FromSeconds(10));
+        AppSession.ScrollIntoView(advanced);
+        advanced.Patterns.ExpandCollapse.Pattern.Expand();
+        AutomationElement choice = app.Find("ConvertOption_spare", TimeSpan.FromSeconds(5));
+        AppSession.ScrollIntoView(choice);
+        // One that is not available is there, but not to be chosen; what was chosen before does not count.
+        AutomationElement later = app.Find("ConvertOption_later");
+        Assert.False(later.IsEnabled);
+        Assert.Equal("Off", later.AsComboBox().SelectedItem?.Name);
+        Assert.DoesNotContain("later", File.ReadAllText(Path.Combine(made, ".imm-plugin.json")), StringComparison.Ordinal);
+        choice.AsComboBox().Select("On");
+        app.WaitForSaved(saved => saved.ToJsonString().Contains("test-plugin/spare", StringComparison.Ordinal), "The choice should be saved");
+        app.Capture("convert-advanced");
+        AppSession.Invoke(app.Find("RepositoryNavButton"));
+        using (TestTargetWindow.Start(program: game))
+        {
+            ConvertMod(app, "TestModB");
+            // The one from before is there: another copy, not in its place.
+            app.FindByName(string.Format(CultureInfo.InvariantCulture, app.Text("Plugins.ReplaceTitle"), 1), TimeSpan.FromSeconds(10));
+            AppSession.Invoke(app.Find("SecondaryButton"));
+            WaitUntil(() => Shown(app) == "Converted, but without 1 switch", "the result while the game runs");
+        }
+        Assert.Equal(2, Directory.GetDirectories(Path.Combine(library, "TestCharacter")).Length);
     }
 
     [Fact]

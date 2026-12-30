@@ -37,8 +37,8 @@ public sealed class DownloadTaskJournal<TRequest>(string path)
         Validate(document);
         return document.Tasks.Select(task => DownloadProgressPolicy.IsActive(task.State)
             ? task with { State = DownloadTaskState.Failed, Interrupted = true,
-                StatusZh = "上次运行中断。可检查原目录后重试；已有文件保留，重试会重新下载。",
-                StatusEn = "Interrupted. Inspect the original folder before retrying; existing files are preserved and retry downloads again." }
+                StatusZh = "上次运行中断。可检查原目录后重试；已有文件保留，重试时从中断处继续下载。",
+                StatusEn = "Interrupted. Inspect the original folder before retrying; existing files are preserved and a retry goes on where the download ended." }
             : task).ToArray();
     }
 

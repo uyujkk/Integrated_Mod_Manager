@@ -1,6 +1,6 @@
 # Integrated Mod Manager User Guide
 
-> For 5.1.1 on Windows 10/11 x64. Tool author: uyujkk.
+> For 5.2.0 on Windows 10/11 x64. Tool author: uyujkk.
 >
 > This is an unofficial fan-made tool. It is not affiliated with, authorized, endorsed, or sponsored by XXMI, any game publisher, or related developers.
 
@@ -193,8 +193,16 @@ To convert older EFMI Mods, follow these steps.
 1. Install **EFMI Mods to EFF** on the **Plugins** page. The side bar then shows **Convert** while an Endfield repository is chosen.
 2. The EFMI Mods of all characters are listed on the left. Tick the ones you want and press **Convert the … selected**. You can also right-click a Mod on **Repositories** and select **Convert to EFF**, or choose it under **Batch**. The first conversion asks before downloading Endfield Studio and its tools. Allow about 330 MB for the download, or 100 MB when Blender 5.2 is installed already, and 2 to 3 GB on disk.
 3. The right side shows which Mod is being converted, the step, the time spent and a running log. It goes on when you leave the page, and **Downloads** at the bottom left shows it too. IMM converts one Mod at a time and continues if a Mod fails. You can cancel a job, stop the queue or retry a failure. Closing IMM ends the queue. Select the Mods again after restarting.
-4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. Use the right-click action to make another copy.
+4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. To convert one again, use the right-click action, which asks whether to replace it or to save another copy.
 5. A folder that holds several separate Mods gives one result for each, named "folder - Mod". Mods put together from modules are not supported yet. An add-on without its main part cannot be converted either; the message names what is missing.
+
+**Renewing converted Mods**: after an update of the plugin, Mods that an earlier version converted are marked *Can be renewed*. Choose **Can be renewed** in the filter of the Convert page, select all and press **Convert again and replace** to bring them new features and fixes at once. The current options are used. The new one keeps the folder, the names, keys and defaults of the switches, the values saved in the game and the previews; switches that could not be kept are named. The earlier one is backed up first. A Mod that is enabled as a copy is copied again, and an enabled Mod is replaced only once the game is closed. For the Mods under *Not converted yet* and *All*, the option **Mods that were converted before** says whether to skip, to replace or to save another copy. A Mod of the same name from elsewhere is never replaced.
+
+**Download and convert**: once the plugin is installed, the details of an EFMI Mod on the Online page have **Download and Convert to EFF**, as do its right-click menu and the **Select File** window. The Mod is downloaded into the EFMI repository and then converted into the EFF one. A file that is in the EFMI repository already is converted without another download. For a batch, tick **Convert to EFF after the download**.
+
+**Converting while the game runs**: compressing textures is heavy work, and the game has stopped responding while its own graphics card did it. So **Compress textures on integrated graphics or CPU** under *Advanced settings* is on by default: it uses the integrated graphics, or the CPU where there is none, and leaves the graphics card alone, so Mods can be converted while the game runs. With the option off, or with an older plugin that does not have it, a conversion waits and starts by itself once the game is closed. One that is running when the game starts stops, and begins again after the game.
+
+**Physics** is shown in grey under *Advanced settings* and cannot be chosen for now. A Mod with physics can make the game stop responding; this has been reported to the author of EFF ([EFF #40](https://github.com/ssice-a/EFF/issues/40)).
 
 **Clashing keys**: some EFMI Mods are switched in a menu of their own. After a conversion each switch has a key, such as Ctrl+Shift+1 or Alt+5. In the open world most of these are the game's shortcuts too, so pressing them also dodges or uses a skill. Click the switch on the overlay with Alt held, which sends none of these keys; to use the keyboard, open a menu or the character page first.
 
@@ -264,6 +272,8 @@ The **Install and recovery** view has the **Detect conflicts before install** sw
 
 - Deploy, remove and profile changes create transactional backups and roll back on failure; the latest change can be undone by hand.
 - The backup list shows time, affected Mods and size, with a Restore action. Set a 0.5–100 GB cap in the **Install Backups** card on the Updates page; older backups are pruned beyond it.
+- When a Mod is updated or converted again, its earlier version is kept in `.imm-mod-update-backups` beside the repository. The same cap applies to these separately: beyond it the oldest go first, except those of the last 7 days.
+- To clean up by hand, see *Storage* in [11.2 Local data](#112-local-data).
 - Parameter writes keep their own backups (`d3dx_user.ini.imm-persist-*.bak`, `.imm-snapshot-*.bak`) beside the parameter file. Undoing a deployment does not undo parameters.
 
 ### 9.4 Download history and tasks
@@ -307,6 +317,18 @@ Most data is under `WinUI3`:
 | `diagnostics` | Local diagnostics such as the shortcut send log |
 
 What the conversion plugin downloads (2 to 3 GB) is not under `WinUI3`: it is in `IMM-Plugins` at the root of the app's drive, or in `%LOCALAPPDATA%\IMM` when the app is on the system drive. Removing the plugin removes it. In an EFF repository a Mod's values are in the `state.ini` of its folder.
+
+**Storage** in the settings shows a coloured bar with the share of each of these and lists their sizes below it, where they can be cleaned up one by one. Point at a part of the bar for its name, size and share.
+
+| Item | Automatically | By hand |
+| --- | --- | --- |
+| Older versions of Mods | Beyond the backup cap the oldest go, except those of the last 7 days | All are deleted and cannot be restored |
+| Install backups | Beyond the backup cap the oldest go | The last one stays, so that it can be undone |
+| App update backups | The last 3 are kept | All are deleted |
+| Online cache | Beyond 250 MB the pictures not used for longest go | All of it is deleted and downloaded again when needed |
+| Conversion data | Character data goes above 5 GB | Character data is deleted, the converter stays |
+
+What belongs to an update or a conversion in progress cannot be cleaned up. Backups of the configuration and of EFF's state are small, keep only the latest few and are not listed.
 
 Configuration writes are atomic with rotated backups; a damaged main configuration is recovered from the latest valid backup when possible. The loader's `d3dx_user.ini` may be outside the app folder; select the active file and back it up separately.
 

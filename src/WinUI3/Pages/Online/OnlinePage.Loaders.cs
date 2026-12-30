@@ -54,7 +54,7 @@ public sealed partial class OnlinePage
             foreach (OnlineModCard mod in mods) _onlineLoadersAsked.Add(mod.ItemId);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await _services.OnlineDownloads.Loaders.LookAsync(_host.Http, [.. mods.Select(mod => (mod.ItemId, mod.Title))],
-                _ => DispatcherQueue.TryEnqueue(RefreshOnlineCardMetrics), timeout.Token);
+                _ => DispatcherQueue.TryEnqueue(ShowFoundLoaders), timeout.Token);
         }
         catch (OnlineRateLimitException ex)
         {
@@ -71,7 +71,14 @@ public sealed partial class OnlinePage
         catch (Exception ex) { AppLog.LogApplicationIssue("Look at the loaders of online Mods", ex); }
         finally { _lookingAtOnlineLoaders = false; }
         if (_services.IsClosing) return;
-        RefreshOnlineCardMetrics();
+        ShowFoundLoaders();
         LookAtOnlineLoaders(); // Another page may have come meanwhile.
+    }
+
+    private void ShowFoundLoaders()
+    {
+        if (_services.IsClosing) return;
+        RefreshOnlineCardMetrics();
+        if (_activeOnlineDetailMod is { } mod) UpdateOnlineConversion(mod);
     }
 }

@@ -9,8 +9,8 @@ namespace ModFolderCopier.WinUI;
 // later patch versions show it once. Update WhatsNewFeatureSet and the texts for the next set.
 public sealed partial class MainWindow
 {
-    private const string WhatsNewFeatureSet = "5.1.0";
-    private const string WhatsNewReleaseNotes = "v5.1.0.md";
+    private const string WhatsNewFeatureSet = "5.2.0";
+    private const string WhatsNewReleaseNotes = "v5.2.0.md";
 
     private async Task ShowWhatsNewOnceAsync()
     {

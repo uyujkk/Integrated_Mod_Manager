@@ -116,6 +116,7 @@ public sealed partial class OnlinePage
         UpdateOnlineLikeAction(mod);
         DownloadOnlineDetailButton.IsEnabled = false;
         SelectOnlineDetailDownloadButton.IsEnabled = false;
+        UpdateOnlineConversion(mod);
         PopulateOnlineDetailImages([]);
         OnlineDetailHeroPlaceholderTextBlock.Text = T("OnlineDetails.LoadingPreviewImages");
     }
@@ -436,6 +437,7 @@ public sealed partial class OnlinePage
             SelectOnlineDetailDownloadButton.IsEnabled = false;
             DownloadOnlineDetailButton.IsEnabled = false;
         }
+        UpdateOnlineConversion(mod);
 
         if (defaultFile is not null)
         {
@@ -475,6 +477,7 @@ public sealed partial class OnlinePage
         LikeOnlineDetailButton.Visibility = Visibility.Collapsed;
         SelectOnlineDetailDownloadButton.IsEnabled = false;
         DownloadOnlineDetailButton.IsEnabled = false;
+        UpdateOnlineConversion(null);
         OpenOnlineDetailPageButton.Content = T("Common.OpenOriginalPage");
         SelectOnlineDetailDownloadButton.Content = T("Common.SelectFile");
         DownloadOnlineDetailButton.Content = T("Common.DownloadLatestArchive");
@@ -666,6 +669,7 @@ public sealed partial class OnlinePage
         _activeOnlineDetailMod = null;
         DownloadOnlineDetailButton.IsEnabled = false;
         SelectOnlineDetailDownloadButton.IsEnabled = false;
+        ConvertOnlineDetailButton.IsEnabled = false;
         int animationVersion = ++_onlineDetailAnimationVersion;
         var visual = ElementCompositionPreview.GetElementVisual(OnlineDetailPaneBorder);
         visual.StopAnimation("Opacity");
@@ -811,6 +815,22 @@ public sealed partial class OnlinePage
         }
     }
 
+    // The loader of a Mod may only be known after its details are open.
+    private void UpdateOnlineConversion(OnlineModCard? mod)
+    {
+        bool offered = mod is not null && _services.OnlineDownloads.CanConvert(mod);
+        ConvertOnlineDetailButton.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+        ConvertOnlineDetailButton.IsEnabled = offered && DownloadOnlineDetailButton.IsEnabled;
+        ConvertOnlineDetailButton.Content = T("Eff.DownloadAndConvert");
+        ToolTipService.SetToolTip(ConvertOnlineDetailButton, T("Eff.DownloadAndConvertHint"));
+    }
+
+    private async void OnConvertOnlineDetailClicked(object sender, RoutedEventArgs e)
+    {
+        if (_activeOnlineDetailMod is not { } mod) return;
+        await _host.RunUiActionAsync("Download and convert", () => _services.OnlineDownloads.DownloadAndExtractOnlineModAsync(mod, convert: true));
+    }
+
     private async void OnSelectOnlineDetailDownloadClicked(object sender, RoutedEventArgs e)
     {
         try
@@ -849,12 +869,12 @@ public sealed partial class OnlinePage
                     return;
                 }
 
-                OnlineDownloadCandidate? selectedFile = await DownloadFilePickerDialog.ChooseAsync(_services, effectiveMod, candidates);
+                (OnlineDownloadCandidate? selectedFile, bool convert) = await DownloadFilePickerDialog.ChooseAsync(_services, effectiveMod, candidates, _services.OnlineDownloads.CanConvert(effectiveMod));
                 action.Token.ThrowIfCancellationRequested();
                 if (selectedFile is null || !ReferenceEquals(_activeOnlineDetailMod, effectiveMod)
                     || !string.Equals(detailContext, GetOnlineDetailContextKey(), StringComparison.Ordinal)) return;
                 await _services.OnlineDownloads.DownloadAndExtractOnlineModCoreAsync(effectiveMod, selectedFile, false,
-                    downloadContext, useEndfieldMetadata, characterAliases, action);
+                    downloadContext, useEndfieldMetadata, characterAliases, action, convert: convert);
             }
             catch (OperationCanceledException) when (action.Token.IsCancellationRequested) { }
             catch (Exception ex)

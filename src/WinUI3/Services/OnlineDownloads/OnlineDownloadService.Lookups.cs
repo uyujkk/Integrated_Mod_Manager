@@ -648,7 +648,7 @@ internal sealed partial class OnlineDownloadService
             PreviewUrl = metadata.PreviewUrl, ProfileUrl = metadata.ProfileUrl,
             DownloadUrl = file?.DownloadUrl ?? metadata.FallbackDownloadUrl,
             DownloadFileName = file?.FileName ?? string.Empty, DownloadFiles = metadata.DownloadFiles.ToList(),
-            DownloadFileId = file?.FileId ?? string.Empty,
+            DownloadFileId = file?.FileId ?? string.Empty, DownloadMd5 = file?.Md5 ?? string.Empty,
             FileSizeBytes = file?.FileSizeBytes ?? 0, HasUpdates = metadata.HasUpdates,
             UpdatedAt = GameBananaJson.UnixTime(metadata.UpdatedEpoch, DateTimeOffset.Now)
         };

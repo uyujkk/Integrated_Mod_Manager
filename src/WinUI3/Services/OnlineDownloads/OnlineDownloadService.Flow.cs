@@ -1,6 +1,7 @@
 using IntegratedModManager.Core.Archives;
 using IntegratedModManager.Core.Configuration;
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Infrastructure;
 using IntegratedModManager.Core.Online;
 using IntegratedModManager.Core.Repository;
@@ -78,6 +79,7 @@ internal sealed partial class OnlineDownloadService
             DownloadUrl = selectedFile.DownloadUrl,
             DownloadFileName = selectedFile.FileName,
             DownloadFileId = selectedFile.FileId,
+            DownloadMd5 = selectedFile.Md5,
             DownloadFiles = mod.DownloadFiles,
             HasUpdates = mod.HasUpdates,
             UpdatedAt = mod.UpdatedAt
@@ -91,7 +93,7 @@ internal sealed partial class OnlineDownloadService
         OnlineDownloadContext? capturedContext = null,
         bool? capturedEndfieldMetadata = null,
         IReadOnlyCollection<string>? capturedCharacterAliases = null,
-        string? confirmedDestination = null, bool batchConfirmed = false)
+        string? confirmedDestination = null, bool batchConfirmed = false, bool convert = false)
     {
         WorkspaceRepository? initialRepository = _services.Repositories.Selected;
         OnlineDownloadContext context = capturedContext ?? CaptureOnlineDownloadContext(initialRepository);
@@ -103,7 +105,7 @@ internal sealed partial class OnlineDownloadService
         {
             RefreshOnlineDetailActionState();
             await DownloadAndExtractOnlineModCoreAsync(mod, selectedFile, refreshDownloadInfo,
-                context, useEndfieldMetadata, characterAliases, action, confirmedDestination, batchConfirmed);
+                context, useEndfieldMetadata, characterAliases, action, confirmedDestination, batchConfirmed, convert);
         }
         catch (OperationCanceledException) when (action.Token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -124,9 +126,16 @@ internal sealed partial class OnlineDownloadService
         OnlineModCard mod, OnlineDownloadCandidate? selectedFile, bool refreshDownloadInfo,
         OnlineDownloadContext context, bool useEndfieldMetadata,
         IReadOnlyCollection<string> characterAliases, OnlineDownloadActionAdapter.Lease action,
-        string? confirmedDestination = null, bool batchConfirmed = false)
+        string? confirmedDestination = null, bool batchConfirmed = false, bool convert = false)
     {
         action.Token.ThrowIfCancellationRequested();
+        // Without the plugin, removed since a download that is repeated, only the download is left.
+        if (convert && _services.Plugins.Converter is null) convert = false;
+        if (convert && confirmedDestination is null)
+        {
+            if (await PrepareConversionAsync(context) is not { } source) return;
+            context = source;
+        }
         OnlineModCard effectiveMod = refreshDownloadInfo
             ? await RefreshOnlineModDownloadInfoAsync(mod, useEndfieldMetadata, action.Token)
             : mod;
@@ -161,12 +170,17 @@ internal sealed partial class OnlineDownloadService
         // A retry and a batch have their folder already.
         if (confirmedDestination is null && !batchConfirmed)
         {
-            if (await RouteByLoaderAsync(effectiveMod, effectiveFile, context, action.Token) is not { } routed) return;
-            context = routed;
+            if (await RouteByLoaderAsync(effectiveMod, effectiveFile, context, convert, action.Token) is not { } routed) return;
+            (context, convert) = routed;
+            if (convert && FindDownloaded(effectiveMod, effectiveFile, context) is { } there)
+            {
+                await ConvertAsync(there, context, PluginRepeat.Skip);
+                return;
+            }
         }
         if (!batchConfirmed && !await ConfirmOnlineDuplicateAsync(effectiveMod, effectiveFile, context)) return;
         action.Token.ThrowIfCancellationRequested();
-        string? selectedFolder = await ResolveOnlineDownloadFolderAsync(effectiveMod, context, characterAliases, confirmedDestination);
+        string? selectedFolder = await ResolveOnlineDownloadFolderAsync(effectiveMod, context, characterAliases, confirmedDestination, askWhenKnown: !convert);
         action.Token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(selectedFolder))
         {
@@ -175,12 +189,13 @@ internal sealed partial class OnlineDownloadService
 
         DownloadTaskItem downloadTask = _services.Downloads.CreateTask(effectiveMod, selectedFolder);
         downloadTask.RetryRequest = new OnlineDownloadRetryRequest(effectiveMod, effectiveFile, context,
-            useEndfieldMetadata, characterAliases.ToArray(), selectedFolder);
+            useEndfieldMetadata, characterAliases.ToArray(), selectedFolder, convert);
         action.MarkTaskStarted();
         var session = new OnlineDownloadSession(context, selectedFolder);
         downloadTask.Session = session;
         string? activeExtractFolder = null;
         string? activeTargetFolder = null;
+        string? installedFolder = null;
         try
         {
             // Until this task ends, its folder is not renamed: the extraction would create the old path again.
@@ -201,7 +216,7 @@ internal sealed partial class OnlineDownloadService
                 ? M("OnlineDownload.Downloading", effectiveMod.Title)
                 : M("OnlineDownload.DownloadingWithRequirements", effectiveMod.Title, details.AccessRequirementSummary));
 
-            string archivePath = await DownloadOnlineModArchiveAsync(effectiveMod, selectedFolder, downloadTask, downloadTask.Cancellation.Token);
+            string archivePath = await DownloadOnlineModArchiveAsync(effectiveMod, selectedFolder, downloadTask, downloadTask.Cancellation.Token, keepUnfinished: true);
             session.RegisterArchive(archivePath);
             string resolvedArchivePath = EnsureDownloadArchiveExtension(archivePath);
             session.RegisterArchive(resolvedArchivePath);
@@ -237,6 +252,9 @@ internal sealed partial class OnlineDownloadService
                 downloadTask.Cancellation.Token);
             EndExtraction(activeExtractFolder);
             activeExtractFolder = null;
+            installedFolder = extractFolder;
+            // A batch does not ask about the loader: one that is for EFF is finished as it is.
+            if (convert && await Task.Run(() => ModLoaderDetection.OfFolder(extractFolder)) is ModLoaderKind.Eff or ModLoaderKind.Both) convert = false;
             _services.Downloads.UpdateTask(downloadTask, DownloadTaskState.Completed, 100,
                 M(prepared.PersistenceWarning is null ? "OnlineDownload.CompletedAt" : "OnlineDownload.InstalledConfigNotSaved", extractFolder),
                 forceRefresh: true);
@@ -263,7 +281,7 @@ internal sealed partial class OnlineDownloadService
                 }
                 SetOnlineStatus(M("OnlineDownload.ExtractedTo", extractFolder));
                 _host.RefreshUpdatesPane();
-                ShowAppNotification(T("OnlineDownload.Completed", effectiveMod.Title));
+                ShowAppNotification(T(convert ? "OnlineDownload.CompletedConverting" : "OnlineDownload.Completed", effectiveMod.Title));
                 if (prepared.PersistenceWarning is not null)
                     await ShowMessageAsync(T("OnlineDownloadFlow.TheModIsInstalledButIts"),
                         T("OnlineDownloadFlow.TrackingRecordNotSaved"));
@@ -276,6 +294,8 @@ internal sealed partial class OnlineDownloadService
         catch (OperationCanceledException)
         {
             CleanupOnlineDownload(session, canceled: true);
+            // Whoever cancels does not want it. When the app closes, what is there waits for the next start.
+            if (!_services.IsClosing) UnfinishedDownload.Discard(selectedFolder, effectiveMod.DownloadUrl);
             _services.Downloads.UpdateTask(downloadTask, DownloadTaskState.Canceled, downloadTask.Progress, M("OnlineDownload.TaskCanceled"), forceRefresh: true);
             SetOnlineStatus(M("OnlineDownload.Canceled"));
         }
@@ -315,19 +335,22 @@ internal sealed partial class OnlineDownloadService
             try { if (!_services.IsClosing) RefreshOnlinePaneV2(); }
             catch (Exception refreshException) { _host.LogApplicationIssue("Refresh online task UI", refreshException); }
         }
+        // Only now: what it may have to ask must not hold up the other downloads.
+        if (convert && installedFolder is not null) await ConvertAsync(installedFolder, context, PluginRepeat.Another);
     }
 
     internal async Task<string> DownloadOnlineModArchiveAsync(
         OnlineModCard mod,
         string destinationFolder,
         DownloadTaskItem downloadTask,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool keepUnfinished = false)
     {
         var service = new OnlineArchiveDownloadService(_host.Http);
         try
         {
             OnlineArchiveDownloadResult result = await service.DownloadAsync(
-                new(mod.DownloadUrl!, mod.ProfileUrl, mod.DownloadFileName, mod.Title, mod.ItemId, mod.FileSizeBytes),
+                new(mod.DownloadUrl!, mod.ProfileUrl, mod.DownloadFileName, mod.Title, mod.ItemId, mod.FileSizeBytes, mod.DownloadMd5, keepUnfinished),
                 destinationFolder,
                 progress => DispatcherQueue.TryEnqueue(() =>
                 {
@@ -349,6 +372,12 @@ internal sealed partial class OnlineDownloadService
         catch (OnlineArchiveSizeException ex)
         {
             throw new InvalidOperationException(T("OnlineDownloadFlow.DownloadedFileSizeIsIncorrectExpected", FormatFileSize(ex.ExpectedBytes), FormatFileSize(ex.ActualBytes)), ex);
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpIOException or HttpRequestException { StatusCode: null } || ex is IOException { InnerException: System.Net.Sockets.SocketException })
+        {
+            _host.LogApplicationIssue("Online download", ex);
+            throw new IOException(T(keepUnfinished && UnfinishedDownload.Exists(destinationFolder, mod.DownloadUrl!)
+                ? "OnlineDownload.InterruptedGoesOn" : "OnlineDownload.Interrupted"), ex);
         }
     }
 

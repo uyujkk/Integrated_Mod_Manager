@@ -129,6 +129,32 @@
                     </toolkit:SettingsCard.HeaderIcon>
                     <ToggleSwitch x:Name="StartAsAdministratorToggleSwitch" IsOn="{x:Bind ViewModel.StartAsAdministrator, Mode=TwoWay}" />
                 </toolkit:SettingsCard>
+                <!-- Measured when it is opened. -->
+                <toolkit:SettingsExpander x:Name="StorageExpander" Expanded="OnStorageExpanded" ItemsSource="{x:Bind ViewModel.Storage, Mode=OneWay}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xEDA2;" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.ItemsHeader>
+                        <local:StorageBar x:Name="StorageUsageBar" Margin="58,12,44,16" Rows="{x:Bind ViewModel.Storage, Mode=OneWay}" Total="{x:Bind ViewModel.StorageTotal, Mode=OneWay}" />
+                    </toolkit:SettingsExpander.ItemsHeader>
+                    <toolkit:SettingsExpander.ItemTemplate>
+                        <DataTemplate x:DataType="local:StorageRow">
+                            <toolkit:SettingsCard Description="{x:Bind Description}" AutomationProperties.Name="{x:Bind Header}">
+                                <toolkit:SettingsCard.Header>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Border Width="9" Height="9" CornerRadius="4.5" VerticalAlignment="Center" Style="{x:Bind local:StorageBar.FillOf(Kind)}" />
+                                        <TextBlock Text="{x:Bind Header}" />
+                                    </StackPanel>
+                                </toolkit:SettingsCard.Header>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <TextBlock Text="{x:Bind Size}" VerticalAlignment="Center" Style="{StaticResource MutedTextStyle}" />
+                                    <Button Content="{x:Bind ClearText}" IsEnabled="{x:Bind CanClear}" Tag="{x:Bind Kind}" Click="OnClearStorageClicked"
+                                            AutomationProperties.AutomationId="{x:Bind AutomationId}" AutomationProperties.Name="{x:Bind Name}" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                        </DataTemplate>
+                    </toolkit:SettingsExpander.ItemTemplate>
+                </toolkit:SettingsExpander>
 
                 <!-- How the app looks for updates, and what the latest release says. -->
                 <TextBlock x:Name="SettingsUpdateOptionsTitleTextBlock" Style="{StaticResource SettingsGroupTitleStyle}" />

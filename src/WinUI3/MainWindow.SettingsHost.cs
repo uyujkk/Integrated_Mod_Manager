@@ -192,6 +192,8 @@ public sealed partial class MainWindow
             case SettingsAction.OpenDiscord: OpenFeedbackDiscord(); break;
             case SettingsAction.OpenLink: OpenProjectResource(request.Argument!); break;
             case SettingsAction.ClearGameBananaSignIn: _ = ClearGameBananaSignInAsync(); break;
+            case SettingsAction.ShowStorage: _ = ShowStorageAsync(); break;
+            case SettingsAction.ClearStorage: _ = ClearStorageAsync(Enum.Parse<StorageKind>(request.Argument!)); break;
             case SettingsAction.OpenDeveloperTools: OpenDeveloperTools(); break;
             case SettingsAction.SaveProxyAddress: SaveProxyAddress(); break;
             case SettingsAction.TestNetwork: TestNetworkConnection(); break;

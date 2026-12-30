@@ -681,6 +681,14 @@
                                         MinWidth="120"
                                         Style="{StaticResource SecondaryButtonStyle}" />
                                 </Grid>
+                                <!-- Only with a plugin that converts, for a Mod that is not known to be for EFF. -->
+                                <Button
+                                    x:Name="ConvertOnlineDetailButton" x:FieldModifier="internal"
+                                    Click="OnConvertOnlineDetailClicked"
+                                    HorizontalAlignment="Stretch"
+                                    MinHeight="36"
+                                    Visibility="Collapsed"
+                                    Style="{StaticResource SecondaryButtonStyle}" />
                                 <!-- The source page link, and "save for later" (once only in a card's right-click menu). -->
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>

@@ -60,6 +60,21 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(("efmi", "eff"), (Assert.Single(plugin.Actions).From, plugin.Actions[0].To));
     }
 
+    [Fact]
+    public void AnOptionSaysWhereItBelongsAndWhetherTheGameMayRun()
+    {
+        const string yes = "\"name\": {\"en-US\": \"Yes\"}", options = "\"options\": [{\"id\": \"care\", " + yes + ", \"repair\": true, \"choices\": [{\"value\": \"usual\", " + yes + "}, {\"value\": \"careful\", " + yes + "}]}, "
+            + "{\"id\": \"spare\", " + yes + ", \"advanced\": true, \"choices\": [{\"value\": \"on\", \"besideGame\": true, " + yes + "}, {\"value\": \"off\", \"besideGame\": \"true\", " + yes + "}]}, "
+            + "{\"id\": \"later\", " + yes + ", \"advanced\": true, \"unavailable\": true, \"choices\": [{\"value\": \"off\", " + yes + "}, {\"value\": \"on\", " + yes + "}]}]";
+        PluginAction action = PluginInfo.Parse(Json(Manifest().Replace("\"to\": \"eff\",", "\"to\": \"eff\", " + options + ",", StringComparison.Ordinal)))!.Actions[0];
+        Assert.Equal([(true, false, false), (false, true, false), (false, true, true)], action.Options.Select(option => (option.Repair, option.Advanced, option.Unavailable)));
+        // Without a word about it the first value counts.
+        Assert.True(action.RunsBesideGame([]));
+        Assert.True(action.RunsBesideGame(["care=careful", "spare=on"]));
+        Assert.False(action.RunsBesideGame(["spare=off"]));
+        Assert.False(PluginInfo.Parse(Json(Manifest()))!.Actions[0].RunsBesideGame([]));
+    }
+
     [Theory]
     [InlineData("../up", "test.exe", 1)]
     [InlineData("Test", "test.exe", 1)]
@@ -208,6 +223,38 @@ public sealed class PluginTests : IDisposable
         Assert.False(PluginResults.Exists(library, "Hero", coat));
         Directory.CreateDirectory(PluginResults.Place(hero, "Coat", string.Empty));
         Assert.True(PluginResults.Exists(library, "Hero", coat));
+    }
+
+    [Fact]
+    public void OnlyWhatThePluginMadeIsReplacedAndOnlyAnOlderOneIsOffered()
+    {
+        PluginAction Action(string more) => PluginInfo.Parse(Json(Manifest().Replace("\"to\": \"eff\",", "\"to\": \"eff\", " + more, StringComparison.Ordinal)))!.Actions[0];
+        PluginAction action = Action("\"mark\": \".made.json\", \"renew\": \"1.2.0\",");
+        string hero = Directory.CreateDirectory(Path.Combine(_root, "made", "Hero")).FullName, coat = Directory.CreateDirectory(Path.Combine(hero, "Coat")).FullName;
+        // One of the same name that the user got elsewhere.
+        Assert.Null(PluginResults.Replaceable(hero, "Coat", string.Empty, action));
+        Assert.False(PluginResults.IsOutdated(coat, action));
+
+        File.WriteAllText(Path.Combine(coat, ".made.json"), "{}");
+        Assert.Equal(coat, PluginResults.Replaceable(hero, "Coat", string.Empty, action));
+        Assert.Null(PluginResults.Replaceable(hero, "Coat", "Red", action));
+        Assert.True(PluginResults.IsOutdated(coat, action));
+        foreach ((string version, bool outdated) in new[] { ("1.1.9", true), ("1.2.0", false), ("1.10.0", false), ("?", true) })
+        {
+            PluginResults.WriteStamp(coat, new("test", version, ["physics=on"]));
+            Assert.Equal(outdated, PluginResults.IsOutdated(coat, action));
+        }
+        Assert.Equal(["physics=on"], PluginResults.ReadStamp(coat)!.Options);
+        File.WriteAllText(Path.Combine(coat, PluginResults.StampFile), "not json");
+        Assert.True(PluginResults.IsOutdated(coat, action));
+
+        // A plugin that does not say so, or names a path, replaces nothing.
+        foreach (PluginAction other in new[] { Action(string.Empty), Action("\"mark\": \"../x.json\", \"renew\": \"1.2.0\",") })
+        {
+            Assert.Equal(string.Empty, other.Mark);
+            Assert.Null(PluginResults.Replaceable(hero, "Coat", string.Empty, other));
+            Assert.False(PluginResults.IsOutdated(coat, other));
+        }
     }
 
     [Fact]

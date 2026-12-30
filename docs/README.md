@@ -4,7 +4,7 @@
 
 This directory contains the usage, release, development, and research documentation for Integrated Mod Manager. The repository root is reserved for GitHub-recognized files, build entry points, and source-code entry points.
 
-当前正式版 / Current stable: **[v5.1.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.1.1)**。最新公开版本请以 [GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) 为准。历史发布报告与实验记录保留原版本事实。Historical reports retain their original context; screenshot/documentation updates do not replace the published package.
+当前正式版 / Current stable: **[v5.2.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.2.0)**。最新公开版本请以 [GitHub Releases](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) 为准。历史发布报告与实验记录保留原版本事实。Historical reports retain their original context; screenshot/documentation updates do not replace the published package.
 
 ## 使用指南 / Guides
 
@@ -19,12 +19,13 @@ This directory contains the usage, release, development, and research documentat
 | 终末地启动 / Endfield launch | [内置终末地启动](./guides/zh-CN/终末地启动.md) | [Integrated Endfield Launch](./guides/en/Endfield-Launch.md) |
 | 软件结构 / Software structure | [软件结构](./development/Software-Structure.md) | [Software Structure](./development/Software-Structure.md) |
 | Wiki | [项目 Wiki](https://github.com/uyujkk/Integrated_Mod_Manager/wiki) | [Project Wiki](https://github.com/uyujkk/Integrated_Mod_Manager/wiki) |
-| 新功能与已知问题 / What's new | [5.1.1 发布说明](./releases/v5.1.1.md) · [5.1.0](./releases/v5.1.0.md) | [5.1.1 release notes](./releases/v5.1.1.md) · [5.1.0](./releases/v5.1.0.md) |
+| 新功能与已知问题 / What's new | [5.2.0 发布说明](./releases/v5.2.0.md) · [5.1.0](./releases/v5.1.0.md) | [5.2.0 release notes](./releases/v5.2.0.md) · [5.1.0](./releases/v5.1.0.md) |
 
 安装包根目录的 [开始使用](./guides/开始使用.md) 是解压后的启动说明。4.0、4.1、4.1.1 的升级说明和 4.0-beta 说明保留在 [归档](./guides/archive/) 中。The package start page is [开始使用](./guides/开始使用.md); upgrade notes for 4.0–4.1.1 and the 4.0-beta guide are kept in the [archive](./guides/archive/).
 
 ## 发布记录 / Releases
 
+- [v5.2.0 一键下载并转换、断点续传和存储空间 / Download and Convert, Resumable Downloads and Storage](./releases/v5.2.0.md)
 - [v5.1.1 新角色文件夹修复与多个 Mod 的转换 / New Character Folders Fixed, Converting Several Mods in One Folder](./releases/v5.1.1.md)
 - [v5.1.0 终末地 EFF 仓库、插件页和 Mod 转换 / Endfield EFF Repositories, Plugins and Mod Conversion](./releases/v5.1.0.md)
 - [v5.0.0 在游戏里换 Mod：浮窗、轮盘、搭配和自动刷新 / Switching Mods in the Game: Overlay, Wheel, Outfits and Automatic Refresh](./releases/v5.0.0.md)
@@ -81,6 +82,7 @@ This directory contains the usage, release, development, and research documentat
 
 验证记录与历史文档 / Verification records and history:
 
+- [v5.2.0 正式版验证 / Stable Release Verification](./verification/v5.2.0.md)
 - [v5.1.1 正式版验证 / Stable Release Verification](./verification/v5.1.1.md)
 - [v5.1.0 正式版验证 / Stable Release Verification](./verification/v5.1.0.md)
 - [v5.0.0 正式版验证 / Stable Release Verification](./verification/v5.0.0.md)

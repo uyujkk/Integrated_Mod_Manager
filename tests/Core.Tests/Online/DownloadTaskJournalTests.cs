@@ -29,7 +29,7 @@ public sealed class DownloadTaskJournalTests : IDisposable
         Assert.Equal(Record(state).Request, task.Request);
         Assert.Equal("original/output", task.DestinationPath);
         Assert.Equal("original/file.zip", task.ArchivePath);
-        Assert.Contains("重新下载", task.StatusZh); Assert.False(loaded.UsedBackup);
+        Assert.Contains("继续下载", task.StatusZh); Assert.False(loaded.UsedBackup);
     }
 
     [Theory]

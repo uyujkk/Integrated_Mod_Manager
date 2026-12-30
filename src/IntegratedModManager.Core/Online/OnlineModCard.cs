@@ -35,6 +35,7 @@ public sealed class OnlineModCard
 
     public string DownloadFileName { get; set; } = string.Empty;
     public string DownloadFileId { get; set; } = string.Empty;
+    public string DownloadMd5 { get; set; } = string.Empty;
 
     public List<OnlineDownloadCandidate> DownloadFiles { get; set; } = [];
 

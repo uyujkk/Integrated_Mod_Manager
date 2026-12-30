@@ -24,6 +24,9 @@ public sealed class ConvertItem(string path, List<string> files) : INotifyProper
     /// <summary>One of the same name is in the other repository.</summary>
     public bool IsThere { get; set; }
 
+    /// <summary>What is there was made by an older version of the plugin and gains from being made again.</summary>
+    public bool IsOutdated { get; set; }
+
     public bool ImageAsked { get; set; }
 
     /// <summary>The language and the versions of its files the row was made from; another one makes a new row.</summary>

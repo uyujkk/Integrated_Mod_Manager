@@ -134,7 +134,7 @@ public static class GameBananaMetadataParser
         files.Add(new OnlineDownloadCandidate
         {
             FileId = Text(file, "_idRow") ?? fallbackId, FileName = name, DownloadUrl = url,
-            FileSizeBytes = Math.Max(0, Number(file, "_nFilesize")), AddedAt = added,
+            FileSizeBytes = Math.Max(0, Number(file, "_nFilesize")), Md5 = Text(file, "_sMd5Checksum") ?? string.Empty, AddedAt = added,
             IsArchived = Boolean(file, "_bIsArchived"), IsSupportedArchive = IsArchive(name),
             Version = Text(file, "_sVersion") ?? string.Empty, Description = Text(file, "_sDescription") ?? string.Empty
         });

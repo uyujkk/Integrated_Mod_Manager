@@ -28,8 +28,9 @@ internal static class BatchDownloadDialogs
     }
 
     /// <summary>The review; null when cancelled. <paramref name="duplicateKind"/> classifies a row's chosen file.</summary>
-    public static async Task<(IReadOnlyList<Approved> Rows, bool AllowDuplicates)?> ReviewAsync(AppServices services, string repositoryName, string repositoryPath,
-        IReadOnlyList<Row> rows, Func<object, OnlineDownloadCandidate?, OnlineDuplicateKind> duplicateKind, Brush rowBorder, double windowWidth, double windowHeight)
+    /// <param name="canConvert">Offers to convert them to EFF after the download.</param>
+    public static async Task<(IReadOnlyList<Approved> Rows, bool AllowDuplicates, bool Convert)?> ReviewAsync(AppServices services, string repositoryName, string repositoryPath,
+        IReadOnlyList<Row> rows, Func<object, OnlineDownloadCandidate?, OnlineDuplicateKind> duplicateKind, Brush rowBorder, double windowWidth, double windowHeight, bool canConvert)
     {
         string T(string key, params object?[] values) => services.Language.T(key, values);
         var body = new StackPanel { Spacing = 14, MinWidth = 320, MaxWidth = 620 };
@@ -37,6 +38,9 @@ internal static class BatchDownloadDialogs
         body.Children.Add(new TextBlock { Text = T("BatchDownloads.RepositoryReviewFilesAndDestinationsBefore", repositoryName, repositoryPath), TextWrapping = TextWrapping.Wrap });
         var allowDuplicates = new CheckBox { Content = T("BatchDownloads.AllowSeparateCopiesOfInstalledEntries") };
         body.Children.Add(allowDuplicates);
+        var convert = new CheckBox { Content = T("Eff.ConvertAfterDownload") };
+        ToolTipService.SetToolTip(convert, T("Eff.DownloadAndConvertHint"));
+        if (canConvert) body.Children.Add(convert);
         var summary = new TextBlock { TextWrapping = TextWrapping.Wrap }; body.Children.Add(summary);
         var plans = new List<(Row Data, CheckBox Include, ComboBox File, ComboBox Folder, TextBlock Status)>();
         var dialog = new ContentDialog { Title = T("BatchDownloads.ReviewBatchDownloads"), PrimaryButtonText = T("BatchDownloads.AddToDownloadQueue"), CloseButtonText = T("Common.Cancel"),
@@ -96,6 +100,6 @@ internal static class BatchDownloadDialogs
         var chosen = plans.Where(plan => plan.Include.IsChecked == true && plan.Include.IsEnabled).Select(plan => new Approved(
             plan.Data.Key, (OnlineDownloadCandidate)((ComboBoxItem)plan.File.SelectedItem).Tag,
             ((ComboBoxItem)plan.Folder.SelectedItem).Tag)).ToArray();
-        return (chosen, allowDuplicates.IsChecked == true);
+        return (chosen, allowDuplicates.IsChecked == true, convert.IsChecked == true);
     }
 }

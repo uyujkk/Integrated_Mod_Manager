@@ -10,7 +10,8 @@ namespace ModFolderCopier.WinUI;
 /// <summary>Choosing which file of an online entry to download (moved from the window in stage J8).</summary>
 internal static class DownloadFilePickerDialog
 {
-    public static async Task<OnlineDownloadCandidate?> ChooseAsync(AppServices services, OnlineModCard mod, IReadOnlyList<OnlineDownloadCandidate> candidates)
+    /// <param name="canConvert">Offers to convert the file to EFF after the download as well.</param>
+    public static async Task<(OnlineDownloadCandidate? File, bool Convert)> ChooseAsync(AppServices services, OnlineModCard mod, IReadOnlyList<OnlineDownloadCandidate> candidates, bool canConvert)
     {
         string T(string key, params object?[] values) => services.Language.T(key, values);
         DialogViewport viewport = services.Dialogs.Viewport;
@@ -118,17 +119,22 @@ internal static class DownloadFilePickerDialog
             Title = T("OnlineDetails.SelectDownloadFile", mod.Title),
             Content = content,
             PrimaryButtonText = T("OnlineDetails.DownloadSelected"),
+            SecondaryButtonText = canConvert ? T("Eff.DownloadAndConvert") : string.Empty,
             CloseButtonText = T("Common.Cancel"),
             DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = fileList.SelectedItem is ListViewItem
         };
-        fileList.SelectionChanged += (_, _) =>
+        void Update()
+        {
             dialog.IsPrimaryButtonEnabled = fileList.SelectedItem is ListViewItem { IsEnabled: true };
+            dialog.IsSecondaryButtonEnabled = dialog.IsPrimaryButtonEnabled && fileList.SelectedItem is ListViewItem { Tag: OnlineDownloadCandidate file }
+                && services.OnlineDownloads.Loaders.KindOfFile(file.FileId) is null or ModLoaderKind.Unknown or ModLoaderKind.Efmi;
+        }
+        Update();
+        fileList.SelectionChanged += (_, _) => Update();
 
         ContentDialogResult result = await services.Dialogs.ShowAsync(dialog);
-        return result == ContentDialogResult.Primary
-            && fileList.SelectedItem is ListViewItem { Tag: OnlineDownloadCandidate selected }
-                ? selected
-                : null;
+        return result != ContentDialogResult.None && fileList.SelectedItem is ListViewItem { Tag: OnlineDownloadCandidate selected }
+            ? (selected, result == ContentDialogResult.Secondary) : (null, false);
     }
 }

@@ -21,6 +21,12 @@ public enum SettingsAction
     /// <summary>Delete the sign-in kept by the GameBanana page opened for likes (issue #129).</summary>
     ClearGameBananaSignIn,
 
+    /// <summary>Find out what the backups and caches take.</summary>
+    ShowStorage,
+
+    /// <summary>Clean up the <see cref="StorageKind"/> named in <see cref="SettingsActionRequest.Argument"/>.</summary>
+    ClearStorage,
+
     /// <summary>Open the Developer Tools, or their release page when they are not installed.</summary>
     OpenDeveloperTools,
 
@@ -95,6 +101,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string _downloadText = string.Empty;
     private string _onlineSummary = string.Empty;
     private IReadOnlyList<SettingInfoItem> _onlineInfo = [];
+    private IReadOnlyList<StorageRow> _storage = [];
+    private string _storageTotal = string.Empty;
     private string _diagnosticsStatus = string.Empty;
     private int _proxyModeIndex;
     private IReadOnlyList<string> _proxyModeOptions = [];
@@ -347,6 +355,28 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     public IReadOnlyList<SettingInfoItem> OnlineInfo => _onlineInfo;
+
+    /// <summary>The backups and caches with what they take; empty until they were asked for.</summary>
+    public IReadOnlyList<StorageRow> Storage
+    {
+        get => _storage;
+        set
+        {
+            _storage = value;
+            OnPropertyChanged(nameof(Storage));
+        }
+    }
+
+    /// <summary>What all of it takes, as a sentence.</summary>
+    public string StorageTotal
+    {
+        get => _storageTotal;
+        set
+        {
+            _storageTotal = value;
+            OnPropertyChanged(nameof(StorageTotal));
+        }
+    }
 
     // One compact table, split into two halves side by side so it stays short; the first half takes the odd item.
     public IReadOnlyList<SettingInfoItem> OnlineInfoFirstHalf => _onlineInfo.Take((_onlineInfo.Count + 1) / 2).ToList();

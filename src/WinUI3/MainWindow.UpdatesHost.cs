@@ -126,6 +126,7 @@ public sealed partial class MainWindow
                     _shell.InstallBackupLimitGb = UpdatesView.BackupLimitGb;
                     SaveShellConfig();
                     await Task.Run(() => _services.Install.PruneInstallTransactionsByStorageLimit(null));
+                    await Task.Run(_services.Storage.PruneOldMods);
                     await _services.Install.RefreshBackupListAsync();
                     break;
             }

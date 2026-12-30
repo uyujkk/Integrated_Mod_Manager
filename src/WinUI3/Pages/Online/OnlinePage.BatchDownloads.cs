@@ -96,12 +96,14 @@ public sealed partial class OnlinePage
         }
         if (await BatchDownloadDialogs.ReviewAsync(_services, context.RepositoryName, context.RepositoryPath, reviewRows,
                 (key, file) => _services.OnlineDownloads.GetOnlineDuplicateKind(((PreparedSavedDownload)key).Mod, file, context), GetAppThemeBrush("AppNavSelectedBorderBrush"),
-                _host.Root.ActualWidth, _host.Root.ActualHeight) is not { } review
+                _host.Root.ActualWidth, _host.Root.ActualHeight, !repository.IsEff && _services.Plugins.CanConvertIn(repository)) is not { } review
             || _services.IsClosing || contextKey != GetOnlineDetailContextKey()) return;
         var chosen = review.Rows.Select(plan => (Data: (PreparedSavedDownload)plan.Key, plan.File, Choice: plan.Folder)).ToArray();
         if (chosen.Any(plan => plan.Choice is string folder && !_services.OnlineDownloads.IsUsableRememberedFolder(folder, context)))
         { await ShowMessageAsync(T("BatchDownloads.ADestinationIsNoLongerAvailable"), T("BatchDownloads.DestinationChanged")); return; }
         if (!review.AllowDuplicates && chosen.Any(plan => _services.OnlineDownloads.GetOnlineDuplicateKind(plan.Data.Mod, plan.File, context) != OnlineDuplicateKind.None)) return;
+        // What the conversions need is asked for once, before the downloads.
+        if (review.Convert && await _services.OnlineDownloads.PrepareConversionAsync(context) is null) return;
         // Only approved rows create folders; Mods of the same character share one creation.
         var created = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
@@ -123,7 +125,7 @@ public sealed partial class OnlinePage
             if (_services.IsClosing || contextKey != GetOnlineDetailContextKey()) break;
             tasks.Add(_services.OnlineDownloads.DownloadAndExtractOnlineModAsync(plan.Data.Mod, plan.File, refreshDownloadInfo: false,
                 capturedContext: context, capturedEndfieldMetadata: endfield, capturedCharacterAliases: plan.Data.Aliases,
-                confirmedDestination: plan.Folder, batchConfirmed: true));
+                confirmedDestination: plan.Folder, batchConfirmed: true, convert: review.Convert));
         }
         await Task.WhenAll(tasks);
     }

@@ -30,6 +30,7 @@ public sealed partial class OnlinePage
         {
             DownloadOnlineDetailButton.IsEnabled = false;
             SelectOnlineDetailDownloadButton.IsEnabled = false;
+            ConvertOnlineDetailButton.IsEnabled = false;
         }
     }
 

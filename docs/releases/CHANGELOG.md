@@ -6,6 +6,12 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
+## v5.2.0（正式版 / Stable）
+
+在线页可以把 EFMI Mod 一键下载并转换为 EFF，旧版插件转换的 Mod 可以批量重新转换并替换。大文件分段下载，连接停滞时自动更换，中断后从原处继续。给画面里的角色切换 EFF 预设时不再重建模型，角色不再消失（#310）。设置里新增“存储空间”，显示并清理备份和缓存。需要显卡的转换会等待游戏退出。批量重新转换和游戏运行时转换需要插件 0.4.0。
+
+The Online page downloads an EFMI Mod and converts it to EFF with one click, and Mods converted by an earlier version of the plugin can be converted again and replaced in bulk. Large files come in parts, a stalled connection is replaced, and a download goes on where it ended. EFF presets for the character on screen no longer build the model again, so characters no longer disappear (#310). A new Storage section in the settings shows and cleans up backups and caches. Conversions that need the graphics card wait until the game is closed. Converting again in bulk and converting while the game runs need plugin 0.4.0.
+
 ## v5.1.1（正式版 / Stable）
 
 修复下载新角色的 Mod 时不提议新建文件夹、默认放进仓库根目录的问题；根目录里的 Mod 不再被当成角色文件夹；一个文件夹里的多个独立 Mod 可以分别转换成 EFF Mod（需要插件 0.3.2）。
