@@ -44,6 +44,7 @@ The app tries to detect Patreon, subscriptions, payment, like-to-unlock, delayed
 - **Duplicate hints:** you are told when the same file is already installed, when another variant of the same item is installed, or when an old record can't be matched.
 - **Save for later:** click the clock on a card or **Save for later** at the bottom of the details (or right-click a card; stored per repository, up to 100 items); in the **Authors and saved Mods** panel select several, review files, folders and duplicates once, then queue them.
 - **Concurrency:** **Concurrent download tasks** can be 1–4 (default 2), set in **Download options** on the Online page.
+- **Parts and resuming:** files of 8 MB or more are downloaded in several parts at once. A connection that sends nothing for about 5 seconds is replaced and goes on at the same place. After a failure, or when the app was closed, the part already downloaded is kept and **Retry** goes on from there; canceling the task or clearing its entry removes it, as does a start of the app after 7 days. Servers that cannot send parts are downloaded from as before.
 
 ## Download task center
 

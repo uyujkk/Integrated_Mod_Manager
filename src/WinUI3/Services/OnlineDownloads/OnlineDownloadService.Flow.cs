@@ -79,6 +79,7 @@ internal sealed partial class OnlineDownloadService
             DownloadUrl = selectedFile.DownloadUrl,
             DownloadFileName = selectedFile.FileName,
             DownloadFileId = selectedFile.FileId,
+            DownloadMd5 = selectedFile.Md5,
             DownloadFiles = mod.DownloadFiles,
             HasUpdates = mod.HasUpdates,
             UpdatedAt = mod.UpdatedAt
@@ -215,7 +216,7 @@ internal sealed partial class OnlineDownloadService
                 ? M("OnlineDownload.Downloading", effectiveMod.Title)
                 : M("OnlineDownload.DownloadingWithRequirements", effectiveMod.Title, details.AccessRequirementSummary));
 
-            string archivePath = await DownloadOnlineModArchiveAsync(effectiveMod, selectedFolder, downloadTask, downloadTask.Cancellation.Token);
+            string archivePath = await DownloadOnlineModArchiveAsync(effectiveMod, selectedFolder, downloadTask, downloadTask.Cancellation.Token, keepUnfinished: true);
             session.RegisterArchive(archivePath);
             string resolvedArchivePath = EnsureDownloadArchiveExtension(archivePath);
             session.RegisterArchive(resolvedArchivePath);
@@ -293,6 +294,8 @@ internal sealed partial class OnlineDownloadService
         catch (OperationCanceledException)
         {
             CleanupOnlineDownload(session, canceled: true);
+            // Whoever cancels does not want it. When the app closes, what is there waits for the next start.
+            if (!_services.IsClosing) UnfinishedDownload.Discard(selectedFolder, effectiveMod.DownloadUrl);
             _services.Downloads.UpdateTask(downloadTask, DownloadTaskState.Canceled, downloadTask.Progress, M("OnlineDownload.TaskCanceled"), forceRefresh: true);
             SetOnlineStatus(M("OnlineDownload.Canceled"));
         }
@@ -340,13 +343,14 @@ internal sealed partial class OnlineDownloadService
         OnlineModCard mod,
         string destinationFolder,
         DownloadTaskItem downloadTask,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool keepUnfinished = false)
     {
         var service = new OnlineArchiveDownloadService(_host.Http);
         try
         {
             OnlineArchiveDownloadResult result = await service.DownloadAsync(
-                new(mod.DownloadUrl!, mod.ProfileUrl, mod.DownloadFileName, mod.Title, mod.ItemId, mod.FileSizeBytes),
+                new(mod.DownloadUrl!, mod.ProfileUrl, mod.DownloadFileName, mod.Title, mod.ItemId, mod.FileSizeBytes, mod.DownloadMd5, keepUnfinished),
                 destinationFolder,
                 progress => DispatcherQueue.TryEnqueue(() =>
                 {
@@ -368,6 +372,12 @@ internal sealed partial class OnlineDownloadService
         catch (OnlineArchiveSizeException ex)
         {
             throw new InvalidOperationException(T("OnlineDownloadFlow.DownloadedFileSizeIsIncorrectExpected", FormatFileSize(ex.ExpectedBytes), FormatFileSize(ex.ActualBytes)), ex);
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpIOException or HttpRequestException { StatusCode: null } || ex is IOException { InnerException: System.Net.Sockets.SocketException })
+        {
+            _host.LogApplicationIssue("Online download", ex);
+            throw new IOException(T(keepUnfinished && UnfinishedDownload.Exists(destinationFolder, mod.DownloadUrl!)
+                ? "OnlineDownload.InterruptedGoesOn" : "OnlineDownload.Interrupted"), ex);
         }
     }
 

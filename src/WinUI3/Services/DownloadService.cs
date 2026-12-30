@@ -73,6 +73,9 @@ internal sealed class DownloadService(string baseDirectory)
                     Interrupted = record.Interrupted
                 });
             }
+            // What nobody went on with for a week. The folders may lie on a slow drive.
+            string[] folders = [.. Tasks.Select(task => task.RetryRequest?.Destination).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)];
+            _ = Task.Run(() => Array.ForEach(folders, folder => UnfinishedDownload.DiscardOld(folder, TimeSpan.FromDays(7))));
             return (restored.Tasks.Count(task => task.Interrupted), restored.UsedBackup);
         }
         catch
@@ -170,6 +173,7 @@ internal sealed class DownloadService(string baseDirectory)
                 break;
             }
             Tasks.Remove(oldestFinished);
+            DiscardUnfinished(oldestFinished);
             oldestFinished.Cancellation.Dispose();
         }
         NotifyChanged();
@@ -248,8 +252,17 @@ internal sealed class DownloadService(string baseDirectory)
             .ToList())
         {
             Tasks.Remove(task);
+            DiscardUnfinished(task);
             task.Cancellation.Dispose();
         }
         NotifyChanged();
+    }
+
+    /// <summary>What a failed download left goes with its task, unless another task can still go on with it.</summary>
+    private void DiscardUnfinished(DownloadTaskItem removed)
+    {
+        static (string? Folder, string? Url) Of(DownloadTaskItem task) => (task.RetryRequest?.Destination, task.RetryRequest?.Mod?.DownloadUrl);
+        if (removed.State == DownloadTaskState.Completed || Of(removed) is not ({ Length: > 0 } folder, { Length: > 0 } url)) return;
+        if (Tasks.All(task => Of(task) != (folder, url))) UnfinishedDownload.Discard(folder, url);
     }
 }

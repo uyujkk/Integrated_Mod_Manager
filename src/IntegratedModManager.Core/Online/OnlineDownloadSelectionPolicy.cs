@@ -10,6 +10,8 @@ public sealed class OnlineDownloadCandidate
 
     public long FileSizeBytes { get; set; }
 
+    public string Md5 { get; set; } = string.Empty;
+
     public DateTimeOffset AddedAt { get; set; } = DateTimeOffset.MinValue;
 
     public bool IsArchived { get; set; }

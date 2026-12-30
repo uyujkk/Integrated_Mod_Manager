@@ -1,10 +1,14 @@
-using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace IntegratedModManager.Core.Online;
 
+/// <param name="Md5">The checksum the website names. A file that came in several pieces is checked against it.</param>
+/// <param name="KeepUnfinished">After a failure or a cancellation keep what is there, so that the same download into the same
+/// folder goes on with it (<see cref="UnfinishedDownload"/>).</param>
 public sealed record OnlineArchiveDownloadRequest(string DownloadUrl, string ProfileUrl,
-    string PreferredFileName, string Title, int ItemId, long ExpectedBytes);
+    string PreferredFileName, string Title, int ItemId, long ExpectedBytes, string? Md5 = null, bool KeepUnfinished = false);
 public sealed record OnlineArchiveDownloadProgress(long BytesRead, long TotalBytes)
 {
     public double Percent => TotalBytes > 0 ? Math.Clamp(BytesRead * 100d / TotalBytes, 0, 100) : 0;
@@ -18,7 +22,7 @@ public sealed class OnlineArchiveSizeException(long expected, long actual)
 }
 
 /// <summary>Transport only. Caller owns destination choice, extraction, metadata and UI.
-/// The borrowed HttpClient is not disposed. Only the newly created partial file is cleaned up.
+/// The borrowed HttpClient is not disposed. Only the partial file is cleaned up, or kept when the request asks for it.
 /// Publication never overwrites an existing destination entry.</summary>
 public sealed class OnlineArchiveDownloadService
 {
@@ -26,10 +30,13 @@ public sealed class OnlineArchiveDownloadService
 
     private readonly HttpClient _client;
     private readonly TimeSpan _readStallTimeout;
+    private readonly OnlineArchiveDownloadOptions _options;
 
-    public OnlineArchiveDownloadService(HttpClient client, TimeSpan? readStallTimeout = null)
+    /// <param name="readStallTimeout">How long to wait for data when the server cannot go on where a connection ended.</param>
+    public OnlineArchiveDownloadService(HttpClient client, TimeSpan? readStallTimeout = null, OnlineArchiveDownloadOptions? options = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _options = options ?? new();
         _readStallTimeout = readStallTimeout ?? DefaultReadStallTimeout;
         if (_readStallTimeout <= TimeSpan.Zero)
         {
@@ -48,83 +55,75 @@ public sealed class OnlineArchiveDownloadService
         string destination = Path.GetFullPath(destinationFolder);
         if (!Directory.Exists(destination)) throw new DirectoryNotFoundException("The download destination no longer exists.");
         cancellationToken.ThrowIfCancellationRequested();
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        for (bool again = false; ; again = true)
+        {
+            // Another task may be at the same download; then this one keeps to itself.
+            string partial = UnfinishedDownload.PathFor(destination, download.DownloadUrl);
+            SafeFileHandle? file = download.KeepUnfinished ? TryOpen(partial) : null;
+            bool keep = file is not null;
+            if (file is null)
+            {
+                partial = Path.Combine(destination, $".imm-{Guid.NewGuid():N}.download");
+                file = File.OpenHandle(partial, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, FileOptions.Asynchronous);
+            }
+            var transfer = new ArchiveTransfer(_client, () => RequestFor(download, uri), file, again ? _options with { Connections = 1 } : _options, _readStallTimeout,
+                (done, size) => progress?.Invoke(new(done, download.ExpectedBytes > 0 ? download.ExpectedBytes : size)), keep ? state => state.Save(partial) : null);
+            bool remains = false;
+            try
+            {
+                try { await transfer.RunAsync(download.DownloadUrl, keep ? UnfinishedDownload.Read(partial, download.DownloadUrl) : null, cancellationToken).ConfigureAwait(false); }
+                catch (ArchiveTransfer.ChangedException) when (!again) { continue; }
+                catch
+                {
+                    remains = keep && UnfinishedDownload.Read(partial, download.DownloadUrl) is { Done: > 0 };
+                    throw;
+                }
+                finally { file.Dispose(); }
+
+                long read = transfer.Done;
+                if (download.ExpectedBytes > 0 && Math.Abs(read - download.ExpectedBytes) > 1024)
+                    throw new OnlineArchiveSizeException(download.ExpectedBytes, read);
+                // Pieces that do not fit: once more in one go. What comes then is what the server has.
+                if (transfer.IsPieced && !again && !await IsAsNamedAsync(partial, download.Md5, cancellationToken).ConfigureAwait(false)) continue;
+                ValidateResponse(partial, transfer.Headers.MediaType);
+                cancellationToken.ThrowIfCancellationRequested();
+                string name = OnlineDownloadFilePolicy.ResolveFileName(transfer.Headers.FileName, download.PreferredFileName, transfer.Address, download.Title, download.ItemId);
+                string published = OnlineDownloadFilePolicy.MoveWithoutOverwrite(partial, Path.Combine(destination, name));
+                return new(published, read);
+            }
+            finally
+            {
+                if (!remains)
+                {
+                    try { File.Delete(partial); }
+                    catch { /* Best effort: never delete an existing user's file. */ }
+                    UnfinishedDownload.DeleteRecord(partial);
+                }
+            }
+        }
+    }
+
+    private static SafeFileHandle? TryOpen(string file)
+    {
+        try { return File.OpenHandle(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileOptions.Asynchronous); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static HttpRequestMessage RequestFor(OnlineArchiveDownloadRequest download, Uri uri)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Options.Set(OnlineHttpClientFactory.DisableAutomaticDecompressionOption, true);
         request.Headers.Referrer = Uri.TryCreate(download.ProfileUrl, UriKind.Absolute, out Uri? referer)
             && referer.Scheme is "http" or "https" ? referer : new Uri("https://gamebanana.com/");
         request.Headers.TryAddWithoutValidation("Accept", "*/*");
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        string name = OnlineDownloadFilePolicy.ResolveFileName(
-            response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName,
-            download.PreferredFileName, response.RequestMessage?.RequestUri, download.Title, download.ItemId);
-        string partial = Path.Combine(destination, $".imm-{Guid.NewGuid():N}.download");
-        bool ownsPartial = false;
-        long read = 0;
-        long total = download.ExpectedBytes > 0 ? download.ExpectedBytes : response.Content.Headers.ContentLength ?? 0;
-        var watch = Stopwatch.StartNew();
-        TimeSpan lastDispatch = TimeSpan.Zero;
-        void Report() => progress?.Invoke(new(read, total));
-        try
-        {
-            await using (var local = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                81920, FileOptions.Asynchronous))
-            {
-                ownsPartial = true;
-                Report();
-                await using Stream remote = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                byte[] buffer = new byte[81920];
-                using var stallCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                int received;
-                while (true)
-                {
-                    stallCancellation.CancelAfter(_readStallTimeout);
-                    try
-                    {
-                        received = await remote.ReadAsync(buffer, stallCancellation.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && stallCancellation.IsCancellationRequested)
-                    {
-                        throw new TimeoutException("The archive download stalled without receiving data.", ex);
-                    }
-                    finally
-                    {
-                        stallCancellation.CancelAfter(Timeout.InfiniteTimeSpan);
-                    }
+        return request;
+    }
 
-                    if (received == 0)
-                    {
-                        break;
-                    }
-
-                    await local.WriteAsync(buffer.AsMemory(0, received), cancellationToken).ConfigureAwait(false);
-                    read += received;
-                    if (watch.Elapsed - lastDispatch >= TimeSpan.FromMilliseconds(125))
-                    {
-                        lastDispatch = watch.Elapsed;
-                        Report();
-                    }
-                }
-                await local.FlushAsync(cancellationToken).ConfigureAwait(false);
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-            if (download.ExpectedBytes > 0 && Math.Abs(read - download.ExpectedBytes) > 1024)
-                throw new OnlineArchiveSizeException(download.ExpectedBytes, read);
-            ValidateResponse(partial, response.Content.Headers.ContentType?.MediaType);
-            Report();
-            cancellationToken.ThrowIfCancellationRequested();
-            string published = OnlineDownloadFilePolicy.MoveWithoutOverwrite(partial, Path.Combine(destination, name));
-            ownsPartial = false;
-            return new(published, read);
-        }
-        finally
-        {
-            if (ownsPartial)
-            {
-                try { File.Delete(partial); }
-                catch { /* Best effort: never delete an existing user's file. */ }
-            }
-        }
+    private static async Task<bool> IsAsNamedAsync(string file, string? md5, CancellationToken cancellationToken)
+    {
+        if (md5 is not { Length: 32 }) return true;
+        await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return Convert.ToHexString(await MD5.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)).Equals(md5, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void ValidateResponse(string file, string? mediaType)

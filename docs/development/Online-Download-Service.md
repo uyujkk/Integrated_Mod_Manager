@@ -12,8 +12,15 @@ opt4 是下载/在线拆分的第一小步，不重构页面、不改预设格�
 | WinUI adapter / 窗口适配 | Marshal progress to dispatcher, guard stale phase callbacks, localize byte counts/size errors and update task path / 切回界面线程、阻止旧阶段回调、语言显示、更新实际路径 |
 | Existing extraction/metadata path / 原解压与记录流程 | Supported-format decision, extraction validation, tracked source/preview/shortcut metadata and repository refresh / 格式判断、解压验证、来源预览快捷键记录、仓库刷新 |
 
-The service borrows the existing HttpClient; it neither creates new retry/auth rules nor disposes that client. No WinUI, localization, SQLite or game dependencies are introduced into Core.
-复用原 HttpClient，不引入新的重试/登录策略，也不释放借用客户端。Core 不依赖界面、翻译、SQLite 或游戏。
+The service borrows the existing HttpClient; it creates no authentication rules and does not dispose that client. No WinUI, localization, SQLite or game dependencies are introduced into Core.
+复用原 HttpClient，不引入新的登录策略，也不释放借用客户端。Core 不依赖界面、翻译、SQLite 或游戏。
+
+## Parts and going on / 分段与续传
+
+`ArchiveTransfer` does the transport since December 2026. A server that names its version of the file (ETag or date) and sends parts gets up to four connections for a file of 8 MB or more; the three extra ones come from a pool of four that all downloads share. Every request goes to the website's own address, so that a new connection may reach another file server. A connection that is silent for 5 seconds, or breaks, is replaced at the same place; six tries in a row without a byte end the download. A connection that is done takes half of what the slowest one still has to get. A server that refuses more connections keeps those it has. Without parts there is one connection and the old limit of 45 seconds.
+`UnfinishedDownload` writes down every 2 seconds what is missing, in `.imm-<hash of the address>.download.json` beside the data in the target folder. It is kept after a failure and when the app closes, and removed when the user cancels, clears the task, or a week later at the start. A file that came in pieces is checked against the MD5 of GameBanana; when it differs it is got again in one go.
+2026 年 12 月起由 `ArchiveTransfer` 传输：支持分段的服务器对 8 MB 以上的文件最多用四条连接，其中三条来自所有下载共用的四条；每次都请求网站地址，换连接时可能换到另一台文件服务器。连接静默 5 秒或断开时在原处换一条，连续六次没有数据才失败；先完成的连接接手最慢一段的一半；服务器拒绝更多连接时保留现有连接。不支持分段时仍为一条连接，沿用 45 秒上限。
+`UnfinishedDownload` 每 2 秒在目标文件夹的数据旁记录缺少的部分；失败和关闭软件时保留，取消、清除任务或满一周时删除。分段或续传得到的文件按 GameBanana 的 MD5 核对，不一致时重新完整下载一次。
 
 ## Preservation and fixes / 保留与修复
 
@@ -46,8 +53,8 @@ Run all tests in a fresh artifact directory using `scripts/test-all.ps1`. See [o
 - 用户选择目录的权限边界沿用原流程，不声称防止其他进程并发修改父目录或链接。
 - Cancellation is cooperative. Existing external archive tools and metadata requests are not newly made instantaneously cancellable. Cleanup can leave an owned temporary file if the OS denies removal.
 - 取消仍是协作式；本次没有把外部解压工具和元数据请求改成即时取消。系统拒绝删除时可能保留本次临时文件。
-- After success the caller owns the downloaded file and extraction cleanup. Existing extraction-failure behavior and archive security policies are unchanged. This is not malware scanning, quota enforcement, resumable download or integrity-by-hash verification.
-- 成功返回后由调用方负责下载文件及解压处理；不新增恶意代码扫描、配额、断点续传或哈希完整性验证。
+- After success the caller owns the downloaded file and extraction cleanup. Existing extraction-failure behavior and archive security policies are unchanged. This is not malware scanning or quota enforcement.
+- 成功返回后由调用方负责下载文件及解压处理；不新增恶意代码扫描或配额。
 - Real online downloads, auth/redirect/rate-limit behavior, visible progress/cancel timing, extraction destinations, installed badges and manual-file-picker behavior still need live checks in an isolated app.
 - 实际网站、跳转、限流、窗口进度取消、完整角色解压归类、安装标识和手选文件仍待实测。
 
