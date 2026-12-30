@@ -33,6 +33,9 @@ public sealed record PluginOption(string Id, IReadOnlyDictionary<string, string>
     /// <summary>About how it works, not about what it makes; kept apart as well.</summary>
     public bool Advanced { get; init; }
 
+    /// <summary>Shown, but cannot be chosen for now: its first value is used whatever was chosen before. The text says why.</summary>
+    public bool Unavailable { get; init; }
+
     /// <summary>The values with which it leaves the game's graphics card alone, so it may work while the game runs.</summary>
     public IReadOnlyCollection<string> BesideGame { get; init; } = [];
 }
@@ -67,7 +70,7 @@ public sealed partial record PluginInfo(string Id, Version Version, string Progr
         => [.. Items(action, "options").Select(item => new PluginOption(String(item, "id"), Texts(item, "name"), Texts(item, "text"),
                 [.. Items(item, "choices").Select(choice => (Value: String(choice, "value"), Name: Texts(choice, "name"))).Where(choice => ValuePattern().IsMatch(choice.Value) && choice.Name.Count > 0)])
             {
-                Repair = Is(item, "repair"), Advanced = Is(item, "advanced"),
+                Repair = Is(item, "repair"), Advanced = Is(item, "advanced"), Unavailable = Is(item, "unavailable"),
                 BesideGame = [.. Items(item, "choices").Where(choice => Is(choice, "besideGame")).Select(choice => String(choice, "value"))]
             })
             .Where(option => ValuePattern().IsMatch(option.Id) && option.Name.Count > 0 && option.Choices.Count > 1)];

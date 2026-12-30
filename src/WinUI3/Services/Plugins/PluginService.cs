@@ -145,7 +145,7 @@ internal sealed class PluginService(AppServices services)
 
     /// <summary>The value chosen for an option, else the plugin's own.</summary>
     public string ChoiceOf(PluginInfo plugin, PluginOption option)
-        => Choices.TryGetValue(plugin.Id + "/" + option.Id, out string? value) && option.Choices.Any(choice => choice.Value == value) ? value : option.Choices[0].Value;
+        => !option.Unavailable && Choices.TryGetValue(plugin.Id + "/" + option.Id, out string? value) && option.Choices.Any(choice => choice.Value == value) ? value : option.Choices[0].Value;
 
     private string[] ChosenFor(PluginInfo plugin, PluginAction action)
         => [.. action.Options.Select(option => (option, Value: ChoiceOf(plugin, option))).Where(chosen => chosen.Value != chosen.option.Choices[0].Value).Select(chosen => chosen.option.Id + "=" + chosen.Value)];

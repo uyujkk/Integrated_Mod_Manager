@@ -394,7 +394,7 @@ public sealed partial class ConvertPage : UserControl
         if (Converter is not { } converter) return;
         foreach (PluginOption option in converter.Action.Options)
         {
-            var box = new ComboBox { MinWidth = 150, VerticalAlignment = VerticalAlignment.Center };
+            var box = new ComboBox { MinWidth = 150, VerticalAlignment = VerticalAlignment.Center, IsEnabled = !option.Unavailable };
             foreach ((string value, IReadOnlyDictionary<string, string> name) in option.Choices) box.Items.Add(new ComboBoxItem { Content = Plugins.Text(name), Tag = value });
             box.SelectedIndex = option.Choices.ToList().FindIndex(choice => choice.Value == Plugins.ChoiceOf(converter.Plugin, option));
             box.SelectionChanged += (_, _) =>
@@ -423,7 +423,7 @@ public sealed partial class ConvertPage : UserControl
     {
         AutomationProperties.SetAutomationId(control, id);
         AutomationProperties.SetName(control, name);
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap } } };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, Style = control.IsEnabled ? null : (Style)Application.Current.Resources["DisabledTextStyle"] } } };
         if (text.Length > 0) words.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources["CaptionTextStyle"], TextWrapping = TextWrapping.Wrap });
         var row = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { words, control } };
         Grid.SetColumn(control, 1);

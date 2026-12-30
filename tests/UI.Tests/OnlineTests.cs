@@ -41,6 +41,20 @@ public sealed class OnlineTests
     }
 
     // The page keeps hidden copies of some names (the other view's template); this is the one on screen.
+    /// <summary>Opens a Mod's details with the mouse. A click while the list is still being filled is lost, so it is repeated.</summary>
+    internal static void OpenDetails(AppSession app, string mod)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool IsOpen() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == mod;
+        while (!IsOpen())
+        {
+            if (watch.Elapsed > TimeSpan.FromSeconds(30)) throw new TimeoutException("the details of " + mod);
+            try { Mouse.Click(Visible(app, mod).GetClickablePoint()); }
+            catch (FlaUI.Core.Exceptions.NoClickablePointException) { }
+            for (int wait = 0; wait < 15 && !IsOpen(); wait++) Thread.Sleep(200);
+        }
+    }
+
     internal static AutomationElement Visible(AppSession app, string name)
     {
         var watch = Stopwatch.StartNew();

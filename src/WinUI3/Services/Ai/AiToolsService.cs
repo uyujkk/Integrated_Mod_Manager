@@ -118,7 +118,7 @@ internal sealed class AiToolsService(AppServices services)
             converter = plugins.Text(plugin.Name), version = plugin.Version.ToString(),
             options = action.Options.Select(option => new
             {
-                id = option.Id, name = plugins.Text(option.Name), about = plugins.Text(option.Text), onlyForRepair = option.Repair, current = plugins.ChoiceOf(plugin, option),
+                id = option.Id, name = plugins.Text(option.Name), about = plugins.Text(option.Text), onlyForRepair = option.Repair, available = !option.Unavailable, current = plugins.ChoiceOf(plugin, option),
                 values = option.Choices.ToDictionary(choice => choice.Value, choice => plugins.Text(choice.Name))
             }),
             running = plugins.Job is { IsOver: false } job ? Brief(job) : null, waiting = plugins.Waiting.Select(Brief), ended = plugins.Ended.Take(20).Select(Brief),
@@ -199,6 +199,7 @@ internal sealed class AiToolsService(AppServices services)
             foreach (JsonProperty given in options.EnumerateObject())
             {
                 PluginOption option = action.Options.FirstOrDefault(item => item.Id == given.Name) ?? throw new ArgumentException($"There is no option {given.Name}.");
+                if (option.Unavailable) throw new ArgumentException($"{given.Name} is not available at present.");
                 string value = given.Value.ValueKind == JsonValueKind.String ? given.Value.GetString()! : string.Empty;
                 if (option.Choices.All(choice => choice.Value != value)) throw new ArgumentException($"{given.Name} must be one of {string.Join(", ", option.Choices.Select(choice => choice.Value))}.");
                 chosen[given.Name] = value;

@@ -64,9 +64,10 @@ public sealed class PluginTests : IDisposable
     public void AnOptionSaysWhereItBelongsAndWhetherTheGameMayRun()
     {
         const string yes = "\"name\": {\"en-US\": \"Yes\"}", options = "\"options\": [{\"id\": \"care\", " + yes + ", \"repair\": true, \"choices\": [{\"value\": \"usual\", " + yes + "}, {\"value\": \"careful\", " + yes + "}]}, "
-            + "{\"id\": \"spare\", " + yes + ", \"advanced\": true, \"choices\": [{\"value\": \"on\", \"besideGame\": true, " + yes + "}, {\"value\": \"off\", \"besideGame\": \"true\", " + yes + "}]}]";
+            + "{\"id\": \"spare\", " + yes + ", \"advanced\": true, \"choices\": [{\"value\": \"on\", \"besideGame\": true, " + yes + "}, {\"value\": \"off\", \"besideGame\": \"true\", " + yes + "}]}, "
+            + "{\"id\": \"later\", " + yes + ", \"advanced\": true, \"unavailable\": true, \"choices\": [{\"value\": \"off\", " + yes + "}, {\"value\": \"on\", " + yes + "}]}]";
         PluginAction action = PluginInfo.Parse(Json(Manifest().Replace("\"to\": \"eff\",", "\"to\": \"eff\", " + options + ",", StringComparison.Ordinal)))!.Actions[0];
-        Assert.Equal([(true, false), (false, true)], action.Options.Select(option => (option.Repair, option.Advanced)));
+        Assert.Equal([(true, false, false), (false, true, false), (false, true, true)], action.Options.Select(option => (option.Repair, option.Advanced, option.Unavailable)));
         // Without a word about it the first value counts.
         Assert.True(action.RunsBesideGame([]));
         Assert.True(action.RunsBesideGame(["care=careful", "spare=on"]));

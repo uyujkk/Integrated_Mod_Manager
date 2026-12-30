@@ -371,8 +371,7 @@ public sealed class EffRepositoryTests
         AppSession.Invoke(app.Find("OnlineEffZoneButton"));
         WaitUntil(() => Tags().Contains("EFMI"), "the whole list again");
 
-        FlaUI.Core.Input.Mouse.Click(OnlineTests.Visible(app, "Sample Mod 01").GetClickablePoint());
-        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == "Sample Mod 01", "the details");
+        OnlineTests.OpenDetails(app, "Sample Mod 01");
         WaitUntil(() => app.Find("OnlineDetailPaneStatusTextBlock").Name.Contains(app.Text("Eff.TagEff"), StringComparison.Ordinal), "the loader in the details");
         AppSession.Invoke(app.Find("DownloadOnlineDetailButton"));
         app.FindByName(app.Text("Eff.DownloadTitleEff"), TimeSpan.FromSeconds(10));

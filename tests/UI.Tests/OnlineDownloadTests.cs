@@ -64,9 +64,7 @@ public sealed class OnlineDownloadTests
     {
         using AppSession app = Start("online");
         app.Resize(1400, 900);
-        Mouse.Click(Visible(app, "Sample Mod 01").GetClickablePoint());
-        WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == "Sample Mod 01",
-            "details for Sample Mod 01");
+        OnlineTests.OpenDetails(app, "Sample Mod 01");
 
         AppSession.Invoke(app.Find("DownloadOnlineDetailButton"));
         // The download location dialog preselects the character's new folder.

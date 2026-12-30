@@ -83,6 +83,10 @@ public sealed class PluginTests
                 {
                     ["id"] = "spare", ["advanced"] = true, ["name"] = new JsonObject { ["en-US"] = "Leave the graphics card alone" },
                     ["choices"] = new JsonArray(new JsonObject { ["value"] = "off", ["name"] = new JsonObject { ["en-US"] = "Off" } }, new JsonObject { ["value"] = "on", ["besideGame"] = true, ["name"] = new JsonObject { ["en-US"] = "On" } })
+                }, new JsonObject
+                {
+                    ["id"] = "later", ["advanced"] = true, ["unavailable"] = true, ["name"] = new JsonObject { ["en-US"] = "Not yet" }, ["text"] = new JsonObject { ["en-US"] = "Cannot be chosen for now." },
+                    ["choices"] = new JsonArray(new JsonObject { ["value"] = "off", ["name"] = new JsonObject { ["en-US"] = "Off" } }, new JsonObject { ["value"] = "on", ["name"] = new JsonObject { ["en-US"] = "On" } })
                 }) })
         };
         using (ZipArchive zip = ZipFile.Open(package, ZipArchiveMode.Create))
@@ -511,11 +515,7 @@ public sealed class PluginTests
         File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "tool"), "x");
         Start(app);
         app.Resize(1400, 900);
-        void Open(string mod)
-        {
-            Mouse.Click(OnlineTests.Visible(app, mod).GetClickablePoint());
-            WaitUntil(() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OnlineDetailPaneTitleTextBlock"))?.Name == mod, "the details of " + mod);
-        }
+        void Open(string mod) => OnlineTests.OpenDetails(app, mod);
         AutomationElement? Convert() => app.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("ConvertOnlineDetailButton"));
         string originals = Path.Combine(app.TestData, "ModRepository");
         string[] Folders(string root) => [.. Directory.EnumerateDirectories(root).Where(path => Path.GetFileName(path).StartsWith("Sample Hero", StringComparison.Ordinal))
@@ -556,7 +556,7 @@ public sealed class PluginTests
     [Fact]
     public void AConversionWaitsForTheGameUnlessItLeavesTheCardAlone()
     {
-        using AppSession app = WithBothLoaders(out string library);
+        using AppSession app = WithBothLoaders(out string library, shell => shell["PluginChoices"] = new JsonObject { [Id + "/later"] = "on" });
         InstallFiles(app);
         string data = Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, hold = Path.Combine(data, "hold"), game = Path.Combine(app.Root, "Endfield.exe"),
             made = Path.Combine(library, "TestCharacter", "TestModB");
@@ -593,6 +593,11 @@ public sealed class PluginTests
         advanced.Patterns.ExpandCollapse.Pattern.Expand();
         AutomationElement choice = app.Find("ConvertOption_spare", TimeSpan.FromSeconds(5));
         AppSession.ScrollIntoView(choice);
+        // One that is not available is there, but not to be chosen; what was chosen before does not count.
+        AutomationElement later = app.Find("ConvertOption_later");
+        Assert.False(later.IsEnabled);
+        Assert.Equal("Off", later.AsComboBox().SelectedItem?.Name);
+        Assert.DoesNotContain("later", File.ReadAllText(Path.Combine(made, ".imm-plugin.json")), StringComparison.Ordinal);
         choice.AsComboBox().Select("On");
         app.WaitForSaved(saved => saved.ToJsonString().Contains("test-plugin/spare", StringComparison.Ordinal), "The choice should be saved");
         app.Capture("convert-advanced");
