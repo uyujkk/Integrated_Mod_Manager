@@ -56,11 +56,14 @@ jobs:
             $first = '.SmokeTests.', '.OnlineTests.', '.GameBananaPageTests.', '.OnlineFilterTests.', '.OverlayCombinationTests.', '.OverlayRefreshTests.', '.OverlayTwoKeysTests.'
             $second = '.DiscoverabilityTests.', '.PageHostTests.', '.StateSlotTests.', '.ShortcutActionTests.', '.CombinationPresetTests.'
             $third = '.OverlayAutomaticShuffleTests.', '.OverlayTimedShuffleTests.', '.OverlayToggleTests.', '.OutfitTests.'
+            $fourth = '.OverlayWheelTests.', '.PluginTests.', '.OverlayTests.', '.EffRepositoryTests.', '.SmallWindowTests.', '.OverlayHotkeyTests.'
+            # The last part has every other class, new ones too: move some out when it comes near the time limit below.
             @(
-              @{ id = 'part1'; name = 'part 1 of 4'; filter = ($first | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
-              @{ id = 'part2'; name = 'part 2 of 4'; filter = ($second | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
-              @{ id = 'part3'; name = 'part 3 of 4'; filter = ($third | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
-              @{ id = 'part4'; name = 'part 4 of 4'; filter = ($first + $second + $third | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&' }
+              @{ id = 'part1'; name = 'part 1 of 5'; filter = ($first | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part2'; name = 'part 2 of 5'; filter = ($second | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part3'; name = 'part 3 of 5'; filter = ($third | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part4'; name = 'part 4 of 5'; filter = ($fourth | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' },
+              @{ id = 'part5'; name = 'part 5 of 5'; filter = ($first + $second + $third + $fourth | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&' }
             )
           }
           # Built item by item: ConvertTo-Json turns a list of one into a single object.
