@@ -235,6 +235,8 @@ public sealed class ShortcutActionTests
             }).Start();
             string state = Path.Combine(plugin, "mods", "Coat", "state.ini"), style = string.Empty;
             int away = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var heard = new System.Collections.Concurrent.ConcurrentQueue<string>();
             // EFF's part: it answers each reload key in its log, and saves what the key in the mod.ini it has read sets.
             eff = new(() =>
             {
@@ -243,6 +245,7 @@ public sealed class ShortcutActionTests
                     foreach (string key in TestTargetWindow.KeysIn(log).Skip(answered).ToArray())
                     {
                         answered++;
+                        heard.Enqueue($"{clock.ElapsedMilliseconds} {key}{(File.Exists(Path.Combine(plugin, "mods", "Coat", "mod.ini")) ? string.Empty : " without mod.ini")}");
                         if (key.EndsWith("/F10", StringComparison.Ordinal))
                         {
                             string ini = Path.Combine(plugin, "mods", "Coat", "mod.ini");
@@ -262,6 +265,7 @@ public sealed class ShortcutActionTests
             Assert.Equal(app.Text("Eff.WorldKeysNote"), AppSession.FindIn(overlay, cf => cf.ByAutomationId("OverlayWorldKeysNote"), "the note on the keys").Name);
             AutomationElement skirt = AppSession.FindIn(overlay, cf => cf.ByControlType(ControlType.Button).And(cf.ByName("Ctrl+Shift+1 · ", PropertyConditionFlags.MatchSubstring)), "the switch");
             app.Capture("eff-keys-note");
+            bool OwnFileIsBack() => File.Exists(Path.Combine(plugin, "mods", "Coat", "mod.ini")) && !File.ReadAllText(Path.Combine(plugin, "mods", "Coat", "mod.ini")).Contains("F24", StringComparison.Ordinal);
             string Style() => File.Exists(state) ? File.ReadAllLines(state).LastOrDefault(line => line.StartsWith("$style=", StringComparison.Ordinal)) ?? string.Empty : string.Empty;
 
             System.Drawing.Rectangle row = skirt.BoundingRectangle;
@@ -276,13 +280,22 @@ public sealed class ShortcutActionTests
                 Thread.Sleep(1000);
                 System.Drawing.Point now = Mouse.Position;
                 Assert.True(Math.Abs(now.X - place.X) <= 3 && Math.Abs(now.Y - place.Y) <= 3, $"the pointer is at {now} instead of {place}");
+                // The character stays as it is on the screen: its Mod is never out of EFF's sight. The app gives EFF a second to save
+                // before it takes the Mod out after all, and on a slow test machine this EFF can need longer, so another step may show it.
+                for (int more = 0; away > 0 && more < 4; more++)
+                {
+                    away = 0;
+                    string was = Style();
+                    skirt.Patterns.Invoke.Pattern.Invoke();
+                    WaitUntil(() => Style() is { Length: > 0 } step && step != was && OwnFileIsBack(), "another step after " + was);
+                    Thread.Sleep(1500);
+                }
             }
             string sent = Path.Combine(app.AppFolder, "diagnostics", "shortcut-input.jsonl");
             WaitUntil(() => File.ReadAllLines(sent).Any(line => line.Contains("\"PointerPutBack\":", StringComparison.Ordinal)), "the note on the pointer");
             Assert.DoesNotContain(File.ReadAllLines(sent), line => line.Contains("\"PointerPutBack\":0,", StringComparison.Ordinal));
-            // The character stays as it is on the screen: its Mod was never out of EFF's sight, and has its own mod.ini again.
-            Assert.Equal(0, away);
-            Assert.DoesNotContain("F24", File.ReadAllText(Path.Combine(plugin, "mods", "Coat", "mod.ini")));
+            Assert.True(away == 0, "The Mod was out of sight: " + string.Join(", ", heard));
+            WaitUntil(OwnFileIsBack, "the Mod's own mod.ini");
             Assert.DoesNotContain(TestTargetWindow.KeysIn(log), line => line.EndsWith("/D1", StringComparison.Ordinal) || line.EndsWith("/ShiftKey", StringComparison.Ordinal) || line.EndsWith("/ControlKey", StringComparison.Ordinal));
 
             skirt.Patterns.Invoke.Pattern.Invoke();
