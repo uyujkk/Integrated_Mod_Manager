@@ -25,7 +25,8 @@ public sealed class AppSession : IDisposable
     // The app shows its what's-new dialog once per feature set; a configured session has seen it.
     private static readonly Lazy<string> WhatsNewFeatureSet = new(() => System.Text.RegularExpressions.Regex.Match(
         File.ReadAllText(Path.Combine(RepositoryRoot.Value, "src", "WinUI3", "MainWindow.WhatsNew.cs")), "WhatsNewFeatureSet = \"([^\"]+)\"").Groups[1].Value);
-    private readonly UIA3Automation _automation = new();
+    // By default a window whose thread is busy for 2 seconds fails the query that reaches it first; a slow runner needs longer.
+    private readonly UIA3Automation _automation = new() { ConnectionTimeout = TimeSpan.FromSeconds(20) };
     private Application? _application;
 
     // UI Automation gives screen positions in physical pixels. On a display scaled above 100 % a DPI-unaware test process
