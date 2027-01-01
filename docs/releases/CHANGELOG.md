@@ -6,6 +6,12 @@
 
 This document records version changes in Integrated Mod Manager. Unpublished versions are marked separately.
 
+## v5.2.1（正式版 / Stable）
+
+在 EFF 仓库中下载 EFMI Mod 会自动转换为 EFF，选择文件和批量下载也是如此，不再另设按钮（需要转换插件）。修复切换仓库后，仓库页顶部的仓库名、“EFF / EFMI”菜单和 EFF 提示不刷新的问题。切换页面时旧页面淡出、新页面同时柔和升起，导航的选中条改为平滑滑动，并遵循“减少动态效果”设置。中文文档改用中文界面的截图。
+
+In an EFF repository, a download of an EFMI Mod is converted to EFF by itself, also with Select File and in a batch, without a second button (needs the conversion plugin). Fixes the header of the Repositories page, which kept the name, the EFF / EFMI menu and the EFF notice of the previous repository after a switch. When pages change, the old one fades out while the new one rises gently, and the selection bar of the navigation glides; both follow Reduce motion. The Chinese documents now show the Chinese interface.
+
 ## v5.2.0（正式版 / Stable）
 
 在线页可以把 EFMI Mod 一键下载并转换为 EFF，旧版插件转换的 Mod 可以批量重新转换并替换。大文件分段下载，连接停滞时自动更换，中断后从原处继续。给画面里的角色切换 EFF 预设时不再重建模型，角色不再消失（#310）。设置里新增“存储空间”，显示并清理备份和缓存。需要显卡的转换会等待游戏退出。批量重新转换和游戏运行时转换需要插件 0.4.0。

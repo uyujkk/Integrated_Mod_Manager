@@ -73,8 +73,8 @@ Core tests verify 100-Mod/100-value plans, encoding preservation, strict matchin
 
 ### 5.1 and 5.2 maintainer checklist / 5.1 和 5.2 维护者清单
 
-What only the real game or the live servers can confirm. Details are in the verification records of [5.1.0](../verification/v5.1.0.md), [5.1.1](../verification/v5.1.1.md) and [5.2.0](../verification/v5.2.0.md).
-只能在真实游戏或真实服务器上确认的项目，详情见 [5.1.0](../verification/v5.1.0.md)、[5.1.1](../verification/v5.1.1.md) 和 [5.2.0](../verification/v5.2.0.md) 的验证记录。
+What only the real game or the live servers can confirm. Details are in the verification records of [5.1.0](../verification/v5.1.0.md), [5.1.1](../verification/v5.1.1.md), [5.2.0](../verification/v5.2.0.md) and [5.2.1](../verification/v5.2.1.md).
+只能在真实游戏或真实服务器上确认的项目，详情见 [5.1.0](../verification/v5.1.0.md)、[5.1.1](../verification/v5.1.1.md)、[5.2.0](../verification/v5.2.0.md) 和 [5.2.1](../verification/v5.2.1.md) 的验证记录。
 
 | Check / 操作 | Expected / 预期 | Status / 状态 |
 | --- | --- | --- |
@@ -87,6 +87,7 @@ What only the real game or the live servers can confirm. Details are in the veri
 | Several Mods made of one folder / 一个文件夹转换出的多个 Mod | Each looks right on its own / 每个 Mod 单独启用时外观正常 | Pending / 待验证 |
 | Mods converted again and replaced in bulk / 批量重新转换并替换的 Mod | They look right and keep their switches and saved values / 外观正常，开关和保存的参数保留 | Pending / 待验证 |
 | Convert while the game runs, textures on the integrated graphics or CPU / 游戏运行时转换，用核显或 CPU 压缩贴图 | The game stays smooth and the result is the same / 游戏保持流畅，转换结果相同 | Pending; checked only without the game running / 待验证，只在游戏未运行时核对过 |
+| Download an EFMI Mod in the EFF repository / 在 EFF 仓库中下载 EFMI Mod | One button; the Mod is converted right after the download / 只有一个按钮，下载后自动转换 | Pending with the live site; passed with sample data / 待用真实网站验证，示例数据已通过 |
 | Large download with a stalled connection / 大文件下载时连接停住 | It goes on by itself and the file is whole / 自动恢复，文件完整 | Passed 2026-12-30 on GameBanana / 2026-12-30 在 GameBanana 上通过 |
 | Update from 5.1.1 in the app / 在软件内从 5.1.1 更新 | 5.2.0 is found, installed and started / 找到 5.2.0，安装并重新启动 | Passed 2026-12-30 with the published packages / 2026-12-30 用公开发布的安装包通过 |
 | Download for a character without a folder / 下载没有文件夹的角色的 Mod | The new folder is named like most others and holds the Mod / 按多数文件夹的语言命名，Mod 放在其中 | Passed 2026-12-28 with the live site / 已用真实网站确认 |
