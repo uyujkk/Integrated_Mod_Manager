@@ -1,8 +1,36 @@
 # Homepage screenshots / 主页截图
 
+## 5.2.0 pages, overlay and wheel / 5.2.0 各页面、浮窗和轮盘
+
+The homepage, both READMEs, the guides and the wiki use this set. 主页、两份 README、手册和 Wiki 都使用这一组。
+
+| File | Surface |
+| --- | --- |
+| `dashboard-v5.2.0.png` | Dashboard with the navigation opened: First steps (three of five done), the active repository and quick actions |
+| `repository-v5.2.0.png` | Mod workspace of the EFMI repository: All characters, three sample characters, the four Mods of one of them and the details of `Summer dress` |
+| `repository-covers-v5.2.0.png` | Covers with All characters chosen, small pictures |
+| `loader-menu-v5.2.0.png` | The EFF menu of the EFF repository, cropped (1292 × 451) |
+| `state-slots-v5.2.0.png` | State Slots tab cropped from the Mod workspace (660 × 1026): the Everyday slot marked current and its two values |
+| `combination-presets-v5.2.0.png` | Combination presets: three sample presets, the selected one's Mods and value counts, Save & Restore |
+| `convert-v5.2.0.png` | Convert page: one Mod being converted, two waiting, the step, the log and the options |
+| `convert-renew-v5.2.0.png` | Convert page with the Can be renewed filter, Advanced settings opened, and the versions of what the conversion uses |
+| `plugins-v5.2.0.png` | Plugins page with the converter installed, cropped below its card (2374 × 520) |
+| `online-v5.2.0.png`, `online-details-v5.2.0.png` | Online page in sample mode, and with the details of "Sample Mod 02", an EFMI Mod with Download and Convert to EFF |
+| `shortcut-panel-v5.2.0.png` | Shortcuts page: the Mod, window and input cards, the status bar and the folded cards below |
+| `updates-v5.2.0.png`, `updates-downloads-v5.2.0.png`, `updates-recovery-v5.2.0.png` | Updates page after a check with one update, download history, install and recovery |
+| `settings-v5.2.0.png` | Settings page |
+| `settings-storage-v5.2.0.png` | Storage in the settings, cropped (1508 × 700) |
+| `feature-search-v5.2.0.png`, `feature-search-results-v5.2.0.png` | The search (Ctrl+K) in its detailed style, and after typing "slot", cropped to the search panel (1229 × 845) |
+| `overlay-mods-v5.2.0.png` | The overlay's Mods page in the Industrial style (666 × 1256) |
+| `overlay-wheel-v5.2.0.png` | The selection wheel in the Industrial style (970 × 970): a Mod marked, with its presets at the rim |
+
+Taken from the screen on 2026-12-31 with the published v5.2.0 package (`fdde239`) in a private copy at `G:\IMM-Demo-5.2`, so the only paths shown belong to that folder. Window 1600 × 920 DIP at 150% scaling, trimmed by 4 physical pixels on every side (2374 × 1363), dark theme, English UI. A temporary UI test made the data and opened each page; it is not part of the repository. The characters, Mods, outfits, presets, download history and the sizes under Storage are made up, the Mods' pictures are the ones of `tests/TestData/OnlineFixtures`, the game folder holds only empty files and a stand-in for `eff.dll`, and the scene behind the overlay and the wheel is drawn by the test. The Online page answers from the same samples; the names in its character column are the app's own list of Endfield operators, with sample portraits. The plugin's description and version are the real 0.4.0; a small program answers in its place with made-up progress, so nothing was converted. The EFF repository was opened by a restart, because after switching repositories 5.2.0 still shows the other loader's name at the top of the page. The windows take their tint from the desktop's wallpaper, which changed between two pictures. No game, loader, real Mod or network request was used.
+
+2026-12-31 用公开的 v5.2.0 正式包（`fdde239`）在独立副本 `G:\IMM-Demo-5.2` 中从屏幕截取，画面里的路径只属于这个文件夹。窗口 1600 × 920 DIP、150% 缩放，四边各裁掉 4 个物理像素（2374 × 1363），深色主题、英文界面。数据由临时界面测试生成，每个页面也由它打开，这个测试不在仓库里。角色、Mod、搭配、预设、下载记录和“存储空间”里的大小都是编的；Mod 图片来自 `tests/TestData/OnlineFixtures`；游戏文件夹里只有空文件和一个代替 `eff.dll` 的文件；浮窗和轮盘背后的场景由测试绘制。在线页也用这些样例回答；角色栏里的名字是软件自带的终末地干员名单，头像是样例。插件的说明和版本取自真实的 0.4.0，运行的是一个只回答进度的小程序，没有真正转换。EFF 仓库是重启后打开的，因为 5.2.0 切换仓库后，页面顶部仍显示另一种加载方式的名称。窗口的底色来自桌面壁纸，拍摄途中壁纸换过。没有用到游戏、加载器、真实 Mod 或网络请求。
+
 ## 5.0.0 pages, overlay and wheel / 5.0.0 各页面、浮窗和轮盘
 
-The homepage, both READMEs and the guides use this set. 主页、两份 README 和手册都使用这一组。
+The homepage, both READMEs and the guides used this set until 5.2.0; the wiki's 5.0.0 pages still do. 5.2.0 之前，主页、两份 README 和手册使用这一组；Wiki 的 5.0.0 页面仍在使用。
 
 | File | Surface |
 | --- | --- |

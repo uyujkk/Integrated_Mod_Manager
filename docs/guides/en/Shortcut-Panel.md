@@ -4,7 +4,7 @@
 
 The Shortcuts page reads the `[Key…]` bindings in a Mod's INI files and sends the matching key to the game when you click a button, so you don't have to remember shortcuts or own a numeric keypad. The always-on-top overlay works over the game: switch Mods, save presets, hot-switch state slots, and follow the character currently on the field.
 
-![Shortcuts page: the Mod, window and input cards, the status bar and two key-cap bindings](../../assets/screenshots/shortcut-panel-v5.0.0.png)
+![Shortcuts page: the Mod, window and input cards, the status bar, and the folded cards for key bindings, the overlay, more hotkeys, its appearance and state slots](../../assets/screenshots/shortcut-panel-v5.2.0.png)
 
 ## Getting started
 
@@ -19,7 +19,7 @@ The page is one column of cards. At the top are the Mod, the target game window 
 
 ## Overlay
 
-<img src="../../assets/screenshots/overlay-mods-v5.0.0.png" width="300" alt="Overlay, Mods page: the Mod, the game window, sending and character recognition; the tabs Mods, Presets and Keys; outfits, undo, previous and next; the character's Mods with their pictures">
+<img src="../../assets/screenshots/overlay-mods-v5.2.0.png" width="300" alt="Overlay, Mods page: the Mod, the game window, sending and character recognition; the tabs Mods, Presets and Keys; outfits, undo, previous and next; the character's Mods with their pictures">
 
 - Click **Open** in the header of **In-game overlay**, or use the global hotkey **Ctrl + Alt + K** (default). The hotkey can be changed or disabled on the same card. **✕** hides the overlay; its tooltip names the hotkey.
 - The overlay never takes focus, so the game stays in the foreground after you click.
@@ -84,7 +84,7 @@ The overlay supports windowed and borderless full-screen modes; whether it shows
 
 One key shows and hides the overlay; the other, held down, brings up the **selection wheel**, which switches Mods without the overlay. Both are set under **In-game overlay** on the Shortcuts page.
 
-<img src="../../assets/screenshots/overlay-wheel-v5.0.0.png" width="420" alt="Selection wheel over a game: Mods and outfits of the character around the middle, one of them marked, small pictures at the rim for the presets of a Mod">
+<img src="../../assets/screenshots/overlay-wheel-v5.2.0.png" width="420" alt="Selection wheel over a game: Mods and outfits of the character around the middle, one of them marked, small pictures at the rim for the presets of a Mod">
 
 - **Use a suggested key** gives the wheel Alt with a letter the left hand reaches. It avoids letters that enabled Mods use, the keys of the overlay and of other actions, and keys another program holds; when nothing suitable is free, you are asked to record one. You can change or clear it any time.
 - **Side buttons of the mouse** can be set for the wheel, for **Show/hide the overlay in the game** and for the actions below, alone or with Ctrl, Alt or Shift: one held for the wheel and the other for the overlay, for example. They work only while the chosen game window is in front. The game gets the button too; if it does something there, clear it in the game's settings. When the game runs as administrator, the manager must as well.

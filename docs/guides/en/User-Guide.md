@@ -27,7 +27,7 @@ The left navigation contains, from top to bottom:
 | Plugins | Optional extras to install, update and remove; the app works the same without them |
 | Settings | Language, theme, density, motion, repository online categories, app updates and diagnostics |
 
-![Dashboard: the First steps card at the top (three of five done), the active repository and quick actions](../../assets/screenshots/dashboard-v5.0.0.png)
+![Dashboard with the navigation opened: the First steps card at the top (three of five done), the active repository and quick actions](../../assets/screenshots/dashboard-v5.2.0.png)
 
 The navigation starts folded to its icons. On wide windows the button at its top opens and folds it, and the choice is saved; narrow windows always use the icons.
 
@@ -110,12 +110,14 @@ While a repository isn't set up, the Repositories page shows a **Get started** c
 
 ### 4.3 Deploying and removing
 
-![Repositories page: the character list; the selected character's Mod card with rename, open folder, delete and Several at once in its heading; the selected Mod's details and deploy button on the right](../../assets/screenshots/repository-v5.0.0.png)
+![Repositories page: the character list with All characters on top; the selected character's Mod card with rename, open folder, delete and Several at once in its heading; the selected Mod's details and deploy button on the right; the EFMI menu in the bar above](../../assets/screenshots/repository-v5.2.0.png)
 
 - Switch between Files, Covers and Presets at the top; switching views never deploys Mods. In Covers, the button right of the search box chooses small, medium or large pictures.
 - **All characters**, at the top of the character column, lists the Mods of every character together, each with its character's name. "1/3" after a character means that one of three Mods is enabled.
 - Endfield repositories have an **EFF** or **EFMI** menu at the top: install and update EFF, check the Mods, open the game's Mod folder, choose copies or links, convert, and go to the repository of the other loader.
 - Each Mod row shows a thumbnail, the name, tags, the number of key bindings, size and deploy state. **All Mods / Deployed only / Not deployed** above the list filter by deploy state; the search box filters by name.
+
+![Covers with All characters chosen: small pictures of all sample Mods, each with its character's name, size and deploy state](../../assets/screenshots/repository-covers-v5.2.0.png)
 - Single-click only selects a Mod and refreshes its preview, information, shortcuts and deployment state. Wide windows show details inline; narrow windows use Details. When a search or filter hides the selected Mod, the first visible Mod is selected instead.
 - Double-click a Mod or use the deployment button at the bottom of Details to toggle it: a missing target folder is deployed, an existing same-named folder is removed. When deploying replaces another Mod of the same character, the hint at the bottom of Details names it.
 - Right-click a Mod to deploy or remove it, open its folder, edit tags or delete it. Deleting removes the source Mod from the library after a confirmation, together with its links in the loader folder; when those links can't be checked, the Mod is not deleted and the dialog says why.
@@ -188,6 +190,8 @@ EFF and EFMI use different Mod formats. Keep your EFMI repository and choose **E
 
 **Checking Mods.** **Check EFF Mods** in the **EFF** menu finds EFMI Mods, older formats, missing dependencies and Mods EFF left out. The full check downloads the EFF author's tools once, after asking.
 
+<img src="../../assets/screenshots/loader-menu-v5.2.0.png" width="640" alt="The EFF menu of an Endfield EFF repository: the installed version and that Mods are copied, set up EFF, check EFF Mods, open the game's Mod folder, choose copies or links, convert, and go to the EFMI repository">
+
 To convert older EFMI Mods, follow these steps.
 
 1. Install **EFMI Mods to EFF** on the **Plugins** page. The side bar then shows **Convert** while an Endfield repository is chosen.
@@ -196,11 +200,15 @@ To convert older EFMI Mods, follow these steps.
 4. Check the results under the same character in the EFF repository. IMM keeps the originals and leaves new Mods disabled. Check any missing switches or parts before using the result. A batch skips existing folders with the same name, even with one box checked. To convert one again, use the right-click action, which asks whether to replace it or to save another copy.
 5. A folder that holds several separate Mods gives one result for each, named "folder - Mod". Mods put together from modules are not supported yet. An add-on without its main part cannot be converted either; the message names what is missing.
 
+![Convert page: the EFMI Mods of all sample characters with check boxes, one being converted and two waiting; on the right its step, time and log with Stop and Stop all, and the options below](../../assets/screenshots/convert-v5.2.0.png)
+
 **Renewing converted Mods**: after an update of the plugin, Mods that an earlier version converted are marked *Can be renewed*. Choose **Can be renewed** in the filter of the Convert page, select all and press **Convert again and replace** to bring them new features and fixes at once. The current options are used. The new one keeps the folder, the names, keys and defaults of the switches, the values saved in the game and the previews; switches that could not be kept are named. The earlier one is backed up first. A Mod that is enabled as a copy is copied again, and an enabled Mod is replaced only once the game is closed. For the Mods under *Not converted yet* and *All*, the option **Mods that were converted before** says whether to skip, to replace or to save another copy. A Mod of the same name from elsewhere is never replaced.
 
 **Download and convert**: once the plugin is installed, the details of an EFMI Mod on the Online page have **Download and Convert to EFF**, as do its right-click menu and the **Select File** window. The Mod is downloaded into the EFMI repository and then converted into the EFF one. A file that is in the EFMI repository already is converted without another download. For a batch, tick **Convert to EFF after the download**.
 
 **Converting while the game runs**: compressing textures is heavy work, and the game has stopped responding while its own graphics card did it. So **Compress textures on integrated graphics or CPU** under *Advanced settings* is on by default: it uses the integrated graphics, or the CPU where there is none, and leaves the graphics card alone, so Mods can be converted while the game runs. With the option off, or with an older plugin that does not have it, a conversion waits and starts by itself once the game is closed. One that is running when the game starts stops, and begins again after the game.
+
+![Convert page with the Can be renewed filter: a Mod an earlier plugin converted; on the right Advanced settings with Compress textures on integrated graphics or CPU turned on and Physics not available, the AI assistant, and what the conversion uses with versions](../../assets/screenshots/convert-renew-v5.2.0.png)
 
 **Physics** is shown in grey under *Advanced settings* and cannot be chosen for now. A Mod with physics can make the game stop responding; this has been reported to the author of EFF ([EFF #40](https://github.com/ssice-a/EFF/issues/40)).
 
@@ -220,7 +228,7 @@ Removing the plugin from **Plugins** removes its downloaded tools and keeps conv
 
 Select a Mod and open the **State Slots** tab to save the Mod's current `global persist` values as named slots, several per Mod. You can also write a slot as the Mod's defaults, import a variant file, snapshot the whole `d3dx_user.ini`, and hot-apply while the game runs. See [State slots](./State-Slots.md).
 
-<img src="../../assets/screenshots/state-slots-v5.0.0.png" width="300" alt="State Slots tab: the loader parameter file, the selected Everyday slot with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
+<img src="../../assets/screenshots/state-slots-v5.2.0.png" width="300" alt="State Slots tab: the loader parameter file, the selected Everyday slot with its update and rename buttons, its two saved values, Save Slot, Delete Slot and Restore Loader State">
 
 The two buttons beside the slot list update the selected slot with the current values and rename it. Every Mod gets a **Default** slot with its original defaults; restoring it reads what the Mod declares now, so it follows Mod updates. When you save a slot, the Mod menu's open state, page and position are left out by default, and the main window lists them so you can keep any. A selected slot can have a picture (captured from the game, an image file, or cleared) that shows in the overlay and in restore dialogs.
 
@@ -242,7 +250,7 @@ The Online page browses GameBanana by character, with favorite characters and au
 
 Every card has three buttons on the right: **Save for later** (a clock), open page and download; the bottom of the details drawer has **Save for later** too. Under the author in the details, **Save author** and **All works by …**.
 
-![Online page: category tabs and subcategory chips, browsing by character, the toolbar, and the open details drawer (Save author under the author, download and Save for later at the bottom)](../../assets/screenshots/online-details-v5.0.0.png)
+![Online page: category tabs and subcategory chips, browsing by character, the toolbar, cards marked EFF or EFMI, and the open details drawer (Save author under the author; download, Download and Convert to EFF and Save for later at the bottom)](../../assets/screenshots/online-details-v5.2.0.png)
 
 The app never bypasses logins, captchas, payments, subscriptions, permission checks or author restrictions; requirement hints are best-effort and the author's page is authoritative.
 
@@ -250,7 +258,7 @@ The app never bypasses logins, captchas, payments, subscriptions, permission che
 
 The top of the Updates page shows the check status of the tracked Mods and **Check Now**; below it are three views: **Mod updates**, **Download history** and **Install and recovery**. The view you pick is remembered. Lists only build the rows on screen, so they stay smooth with many entries.
 
-![The Mod updates view: status filters, two sample tracked Mods with open-folder, open-page and More buttons on each row, and the check interval below](../../assets/screenshots/updates-v5.0.0.png)
+![The Mod updates view after a check: status filters, three sample tracked Mods, one of them with an update and Download and replace, open-folder, open-page and More buttons on each row, and the check interval below](../../assets/screenshots/updates-v5.2.0.png)
 
 ### 9.1 Tracked Mod updates
 
@@ -268,7 +276,7 @@ Before installing or applying a profile, target paths and INI conflicts are chec
 
 The **Install and recovery** view has the **Detect conflicts before install** switch, **Undo Last Mod Change**, a way into the combination presets, and **Install Backups**.
 
-![The Install and recovery view: Detect conflicts before install, Undo Last Mod Change, the way into combination presets, and Install Backups](../../assets/screenshots/updates-recovery-v5.0.0.png)
+![The Install and recovery view: Detect conflicts before install, Allow EFF and EFMI at the same time, Undo Last Mod Change, the way into combination presets, and Install Backups](../../assets/screenshots/updates-recovery-v5.2.0.png)
 
 - Deploy, remove and profile changes create transactional backups and roll back on failure; the latest change can be undone by hand.
 - The backup list shows time, affected Mods and size, with a Restore action. Set a 0.5–100 GB cap in the **Install Backups** card on the Updates page; older backups are pruned beyond it.
@@ -280,7 +288,7 @@ The **Install and recovery** view has the **Detect conflicts before install** sw
 
 **Download history** rows show an outcome icon, the title and the last status, with **All / Completed / Failed / Canceled** filters; every row has **Open Folder**, and **Clear Finished** clears the list. Running tasks appear under **Downloads** at the foot of the navigation, where you can cancel them; failed ones can be retried, see [Browse and download](./Browse-and-Download.md#download-task-center). An empty history has a button that takes you to the Online page.
 
-![The Download history view: one completed, one failed and one canceled sample, each with Open Folder](../../assets/screenshots/updates-downloads-v5.0.0.png)
+![The Download history view: completed conversions and downloads, a failed and a canceled sample, each with Open Folder](../../assets/screenshots/updates-downloads-v5.2.0.png)
 
 ## 10. App updates
 
@@ -320,6 +328,8 @@ What the conversion plugin downloads (2 to 3 GB) is not under `WinUI3`: it is in
 
 **Storage** in the settings shows a coloured bar with the share of each of these and lists their sizes below it, where they can be cleaned up one by one. Point at a part of the bar for its name, size and share.
 
+![Storage in the settings: the coloured bar and below it older versions of Mods, install backups, app update backups, the online cache and conversion data, each with its size and Clean up](../../assets/screenshots/settings-storage-v5.2.0.png)
+
 | Item | Automatically | By hand |
 | --- | --- | --- |
 | Older versions of Mods | Beyond the backup cap the oldest go, except those of the last 7 days | All are deleted and cannot be restored |
@@ -340,7 +350,7 @@ Configuration writes are atomic with rotated backups; a damaged main configurati
 
 ## 12. Keyboard
 
-<img src="../../assets/screenshots/feature-search-results-v5.0.0.png" width="620" alt="Searching for slot: features grouped by page, each saying where it is">
+<img src="../../assets/screenshots/feature-search-results-v5.2.0.png" width="620" alt="Searching for slot: features grouped by page, each saying where it is">
 
 | Key | Action |
 | --- | --- |
@@ -356,7 +366,7 @@ Configuration writes are atomic with rotated backups; a damaged main configurati
 
 **Finding features:** the search has two styles, set in Settings › Appearance and Language › Search style. **Detailed** (the default) opens like the Windows 8 start screen: it fills the window with a tile for every feature (the main ones wide, with their place on them; settings have no tiles and are found by typing), grouped by page and scrolling sideways; pointing at a tile or moving to it with the arrow keys shows where it is underneath, and typing turns it into search results; **Brief** lists pages and commands, and shows matching features as you type. Picking a feature opens its page, unfolds the group it is in and outlines it in the accent colour for a few seconds, with the keyboard focus on it; a feature that needs a selected character or Mod first says where it is at the bottom of the window. Only the first pick shows the place; after that, picking a feature uses it directly: it presses the button, opens the group or the list, or switches the view. Features that change data or flip a switch (turning a Mod on, deleting, saving a slot, restoring, undoing and the like) only get the keyboard focus, so you press them yourself. On the tiles, Tab moves to the next group and Shift+Tab to the previous one. The **?** button in the title bar opens the guide for the page on screen.
 
-![The detailed search style: a start screen of tiles grouped by page; wide tiles say where they are](../../assets/screenshots/feature-search-v5.0.0.png)
+![The detailed search style: a start screen of tiles grouped by page; wide tiles say where they are](../../assets/screenshots/feature-search-v5.2.0.png)
 
 ## 13. Troubleshooting
 
