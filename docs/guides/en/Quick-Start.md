@@ -1,6 +1,6 @@
 # Quick Start
 
-> For 5.0.0 and later. [中文](../zh-CN/快速上手.md) · [Full user guide](./User-Guide.md) · [Documentation index](../../README.md)
+> For 5.2 and later; pictures from 5.0.0. [中文](../zh-CN/快速上手.md) · [Full user guide](./User-Guide.md) · [Documentation index](../../README.md)
 
 ## Install and set up
 
@@ -28,11 +28,11 @@ Recommended structure: `Mod Storage\Character\Specific Mod\files…`. The first 
 - **Combination presets:** save the enabled Mod set with its values; restore the set, then the values; export bundles. [Details](./Combination-Presets.md)
 - **Sharing and batch actions:** share a preset as a small file without Mod files; **Batch** above the Mod list adds several Mods to a preset, copies or exports them as a bundle, or deletes them.
 - **Other games:** Genshin Impact, Honkai: Star Rail and Zenless Zone Zero repositories start through XXMI with **Run Launcher**.
-- **Endfield, EFMI and EFF:** an **Endfield · EFF** repository installs EFF and keeps its Mods apart from EFMI's. EFF works with Vulkan, so DLSS Frame Generation and other newer display technology can be used on a graphics card that supports it, usually without noticeable stutter. A plugin converts EFMI Mods to EFF. **Using EFMI or EFF may get your account banned; try it with a spare account first.** [Details](./User-Guide.md#49-endfield-eff-repositories-and-mod-conversion)
-- **Online browsing:** browse GameBanana by character, keep favorite characters and authors, download later or in batches, with automatic install, and like a Mod on its GameBanana page inside the manager. [Details](./Browse-and-Download.md)
+- **Endfield, EFMI and EFF:** an **Endfield · EFF** repository installs EFF and keeps its Mods apart from EFMI's. EFF works with Vulkan, so DLSS Frame Generation and other newer display technology can be used on a graphics card that supports it, usually without noticeable stutter. A plugin converts EFMI Mods to EFF, also right after a download from the Online page. **Using EFMI or EFF may get your account banned; try it with a spare account first.** [Details](./User-Guide.md#49-endfield-eff-repositories-and-mod-conversion)
+- **Online browsing:** browse GameBanana by character, keep favorite characters and authors, download later or in batches, with large files in parts that go on where they ended and automatic install, and like a Mod on its GameBanana page inside the manager. [Details](./Browse-and-Download.md)
 - **Mod updates and safety:** tracked online installs notify you of updates, and the Updates page filters and searches them; conflicts are checked and failures roll back.
 - **App updates:** download, install and restart after confirmation, with rollback on failure.
-- **Settings:** Chinese, English and Russian, starting as administrator, a theme that can follow Windows, high contrast, density and reduced motion; export sanitized diagnostics.
+- **Settings:** Chinese, English and Russian, starting as administrator, a theme that can follow Windows, high contrast, density and reduced motion; **Storage** shows backups and caches and cleans them up; export sanitized diagnostics.
 
 ## Common actions
 
@@ -47,6 +47,8 @@ Recommended structure: `Mod Storage\Character\Specific Mod\files…`. The first 
 | Act on several Mods | **Batch** above the Mod list |
 | Work in game | Press Ctrl + Alt + K for the overlay |
 | Convert EFMI Mods to EFF | Install the plugin on **Plugins**, then tick Mods on **Convert** |
+| Download an EFMI Mod and convert it | With the plugin installed, a Mod's details on **Online** → **Download and Convert to EFF** |
+| Clean up older Mod versions, backups and caches | **Settings** → **Storage** |
 | Import an archive | Select a character, then Import or drag onto the Mod area |
 | Search features, pages, characters and Mods | `Ctrl+K` |
 | Set a preview | Select a Mod and drag an image onto Preview |

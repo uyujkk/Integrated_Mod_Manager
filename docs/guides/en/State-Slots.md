@@ -55,7 +55,7 @@ While the game runs, the loader writes its in-memory values back to `d3dx_user.i
 Slots look and work the same for EFF Mods; what lies behind them is different.
 
 - EFF keeps each Mod's values in a `state.ini` in the Mod's own folder and writes them shortly after you change something in the game. There is no `d3dx_user.ini` and no F10 to press first: save a slot whenever the Mod looks right.
-- To restore, it is best to close the game first. While it runs, switch on the overlay: the manager has EFF read the Mod twice, so the character flickers once, and reports what EFF's log says.
+- To restore, it is best to close the game first. While it runs, switch on the overlay; the manager reports what EFF's log says. Since 5.2 a character on the screen takes the new values without being built again, so it does not flicker. When the character is not on the screen, or a key cannot set the values, EFF still builds the model again.
 - If the folder is in use, the new values apply when the Mod is enabled again or the game restarts.
 - Slots hold values, not key bindings. The backups are in `WinUI3/backups/eff-state`.
 

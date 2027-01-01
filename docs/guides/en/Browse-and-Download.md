@@ -1,6 +1,6 @@
 # Browse and Download
 
-> For 5.1 and later; pictures from 5.0.0. [中文](../zh-CN/浏览与下载.md) · [User guide](./User-Guide.md)
+> For 5.2 and later; pictures from 5.0.0. [中文](../zh-CN/浏览与下载.md) · [User guide](./User-Guide.md)
 
 The Online page browses GameBanana Mods by character; downloads are extracted and installed into the repository with their source recorded, so updates can be tracked. This page also covers the download task center, importing an old library, and local tags.
 
@@ -48,7 +48,7 @@ The app tries to detect Patreon, subscriptions, payment, like-to-unlock, delayed
 
 ## Download task center
 
-Running tasks appear under **Downloads** at the foot of the navigation; click it to watch progress, cancel, or clear finished entries. **Download history** on the Updates page lists every result with **All / Completed / Failed / Canceled** filters, and completed tasks open their output folder. **Retry** a failed task with its original repository, folder and file; you are told if the folder no longer exists or the file has been removed from the site. Tasks unfinished at exit are marked interrupted; after restarting, confirm the folder to download again. Nothing resumes automatically, and partial downloads are not continued.
+Running tasks appear under **Downloads** at the foot of the navigation; click it to watch progress, cancel, or clear finished entries. **Download history** on the Updates page lists every result with **All / Completed / Failed / Canceled** filters, and completed tasks open their output folder. **Retry** a failed task with its original repository, folder and file; you are told if the folder no longer exists or the file has been removed from the site. Tasks unfinished at exit are marked interrupted, and nothing starts again by itself: press **Retry** and confirm the same folder, and the download goes on from the part that is there. With another folder, or a server that cannot send parts, it starts anew.
 
 ## Importing an old library
 

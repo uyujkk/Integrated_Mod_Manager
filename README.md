@@ -43,7 +43,7 @@ The application, launcher, updater and Developer Tools use version **5.2.0** (`5
 
 ## Interface Preview
 
-Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md). They do not show what 5.1.0 added yet: the **Plugins** and **Convert** pages, **All characters** and the **EFF / EFMI** menu on the Repositories page, and the navigation that starts folded.
+Screenshots come from an isolated copy of the 5.0.0 build with the repository's synthetic test data: a sample character with two test Mods, sample state slots and combination presets, sample tracked Mods and download history, and the Online page in its offline sample mode (sample characters and Mods with generated pictures; nothing is requested from the network). No game, loader, real Mod or online content is shown. See [how they were captured](./docs/assets/screenshots/README.md). They do not show what 5.1 and 5.2 added yet: the **Plugins** and **Convert** pages, **All characters** and the **EFF / EFMI** menu on the Repositories page, the navigation that starts folded, **Download and Convert to EFF** on the Online page, and **Storage** in the settings.
 
 **Dashboard** — after a first install, the First steps card at the top ticks off the first tasks and takes you to each one; below are the current repository (click its name to switch), quick actions as cards, the paths in one section, the characters and all repositories.
 
@@ -110,7 +110,7 @@ Endfield has two ways of loading Mods, and a Mod made for one does not work in t
 
 - **EFF supports Vulkan**, so DLSS Frame Generation and other newer display technology can be used. That needs a graphics card with support for it (an RTX 40 or newer for DLSS Frame Generation); on such a card the game usually runs without noticeable stutter. The first start is slower while shaders are compiled, and DX11 is there for cards on which Vulkan crashes or stutters.
 - **By default only one of the two is in use.** Enabling a Mod on one side asks before it disables the other, and you can switch back later.
-- **EFMI Mods can be converted to EFF.** Install the plugin on the **Plugins** page, then open **Convert**, pick Mods and follow the progress. The first conversion downloads about 330 MB, or about 100 MB when Blender 5.2 is installed already. Your Mods stay as they are. A conversion can lose parts or switches, so look at the result in the game. The conversion is done by [Endfield Studio](https://github.com/Arborsm/Endfield-Studio) by Arborsm.
+- **EFMI Mods can be converted to EFF.** Install the plugin on the **Plugins** page, then open **Convert**, pick Mods and follow the progress. EFMI Mods on the Online page can also be downloaded and converted in one go. The first conversion downloads about 330 MB, or about 100 MB when Blender 5.2 is installed already. Your Mods stay as they are. A conversion can lose parts or switches, so look at the result in the game. The conversion is done by [Endfield Studio](https://github.com/Arborsm/Endfield-Studio) by Arborsm.
 
 More in the [user guide](./docs/guides/en/User-Guide.md) and the [known issues](./docs/releases/v5.1.0.md#known-issues).
 
@@ -271,7 +271,7 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 | Mod shortcut panel | Click a Mod's INI key bindings to send them to the game, from the main window or an always-on-top overlay that can follow the active character, save presets and hot-switch slots |
 | Switching in the game | Enable, replace, shuffle and undo Mods in the overlay, or choose on a wheel while holding a key; in Endfield the game can refresh itself afterwards |
 | EFMI and EFF for Endfield | A repository for each, EFF installed and updated in the app, and one side paused while the other is in use |
-| Converting Mods | An optional plugin makes EFF Mods from EFMI ones, in a batch and with a log |
+| Converting Mods | An optional plugin makes EFF Mods from EFMI ones, in a batch and with a log, or right after a download from the Online page; after an update of the plugin, converted Mods can be converted again and replaced in bulk |
 | Outfits | Save a character's clothes, weapons and effects as one set and put it on in one step; add pictures and stars, or export it for others |
 | Directory junctions | Let the loader and library share one mod directory; with single selection, enabling a Mod replaces the previous link for that character |
 | Archive import | Import ZIP, 7Z, RAR, ZIPX, CAB, TAR, and common compressed stream formats |
@@ -282,7 +282,8 @@ Full history: [Changelog](./docs/releases/CHANGELOG.md).
 | Online mod browser | Browse GameBanana entries, filter by character, view details, and download and extract mods; Endfield Mods are marked EFF or EFMI |
 | Configuration profiles | Save and apply complete enabled-mod setups without touching unknown target folders |
 | Installation safety | Detect file conflicts and create restorable backups for copy, remove, and profile operations |
-| Download task center | Monitor downloads from the navigation; filter the download history by outcome, retry failures and open output folders |
+| Download task center | Monitor downloads from the navigation; large files come in parts and go on where they ended; filter the download history by outcome, retry failures and open output folders |
+| Storage | See what older Mod versions, backups, the online cache and conversion data take, and clean them up one by one |
 | Updates and diagnostics | Check mod and app updates (tracked Mods filter by status), roll back failed updates, and export sanitized diagnostics |
 | Languages and accessibility | Chinese, English and Russian, light/dark or follow Windows, high contrast, keyboard navigation, and display scaling |
 

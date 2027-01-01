@@ -28,8 +28,8 @@ The service borrows the existing HttpClient; it creates no authentication rules 
 - 默认最新可用压缩包、归档文件回退、手动选择、角色匹配及目录确认保留；歧义不自动猜测。
 - Filenames use server `filename*` / `filename`, preferred file, response URI and title fallback. Each passes Windows leaf-name normalization: slash paths lose parent segments, invalid/ADS characters are replaced, device names prefixed and length bounded.
 - 文件名仍沿用优先顺序，但统一规范为单个 Windows 文件名，不能把 HTTP 文件名作为路径；处理 ADS 字符、设备保留名和超长名称。
-- Download to a unique `.imm-<id>.download` file using CreateNew. Validate before publishing with a no-overwrite move; existing files/directories force a numbered filename. Partial and failed response checks clean only the file created by this attempt, best effort.
-- 先写本次专属临时文件，检查后无覆盖移动；同名文件/目录使用编号。失败或取消仅尽力清理本次临时文件，不删除原有压缩包。
+- Download to a `.imm-<hash of the address>.download` file of the app's own (see above; a new random name for each try until December 2026). Validate before publishing with a no-overwrite move; existing files/directories force a numbered filename. Only this file is cleaned up, best effort, unless it is kept for going on.
+- 先写本程序专属的临时文件（文件名取自下载地址，见上文；2026 年 12 月前每次随机命名），检查后无覆盖移动；同名文件/目录使用编号。需要时只尽力清理这个临时文件，留作续传的除外，不删除原有压缩包。
 - Unknown length remains indeterminate. The expected file size still takes precedence over Content-Length, with the existing 1,024-byte tolerance. Initial/final progress is emitted and intermediate updates are throttled to approximately 125 ms.
 - 未知大小保持不定进度，优先 API 声明大小，沿用 1,024 字节容差；初末通知、中途约 125 ms 节流。
 - MIME/text-page detection reads at most 512 bytes instead of loading an entire response file. Recognized archive signatures retain the old precedence; this check does not prove a complete archive is valid or trustworthy.
