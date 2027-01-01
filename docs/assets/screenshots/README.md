@@ -2,7 +2,7 @@
 
 ## 5.2.0 pages, overlay and wheel / 5.2.0 各页面、浮窗和轮盘
 
-The homepage, both READMEs, the guides and the wiki use this set. 主页、两份 README、手册和 Wiki 都使用这一组。
+The English README, the English guides and the bilingual wiki home page use this set. 英文 README、英文手册和双语的 Wiki 首页使用这一组。
 
 | File | Surface |
 | --- | --- |
@@ -27,6 +27,14 @@ The homepage, both READMEs, the guides and the wiki use this set. 主页、两�
 Taken from the screen on 2026-12-31 with the published v5.2.0 package (`fdde239`) in a private copy at `G:\IMM-Demo-5.2`, so the only paths shown belong to that folder. Window 1600 × 920 DIP at 150% scaling, trimmed by 4 physical pixels on every side (2374 × 1363), dark theme, English UI. A temporary UI test made the data and opened each page; it is not part of the repository. The characters, Mods, outfits, presets, download history and the sizes under Storage are made up, the Mods' pictures are the ones of `tests/TestData/OnlineFixtures`, the game folder holds only empty files and a stand-in for `eff.dll`, and the scene behind the overlay and the wheel is drawn by the test. The Online page answers from the same samples; the names in its character column are the app's own list of Endfield operators, with sample portraits. The plugin's description and version are the real 0.4.0; a small program answers in its place with made-up progress, so nothing was converted. The EFF repository was opened by a restart, because after switching repositories 5.2.0 still shows the other loader's name at the top of the page. The windows take their tint from the desktop's wallpaper, which changed between two pictures. No game, loader, real Mod or network request was used.
 
 2026-12-31 用公开的 v5.2.0 正式包（`fdde239`）在独立副本 `G:\IMM-Demo-5.2` 中从屏幕截取，画面里的路径只属于这个文件夹。窗口 1600 × 920 DIP、150% 缩放，四边各裁掉 4 个物理像素（2374 × 1363），深色主题、英文界面。数据由临时界面测试生成，每个页面也由它打开，这个测试不在仓库里。角色、Mod、搭配、预设、下载记录和“存储空间”里的大小都是编的；Mod 图片来自 `tests/TestData/OnlineFixtures`；游戏文件夹里只有空文件和一个代替 `eff.dll` 的文件；浮窗和轮盘背后的场景由测试绘制。在线页也用这些样例回答；角色栏里的名字是软件自带的终末地干员名单，头像是样例。插件的说明和版本取自真实的 0.4.0，运行的是一个只回答进度的小程序，没有真正转换。EFF 仓库是重启后打开的，因为 5.2.0 切换仓库后，页面顶部仍显示另一种加载方式的名称。窗口的底色来自桌面壁纸，拍摄途中壁纸换过。没有用到游戏、加载器、真实 Mod 或网络请求。
+
+## 5.2.0 in Chinese / 5.2.0 中文界面
+
+`<name>-zh-v5.2.0.png` shows the same page as `<name>-v5.2.0.png` above with the Chinese interface. The Chinese README, the Chinese guides and the Chinese wiki page of 5.2.0 use this set. `<名称>-zh-v5.2.0.png` 与上表的同名图片是同一页面，界面为中文。中文 README、中文手册和 Wiki 的 5.2.0 中文页使用这一组。
+
+Taken on 2026-12-31 with the same published v5.2.0 package (`fdde239`), the same window and the same made-up data, whose characters, Mods, slots and presets have Chinese names here. The search results are those for "槽位". Cropped sizes: `plugins-zh` 2374 × 520, `settings-storage-zh` 1508 × 684, `feature-search-results-zh` 1229 × 821, `loader-menu-zh` 1292 × 451, `state-slots-zh` 660 × 1026, `overlay-mods-zh` 666 × 1184, `overlay-wheel-zh` 970 × 970; the others 2374 × 1363.
+
+2026-12-31 用同一个公开的 v5.2.0 正式包（`fdde239`）、同样的窗口和同一组编造的数据拍摄，角色、Mod、槽位和预设改用中文名称。搜索结果是“槽位”的结果。裁剪后的尺寸见上一段，其余为 2374 × 1363。
 
 ## 5.0.0 pages, overlay and wheel / 5.0.0 各页面、浮窗和轮盘
 

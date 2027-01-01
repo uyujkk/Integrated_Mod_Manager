@@ -1,6 +1,6 @@
 # Integrated Mod Manager User Guide
 
-> For 5.2.0 on Windows 10/11 x64. Tool author: uyujkk.
+> For 5.2.1 on Windows 10/11 x64. Tool author: uyujkk.
 >
 > This is an unofficial fan-made tool. It is not affiliated with, authorized, endorsed, or sponsored by XXMI, any game publisher, or related developers.
 
@@ -204,7 +204,7 @@ To convert older EFMI Mods, follow these steps.
 
 **Renewing converted Mods**: after an update of the plugin, Mods that an earlier version converted are marked *Can be renewed*. Choose **Can be renewed** in the filter of the Convert page, select all and press **Convert again and replace** to bring them new features and fixes at once. The current options are used. The new one keeps the folder, the names, keys and defaults of the switches, the values saved in the game and the previews; switches that could not be kept are named. The earlier one is backed up first. A Mod that is enabled as a copy is copied again, and an enabled Mod is replaced only once the game is closed. For the Mods under *Not converted yet* and *All*, the option **Mods that were converted before** says whether to skip, to replace or to save another copy. A Mod of the same name from elsewhere is never replaced.
 
-**Download and convert**: once the plugin is installed, the details of an EFMI Mod on the Online page have **Download and Convert to EFF**, as do its right-click menu and the **Select File** window. The Mod is downloaded into the EFMI repository and then converted into the EFF one. A file that is in the EFMI repository already is converted without another download. For a batch, tick **Convert to EFF after the download**.
+**Download and convert**: once the plugin is installed, the details of an EFMI Mod on the Online page have **Download and Convert to EFF**, as do its right-click menu and the **Select File** window. The Mod is downloaded into the EFMI repository and then converted into the EFF one. A file that is in the EFMI repository already is converted without another download. For a batch, tick **Convert to EFF after the download**. In the EFF repository (since 5.2.1) the download button of an EFMI Mod does both by itself, without a second button, and so do **Select File** and a batch; a Mod for EFF is downloaded as always.
 
 **Converting while the game runs**: compressing textures is heavy work, and the game has stopped responding while its own graphics card did it. So **Compress textures on integrated graphics or CPU** under *Advanced settings* is on by default: it uses the integrated graphics, or the CPU where there is none, and leaves the graphics card alone, so Mods can be converted while the game runs. With the option off, or with an older plugin that does not have it, a conversion waits and starts by itself once the game is closed. One that is running when the game starts stops, and begins again after the game.
 
