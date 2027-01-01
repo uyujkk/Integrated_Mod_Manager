@@ -2804,7 +2804,7 @@
   "Eff.DownloadTo": "下载到“{0}”",
   "Eff.DownloadAndConvert": "下载并转换为 EFF",
   "Eff.DownloadAndConvertHint": "下载到 EFMI 仓库后自动转换，结果保存到 EFF 仓库，默认不启用。已下载的文件不会重复下载。",
-  "Eff.DownloadCanConvert": "也可以在下载后自动转换为 EFF 格式。",
+  "Eff.ConvertedByItself": "适用于 EFMI 的 Mod 将在下载后自动转换为 EFF 格式。",
   "Eff.ConvertAfterDownload": "下载后转换为 EFF",
   "Eff.BatchIsEff": "此为 EFF Mod，请单独下载到 EFF 仓库",
   "Eff.BatchIsEfmi": "此为 EFMI Mod，请单独下载到 EFMI 仓库",

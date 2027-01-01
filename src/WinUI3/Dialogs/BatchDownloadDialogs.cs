@@ -29,8 +29,9 @@ internal static class BatchDownloadDialogs
 
     /// <summary>The review; null when cancelled. <paramref name="duplicateKind"/> classifies a row's chosen file.</summary>
     /// <param name="canConvert">Offers to convert them to EFF after the download.</param>
+    /// <param name="convertsByItself">Says that those for EFMI are converted.</param>
     public static async Task<(IReadOnlyList<Approved> Rows, bool AllowDuplicates, bool Convert)?> ReviewAsync(AppServices services, string repositoryName, string repositoryPath,
-        IReadOnlyList<Row> rows, Func<object, OnlineDownloadCandidate?, OnlineDuplicateKind> duplicateKind, Brush rowBorder, double windowWidth, double windowHeight, bool canConvert)
+        IReadOnlyList<Row> rows, Func<object, OnlineDownloadCandidate?, OnlineDuplicateKind> duplicateKind, Brush rowBorder, double windowWidth, double windowHeight, bool canConvert, bool convertsByItself)
     {
         string T(string key, params object?[] values) => services.Language.T(key, values);
         var body = new StackPanel { Spacing = 14, MinWidth = 320, MaxWidth = 620 };
@@ -41,6 +42,7 @@ internal static class BatchDownloadDialogs
         var convert = new CheckBox { Content = T("Eff.ConvertAfterDownload") };
         ToolTipService.SetToolTip(convert, T("Eff.DownloadAndConvertHint"));
         if (canConvert) body.Children.Add(convert);
+        if (convertsByItself) body.Children.Add(new TextBlock { Text = T("Eff.ConvertedByItself"), TextWrapping = TextWrapping.Wrap });
         var summary = new TextBlock { TextWrapping = TextWrapping.Wrap }; body.Children.Add(summary);
         var plans = new List<(Row Data, CheckBox Include, ComboBox File, ComboBox Folder, TextBlock Status)>();
         var dialog = new ContentDialog { Title = T("BatchDownloads.ReviewBatchDownloads"), PrimaryButtonText = T("BatchDownloads.AddToDownloadQueue"), CloseButtonText = T("Common.Cancel"),

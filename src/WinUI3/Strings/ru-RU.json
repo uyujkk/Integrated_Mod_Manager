@@ -2804,7 +2804,7 @@
   "Eff.DownloadTo": "Скачать в «{0}»",
   "Eff.DownloadAndConvert": "Скачать и преобразовать для EFF",
   "Eff.DownloadAndConvertHint": "Скачивает в репозиторий EFMI и преобразует. Результат попадает в репозиторий EFF и не включается. Уже скачанный файл не скачивается снова.",
-  "Eff.DownloadCanConvert": "После загрузки его можно сразу преобразовать для EFF.",
+  "Eff.ConvertedByItself": "Моды для EFMI после загрузки преобразуются для EFF.",
   "Eff.ConvertAfterDownload": "Преобразовать для EFF после загрузки",
   "Eff.BatchIsEff": "Мод EFF; скачайте его отдельно, он попадёт в репозиторий EFF",
   "Eff.BatchIsEfmi": "Мод EFMI; скачайте его отдельно, он попадёт в репозиторий EFMI",

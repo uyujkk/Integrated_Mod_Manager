@@ -1,5 +1,6 @@
 using System.Numerics;
 using IntegratedModManager.Core.Configuration;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Online;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -818,7 +819,11 @@ public sealed partial class OnlinePage
     // The loader of a Mod may only be known after its details are open.
     private void UpdateOnlineConversion(OnlineModCard? mod)
     {
-        bool offered = mod is not null && _services.OnlineDownloads.CanConvert(mod);
+        bool offered = mod is not null && _services.OnlineDownloads.OffersConversion(mod);
+        // In the EFF repository the one button says what it does with a Mod that is for EFMI.
+        bool included = mod is { ItemId: > 0 } && _services.OnlineDownloads.ConvertsByItself && _services.OnlineDownloads.Loaders.KindOf(mod.ItemId) is ModLoaderKind.Efmi;
+        if (included && (!_onlineDetailState.IsLoading || _onlineDetailHasMetadata)) DownloadOnlineDetailButton.Content = T("Eff.DownloadAndConvert");
+        ToolTipService.SetToolTip(DownloadOnlineDetailButton, included ? T("Eff.DownloadAndConvertHint") : null);
         ConvertOnlineDetailButton.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
         ConvertOnlineDetailButton.IsEnabled = offered && DownloadOnlineDetailButton.IsEnabled;
         ConvertOnlineDetailButton.Content = T("Eff.DownloadAndConvert");
@@ -869,7 +874,8 @@ public sealed partial class OnlinePage
                     return;
                 }
 
-                (OnlineDownloadCandidate? selectedFile, bool convert) = await DownloadFilePickerDialog.ChooseAsync(_services, effectiveMod, candidates, _services.OnlineDownloads.CanConvert(effectiveMod));
+                (OnlineDownloadCandidate? selectedFile, bool convert) = await DownloadFilePickerDialog.ChooseAsync(_services, effectiveMod, candidates,
+                    _services.OnlineDownloads.OffersConversion(effectiveMod), _services.OnlineDownloads.ConvertsByItself);
                 action.Token.ThrowIfCancellationRequested();
                 if (selectedFile is null || !ReferenceEquals(_activeOnlineDetailMod, effectiveMod)
                     || !string.Equals(detailContext, GetOnlineDetailContextKey(), StringComparison.Ordinal)) return;

@@ -313,6 +313,43 @@ public sealed class EffRepositoryTests
         app.AssertNoErrors();
     }
 
+    // Whichever way the repository is switched, the page's header says which one it is and what that one still needs.
+    [Fact]
+    public void TheHeaderFollowsTheRepository()
+    {
+        using AppSession app = AppSession.Configured((shell, session) =>
+        {
+            string game = Game(session, installed: false);
+            MakeEfmi(shell, session, game);
+            shell["Repositories"]!.AsArray().Add(new JsonObject
+            {
+                ["Id"] = "ui-eff", ["Name"] = "Endfield EFF", ["ModLoader"] = "eff", ["SourcePath"] = Directory.CreateDirectory(Path.Combine(session.TestData, "EffRepository")).FullName,
+                ["TargetPath"] = Path.Combine(game, "plugin", "mods"), ["PersistentUserIniPath"] = Path.Combine(game, "plugin", "eff.ini"), ["EndfieldGamePath"] = Path.Combine(game, "Endfield.exe"),
+                ["OnlineSourceSite"] = "GameBanana", ["OnlineGameName"] = "Arknights: Endfield", ["OnlineCategoryId"] = "42770"
+            });
+            (shell["SelectedRepositoryId"], shell["CurrentPrimarySection"]) = ("ui-repository", "repository");
+        }).Start();
+        void Shows(string name, string loader)
+        {
+            WaitUntil(() => app.Find("RepositoryWorkspacePicker", TimeSpan.FromSeconds(20)).AsComboBox().SelectedItem?.Name == name, $"the picker on {name}");
+            string menu = string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Text("LoaderMenu.Name"), loader);
+            WaitUntil(() => app.Find("LoaderMenuButton").Name == menu, $"the menu of {loader}");
+            // EFF is not installed here, which only its own repository says.
+            WaitUntil(() => app.Shows("LoaderNoticeButton") == (loader == "EFF"), $"the notice of {loader}");
+        }
+
+        Shows("Endfield EFMI", "EFMI");
+        app.Find("RepositoryWorkspacePicker").AsComboBox().Select("Endfield EFF");
+        Shows("Endfield EFF", "EFF");
+        app.InvokeLoaderMenu("Switch");
+        Shows("Endfield EFMI", "EFMI");
+        app.InvokeLoaderMenu("Switch");
+        Shows("Endfield EFF", "EFF");
+        app.Find("RepositoryWorkspacePicker").AsComboBox().Select("Endfield EFMI");
+        Shows("Endfield EFMI", "EFMI");
+        app.AssertNoErrors();
+    }
+
     // The samples answered as the site does: the first Mod's archive holds an EFF Mod, the second one's an EFMI Mod.
     internal static void AddLoaderSamples(AppSession app)
     {

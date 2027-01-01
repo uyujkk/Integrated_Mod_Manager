@@ -23,14 +23,14 @@
 </div>
 
 > [!NOTE]
-> **v5.2.0 发布了。** EFMI Mod 可以一键下载并转换为 EFF，大文件下载更快、中断后能接着下，切换 EFF 预设时角色不再消失。**终末地支持 EFF（5.1 起）：** 可以单独建 EFF 仓库，也可以用插件把 EFMI Mod 转成 EFF 的；原来的 EFMI 仓库照常使用。还在用 4.9.0 或更早版本的，请尽快升级：4.9.1 起修复了可能误删文件的问题。[发布说明](releases/v5.2.0.md) · [下载](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [版本历史](#版本历史)
+> **v5.2.1 发布了。** 在 EFF 仓库里，从在线页下载的 EFMI Mod 会自动转换；切换仓库后页面顶部会正确刷新；切换页面的动画更柔和。**5.2 起**，大文件下载更快、中断后能接着下，切换 EFF 预设时角色不再消失。**终末地支持 EFF（5.1 起）：** 可以单独建 EFF 仓库，也可以用插件把 EFMI Mod 转成 EFF 的；原来的 EFMI 仓库照常使用。还在用 4.9.0 或更早版本的，请尽快升级：4.9.1 起修复了可能误删文件的问题。[发布说明](releases/v5.2.1.md) · [下载](https://github.com/uyujkk/Integrated_Mod_Manager/releases/latest) · [版本历史](#版本历史)
 
 > [!IMPORTANT]
 > 本项目是非官方的爱好者工具，与 XXMI、任何游戏发行商及相关开发者均无隶属、授权、认可或赞助关系。使用 Mod 前，请遵守对应游戏、平台和 Mod 作者的规则。
 
 ## 项目简介
 
-集成化 Mod 管理器帮你管好游戏 Mod：整理、启用和替换、下载和更新，玩游戏时也能直接换。当前正式版是 [v5.2.0](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.2.0)。
+集成化 Mod 管理器帮你管好游戏 Mod：整理、启用和替换、下载和更新，玩游戏时也能直接换。当前正式版是 [v5.2.1](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v5.2.1)。
 
 - **整理**：每个游戏一个仓库，按角色分类，可以加图片、标签、来源链接和按键说明。
 - **游戏里换装**：用置顶浮窗或轮盘切换 Mod、搭配、预设和状态槽位，不用退出游戏。
@@ -39,66 +39,66 @@
 
 启用 Mod 时，会把它复制或链接到游戏读取的文件夹，你的 Mod 库保持不变。用复制方式时，替换或移除之前会先备份，可以恢复。第一次使用，建议先看[快速上手](./guides/zh-CN/快速上手.md)。
 
-主程序、启动器、更新器和开发者工具统一为 **5.2.0**（`5.2.0.0`）。工具维护者为 `uyujkk`，既有 Bandizip 备用解压功能由 [CaramelizedCUDA](https://github.com/CaramelizedCUDA) 贡献；此前的 [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) 继续独立保留。
+主程序、启动器、更新器和开发者工具统一为 **5.2.1**（`5.2.1.0`）。工具维护者为 `uyujkk`，既有 Bandizip 备用解压功能由 [CaramelizedCUDA](https://github.com/CaramelizedCUDA) 贡献；此前的 [4.0-beta](https://github.com/uyujkk/Integrated_Mod_Manager/releases/tag/v4.0-beta) 继续独立保留。
 
 ## 界面预览
 
-截图来自公开的 5.2.0 正式包的独立副本，数据都是编的：终末地的 EFMI 和 EFF 仓库各一个，含示例角色和 Mod、示例的状态槽位和组合预设、示例的已追踪 Mod 和下载记录，以及离线样例模式下的在线页。Mod 图片为生成图，不访问网络，转换程序由一个只回答进度的替身代替。不含游戏、加载器或真实 Mod。截图方法见[截图说明](./assets/screenshots/README.md)。截图为英文界面，应用也支持中文和俄语。
+截图来自公开的 5.2.0 正式包的独立副本，数据都是编的：终末地的 EFMI 和 EFF 仓库各一个，含示例角色和 Mod、示例的状态槽位和组合预设、示例的已追踪 Mod 和下载记录，以及离线样例模式下的在线页。Mod 图片为生成图，不访问网络，转换程序由一个只回答进度的替身代替。不含游戏、加载器或真实 Mod。截图方法见[截图说明](./assets/screenshots/README.md)。截图为中文界面，应用也支持英文和俄语。
 
 **仪表板**：导航默认收起、只显示图标，图中已展开。新安装后，顶部的“上手清单”会在你做完前几件事时自动打勾，每项都有带你过去的按钮；下面是当前仓库（点名称切换）、卡片式常用操作、路径分组、角色和全部仓库。
 
-![仪表板，导航已展开：上手清单已完成五项中的三项，下面是当前仓库和常用操作卡片](./assets/screenshots/dashboard-v5.2.0.png)
+![仪表板，导航已展开：上手清单已完成五项中的三项，下面是当前仓库和常用操作卡片](./assets/screenshots/dashboard-zh-v5.2.0.png)
 
 **Mod 工作区**：左侧是角色，顶部可选“全部角色”；终末地仓库的命令栏中有“EFF”或“EFMI”菜单；选中角色后，标题旁有头像、重命名、打开文件夹和“可同时启用多个”；中间是该角色的 Mod，显示大小和部署状态，可按“全部 / 已部署 / 未部署”筛选，上方是命令栏；右侧详情显示预览图、来源链接、文件夹、标签和大小，以及红色的“从目标移除”按钮。
 
-![EFMI 仓库的 Mod 工作区：“全部角色”下面是三个示例角色，中间是所选角色的四个 Mod 和它们的大小、部署状态，右侧是 Summer dress 的详情](./assets/screenshots/repository-v5.2.0.png)
+![EFMI 仓库的 Mod 工作区：“全部角色”下面是三个示例角色，中间是所选角色的四个 Mod 和它们的大小、部署状态，右侧是 “夏日连衣裙”的详情](./assets/screenshots/repository-zh-v5.2.0.png)
 
 **搜索（Ctrl+K）**：默认像开始屏幕一样打开，每个功能一块磁贴，按页面分组，常用功能是宽磁贴并写明位置。打开时从左下角弹出，磁贴在模糊透明的背景上一列一列出现。指向磁贴会显示它在哪里；第一次选中会带你过去并框出位置，之后再选就直接使用。Tab 在分组之间切换。打字可以搜功能（也能用别的说法）、页面、角色和 Mod。
 
-![像开始屏幕一样的搜索：按页面分组的功能磁贴，宽磁贴写明位置，底部一行说明指向的功能在哪里](./assets/screenshots/feature-search-v5.2.0.png)
+![像开始屏幕一样的搜索：按页面分组的功能磁贴，宽磁贴写明位置，底部一行说明指向的功能在哪里](./assets/screenshots/feature-search-zh-v5.2.0.png)
 
 **在线**：按分类和角色浏览、搜索、排序和筛选；每张卡片显示图片、角色、作者和数据，并有“加入稍后下载”、来源页和下载按钮。终末地的卡片会标明 Mod 属于 EFF 还是 EFMI。详情抽屉里有“收藏作者”和“X 的全部作品”；安装转换插件后，EFMI Mod 还有“下载并转换为 EFF”。
 
-![样例模式的在线页，打开了详情抽屉：分类和子分类标签、角色列表、标明 EFF 或 EFMI 的示例 Mod 卡片，抽屉里有收藏作者、下载最新压缩包、下载并转换为 EFF 和加入稍后下载](./assets/screenshots/online-details-v5.2.0.png)
+![样例模式的在线页，打开了详情抽屉：分类和子分类标签、角色列表、标明 EFF 或 EFMI 的示例 Mod 卡片，抽屉里有收藏作者、下载最新压缩包、下载并转换为 EFF 和加入稍后下载](./assets/screenshots/online-details-zh-v5.2.0.png)
 
 **转换**：安装插件后，可以把 EFMI Mod 转成 EFF 的。在列表中勾选 Mod、选好选项，右侧显示步骤、用时和日志，原文件保持不变。由旧版插件转换的 Mod 可以一起更新。
 
-![转换页：带勾选框的全部示例角色的 EFMI Mod、正在进行的转换及其步骤和日志，以及转换选项](./assets/screenshots/convert-v5.2.0.png)
+![转换页：带勾选框的全部示例角色的 EFMI Mod、正在进行的转换及其步骤和日志，以及转换选项](./assets/screenshots/convert-zh-v5.2.0.png)
 
 <p align="center">
-  <img src="./assets/screenshots/state-slots-v5.2.0.png" width="260" alt="状态槽位页：标为当前的 Everyday 槽位、旁边的更新和重命名按钮，以及保存的两个参数">
+  <img src="./assets/screenshots/state-slots-zh-v5.2.0.png" width="260" alt="状态槽位页：标为当前的“日常”槽位、旁边的更新和重命名按钮，以及保存的两个参数">
   &nbsp;
-  <img src="./assets/screenshots/overlay-mods-v5.2.0.png" width="230" alt="浮窗的“模组”页：当前 Mod、游戏窗口、发送和角色识别；模组、预设、快捷键三个标签；搭配、撤销、上一套和下一套；这个角色的 Mod 和图片，其中一个已启用">
+  <img src="./assets/screenshots/overlay-mods-zh-v5.2.0.png" width="230" alt="浮窗的“模组”页：当前 Mod、游戏窗口、发送和角色识别；模组、预设、快捷键三个标签；搭配、撤销、上一套和下一套；这个角色的 Mod 和图片，其中一个已启用">
   &nbsp;
-  <img src="./assets/screenshots/overlay-wheel-v5.2.0.png" width="330" alt="游戏画面上的选择轮盘：中间一圈是当前角色的 Mod 和搭配，其中一项被选中，外圈的小图表示 Mod 的预设">
+  <img src="./assets/screenshots/overlay-wheel-zh-v5.2.0.png" width="330" alt="游戏画面上的选择轮盘：中间一圈是当前角色的 Mod 和搭配，其中一项被选中，外圈的小图表示 Mod 的预设">
 </p>
 
 **状态槽位**：把一个 Mod 的持久参数保存为命名槽位；列表旁的按钮可以更新或重命名槽位，“更多…”可以写入 Mod 默认值（带备份）、导入变体文件、保存整份 `d3dx_user.ini` 快照。**浮窗和轮盘（5.0）**：在游戏画面上，“模组”页看着图片启用、替换和撤销 Mod，“预设”页切换槽位和保存预设，“快捷键”页发送按键；也可以按住一个键用轮盘选。浮窗按显示器记住位置并贴边，能收成一行或一个悬浮球。
 
 **Mod 快捷键面板**：一列卡片，依次是 Mod、目标窗口和输入开关、状态栏、按键绑定（默认收起），然后是浮窗及其设置。
 
-![快捷键页：Mod、窗口和输入卡片、状态栏，以及收起的按键绑定、浮窗、更多快捷键、外观和状态槽位卡片](./assets/screenshots/shortcut-panel-v5.2.0.png)
+![快捷键页：Mod、窗口和输入卡片、状态栏，以及收起的按键绑定、浮窗、更多快捷键、外观和状态槽位卡片](./assets/screenshots/shortcut-panel-zh-v5.2.0.png)
 
 <details>
 <summary>插件、组合预设、更新页、设置页和存储空间</summary>
 
 插件：可选的附加功能，可以安装、更新、清理和移除；不安装也不影响使用。
 
-![插件页：“EFMI Mods to EFF”的说明、致谢、已安装的版本和下载内容占用的空间](./assets/screenshots/plugins-v5.2.0.png)
+![插件页：“EFMI Mods to EFF”的说明、致谢、已安装的版本和下载内容占用的空间](./assets/screenshots/plugins-zh-v5.2.0.png)
 
 组合预设：保存启用的 Mod 组合和持久参数，查看成员，预览后恢复，不带 Mod 文件分享方案，或导出、安装组合包。
 
-![组合预设：三个示例预设、所选预设的 Mod 和保存的参数数量，以及保存与恢复](./assets/screenshots/combination-presets-v5.2.0.png)
+![组合预设：三个示例预设、所选预设的 Mod 和保存的参数数量，以及保存与恢复](./assets/screenshots/combination-presets-zh-v5.2.0.png)
 
 更新页顶部是检查状态和“手动检查更新”，下面分三个视图：Mod 更新（每行有打开文件夹、打开页面和更多）、下载记录、安装与恢复。
 
-![更新页：状态区、三个视图和三个示例已追踪 Mod](./assets/screenshots/updates-v5.2.0.png)
+![更新页：状态区、三个视图和三个示例已追踪 Mod](./assets/screenshots/updates-zh-v5.2.0.png)
 
 设置页使用卡片，宽窗口中分两栏：左侧是界面与语言（含搜索显示方式），右侧是软件更新、项目链接和诊断。**存储空间**显示备份和缓存占用的大小，可以分别清理。
 
-![设置页：含搜索显示方式的界面与语言、软件更新、项目链接和仓库的在线分类](./assets/screenshots/settings-v5.2.0.png)
+![设置页：含搜索显示方式的界面与语言、软件更新、项目链接和仓库的在线分类](./assets/screenshots/settings-zh-v5.2.0.png)
 
-![设置中的存储空间：彩色横条显示旧版 Mod 备份、安装备份、软件更新备份、在线缓存和转换数据的比例，下方列出各项的大小和清理按钮](./assets/screenshots/settings-storage-v5.2.0.png)
+![设置中的存储空间：彩色横条显示旧版 Mod 备份、安装备份、软件更新备份、在线缓存和转换数据的比例，下方列出各项的大小和清理按钮](./assets/screenshots/settings-storage-zh-v5.2.0.png)
 
 </details>
 
@@ -132,6 +132,8 @@
 - **切换 EFF 预设时角色不再消失**：给画面里的角色换预设或状态槽位时不再重建模型。
 - **存储空间**：在设置里查看备份和缓存占多少，并逐项清理。
 
+**5.2.1**：在 EFF 仓库里下载 EFMI Mod 会自动转换；切换仓库后仓库页顶部会正确刷新；页面和导航的动画更柔和（[说明](./releases/v5.2.1.md)）。
+
 已知问题：转换出的 Mod 暂时不带头发和衣服的物理效果。
 
 [5.2.0 发布说明](./releases/v5.2.0.md) · [验证范围](./verification/v5.2.0.md)
@@ -157,6 +159,7 @@
 
 | 版本 | 主要内容 | 说明 |
 | --- | --- | --- |
+| **5.2.1** | EFF 仓库下载 EFMI Mod 时自动转换、切换仓库后页顶正确刷新、更柔和的动画 | [5.2.1](./releases/v5.2.1.md) |
 | **5.2.0** | 一键下载并转换为 EFF、批量重新转换、分段下载和断点续传、存储空间、切换 EFF 预设时角色不再消失 | [5.2.0](./releases/v5.2.0.md) |
 | **5.1.1** | 修复新角色文件夹，一个文件夹里的多个 Mod 可以分别转成 EFF | [5.1.1](./releases/v5.1.1.md) |
 | **5.1.0** | 终末地 EFF 仓库、插件页和 EFMI Mod 转 EFF、在线页标明加载方式、复制方式保留改过的设置 | [5.1.0](./releases/v5.1.0.md) |

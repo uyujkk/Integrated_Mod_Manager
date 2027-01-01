@@ -85,6 +85,7 @@ public sealed partial class MainWindow
         _services.Repositories.SelectedId = repositoryId;
         if (!otherRepository) return;
         _workspaceView?.ForgetRepositoryLists();
+        _workspaceView?.RefreshRepositoryHeader();
         _pendingRepositoryRefresh = true;
     }
 

@@ -750,7 +750,7 @@ public sealed partial class WorkspacePage
         AutomationProperties.SetName(_repositoryEditSource, T("RepositoryWorkspace.EditSourceLink"));
         ToolTipService.SetToolTip(_repositoryAddTags!, T("RepositoryWorkspace.EditTags"));
         AutomationProperties.SetName(_repositoryAddTags, T("RepositoryWorkspace.EditTags"));
-        RefreshRepositoryPickerV4();
+        RefreshRepositoryHeader();
         RefreshRepositoryCountsV4();
         RefreshCombinationWorkspaceV4();
         UpdateRepositorySelectedMetadataV4();
@@ -1798,16 +1798,24 @@ public sealed partial class WorkspacePage
         RepositoryCountTextBlock.Text = T("RepositoryWorkspace.CharactersMods", FirstCountTextBlock.Text, SecondCountTextBlock.Text, deployed);
     }
 
-    private void RefreshRepositoryPickerV4()
+    // What the page says about the current repository: its name in the picker, its loader's menu and what it still needs.
+    // Every change of the repository comes here, and so does showing the page, because repositories are also named, added
+    // and removed elsewhere. The picker is filled again only for another list: its own choice leads here as well.
+    internal void RefreshRepositoryHeader()
     {
+        if (!_repositoryV4Ready) return;
         RefreshLoaderMenu();
         RefreshLoaderNotice();
         if (RepositoryWorkspacePicker is null) return;
         _refreshingRepositoryPicker = true;
         try
         {
-            RepositoryWorkspacePicker.Items.Clear();
-            foreach (var repository in _services.Repositories.Items) RepositoryWorkspacePicker.Items.Add(new ComboBoxItem { Content = repository.Name, Tag = repository.Id });
+            if (!RepositoryWorkspacePicker.Items.OfType<ComboBoxItem>().Select(item => ((string?)item.Tag, item.Content as string))
+                .SequenceEqual(_services.Repositories.Items.Select(repository => ((string?)repository.Id, (string?)repository.Name))))
+            {
+                RepositoryWorkspacePicker.Items.Clear();
+                foreach (var repository in _services.Repositories.Items) RepositoryWorkspacePicker.Items.Add(new ComboBoxItem { Content = repository.Name, Tag = repository.Id });
+            }
             RepositoryWorkspacePicker.SelectedItem = RepositoryWorkspacePicker.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string?)item.Tag == _services.Repositories.SelectedId);
             RepositoryWorkspacePicker.PlaceholderText = T("RepositoryWorkspace.SelectRepository");
         }

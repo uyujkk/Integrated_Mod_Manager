@@ -1,8 +1,8 @@
 # Testing / 测试说明
 
-[English README](../../README.md) · [中文首页](../README.zh-CN.md) · [软件结构 / Software structure](./Software-Structure.md) · [v5.2.0 verification / 验证记录](../verification/v5.2.0.md)
+[English README](../../README.md) · [中文首页](../README.zh-CN.md) · [软件结构 / Software structure](./Software-Structure.md) · [v5.2.1 verification / 验证记录](../verification/v5.2.1.md)
 
-Updated for 5.2.0 (2026-12-31). 按 5.2.0 更新。
+Updated for 5.2.1 (2026-12-31). 按 5.2.1 更新。
 
 ## One entry point / 统一入口
 
