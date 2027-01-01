@@ -155,3 +155,14 @@ The UI tests find elements by 39 automation IDs (24 from `x:Name`, 5 explicit `S
 | `CoverSizeButton`、`LoaderMenuButton`、`LoaderMenu` 加条目名（`Check`、`New`、`Convert` 等） | `SetAutomationId` | WorkspaceDensityTests、EffRepositoryTests |
 
 `EndfieldCompatibilityButton` 已去掉，检查改在 `LoaderMenuButton` 的菜单里。
+
+### 5.2.0 新增
+
+| AutomationId | 来源 | 用到的测试 |
+| --- | --- | --- |
+| `ConvertOnlineDetailButton`（在线详情的“下载并转换为 EFF”） | `x:Name` | PluginTests |
+| `ConvertFilterBox`、`ConvertAdvanced`（转换页的筛选框和“高级设置”） | `x:Name` | PluginTests |
+| `ConvertRenewHint`、`ConvertAdvancedOptions` | `x:Name` | |
+| `StorageExpander`（设置里的存储空间） | `x:Name` | PluginTests |
+| `StorageTotal`（横条上的总大小） | `SetAutomationId` | PluginTests |
+| `StorageClear_` 加项目名（`OldMods`、`Online`、`Conversion` 等） | `StorageRow.AutomationId` | PluginTests |

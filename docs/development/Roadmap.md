@@ -1,8 +1,8 @@
 # 后续路线图 / Roadmap
 
-更新于 2026-11-04，基于 v4.7.3 发布后的 main（`5dfe728`）。本文把此前分散的计划和遗留项整合到一处，是规划，不是已实现功能。工作量为粗估：S ≈ 1–2 天，M ≈ 3–5 天，L ≈ 2 周以上。
+正文整理于 2026-11-04，基于 v4.7.3 发布后的 main（`5dfe728`）；之后的进展见“未完成内容”里按日期的补记，最近一次是 2026-12-31。本文把此前分散的计划和遗留项整合到一处，是规划，不是已实现功能。工作量为粗估：S ≈ 1–2 天，M ≈ 3–5 天，L ≈ 2 周以上。
 
-Updated 2026-11-04 against main after the v4.7.3 release (`5dfe728`). This brings the earlier plans and leftovers into one place. It is a plan, not shipped features. Effort is a rough guess: S ≈ 1–2 days, M ≈ 3–5 days, L ≈ 2+ weeks.
+Written 2026-11-04 against main after the v4.7.3 release (`5dfe728`); later progress is in the dated notes under Open work, the latest of 2026-12-31. This brings the earlier plans and leftovers into one place. It is a plan, not shipped features. Effort is a rough guess: S ≈ 1–2 days, M ≈ 3–5 days, L ≈ 2+ weeks.
 
 ## 总览 / Overview
 
@@ -35,7 +35,7 @@ Updated 2026-11-04 against main after the v4.7.3 release (`5dfe728`). This bring
 
 2026-12-27 补记：v5.0.0（2026-12-25）已发布；v5.1.0（2026-12-28）已发布，主要内容是终末地 EFF 仓库、插件页和 EFMI Mod 转 EFF；v5.1.1 修复新角色文件夹的问题。
 
-2026-12-30 补记：v5.2.0 的主要内容是一键下载并转换、批量重新转换、分段下载与断点续传、存储空间，以及切换 EFF 预设时不再重建模型。物理效果等待 [EFF #40](https://github.com/ssice-a/EFF/issues/40)。
+2026-12-31 补记：v5.2.0（2026-12-30）已发布，主要内容是一键下载并转换、批量重新转换、分段下载与断点续传、存储空间，以及切换 EFF 预设时不再重建模型；插件 0.4.0 同日发布。发布后修正了一项在较慢的测试机上会失败的界面测试（#312），`main` 的全部界面测试改为分五台机器运行（#313）。剩余：物理效果等待 [EFF #40](https://github.com/ssice-a/EFF/issues/40)；批量重新转换并替换的 Mod 还没有进游戏看过，见[回归检查清单](./Regression-Checklist.md)；截图仍是 5.0.0 的，还没有 5.1 和 5.2 新增的页面。
 
 2026-12-24 补记：v4.9.1（2026-12-17）已发布；v5.0.0 正在准备，主要内容是在游戏里换 Mod（浮窗看板 OV-01…OV-38：三页浮窗、选择轮盘、自动刷新、搭配、随机换装、四种风格）。真实游戏只在终末地的目录联接部署下试过；复制部署、其他游戏和文件被占用的情况还要核对（#226）。上面三项 P2 已修，随这一版发布。删除配置方案、清除预设或穿搭的预览图时，设置保存成功后才删图片，保存失败就撤回并提示；同一个部署文件夹不论经由哪条路径（例如目录链接）访问，都只按最新的一条归属记录判断；恢复 `d3dx_user.ini` 时，如果加载器恰好在替换前写入了文件，新文件会放回原处，这次恢复停止并提示重试。真实游戏里没有触发过这个时机，只用测试模拟过。
 
@@ -67,7 +67,7 @@ Updated 2026-11-04 against main after the v4.7.3 release (`5dfe728`). This bring
 | 8 | J 界面结构拆分 | 已完成（4.8.0；收尾步骤 4–8 随 4.8.3）。主窗口约 3,600 行，剩下导航和页面之间的衔接；收藏和仓库的新建、编辑、删除对话框以后可以再拆。[界面结构拆分计划](./UI-Structure-Plan.md)和[界面外观优化方案](./UI-Fluent-Design-Plan.md)保留为历史；现在的结构见[软件结构](./Software-Structure.md) |
 | 9 | C1 多选、C2 | Mod 列表多选未做；C2 的 WGC 2026-11-04 决定不做，只截取框选区域和组合包带图未做 |
 | 10 | I 发布与分发 | 4.8.8 起每次发布附带按用户安装的 exe 安装器（Inno Setup），ZIP 不再带用户手册和截图。代码签名（SignPath 免费开源计划，或 Azure Artifact Signing，后者只面向美国和加拿大的个人）；GameBanana 申诉稿写于 4.7.1 之前，发送前要更新；4.7.1 之后的更新器还没单独查过 VirusTotal |
-| 11 | 文档 | 4.8.9 的 Wiki 已推送，4.8.10、4.8.11 的 Wiki 没有更新，等 4.9.0 发布后一起更新；截图仍是 4.8.6（搜索为 4.8.7），在线页截图里还没有 A–Z 按钮，设置截图里还没有“网络”分组。还没有中文界面的截图 |
+| 11 | 文档 | 手册、主页和 Wiki 已更新到 5.2.0（2026-12-31）。截图是 5.0.0 的英文界面，还没有“插件”“转换”页、“下载并转换为 EFF”和“存储空间”，也还没有中文界面的截图 |
 
 ---
 

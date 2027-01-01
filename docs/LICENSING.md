@@ -28,8 +28,9 @@ Integrated Mod Manager uses two licenses. This file explains which applies where
 
 ## Third-party components / 第三方组件
 
-The release package includes the Windows App SDK (MIT), Microsoft.Data.Sqlite (MIT),
-CommunityToolkit.Mvvm (MIT) and,
+The release package includes the Windows App SDK (its binaries under Microsoft's own license terms,
+its source on GitHub under MIT) with WebView2 (BSD-3-Clause), CommunityToolkit.Mvvm and CommunityToolkit.WinUI (MIT),
+Microsoft.Data.Sqlite (MIT) with SQLitePCLRaw (Apache-2.0) and SQLite (public domain), and,
 when present, 7-Zip with its own license text. Bandizip and XXMI are run as separate
 programs and are not distributed with the manager. The upstream projects credited by
 the Endfield launch component are listed in its [NOTICE](../src/IntegratedModManager.EndfieldLaunch/NOTICE.md).
@@ -38,6 +39,6 @@ the Endfield launch component are listed in its [NOTICE](../src/IntegratedModMan
 downloaded on the user's click, EFF from its author's own releases. A plugin runs as a separate program, and the
 manager shows the author, the address and the license of what it uses.
 
-发布包包含 Windows App SDK（MIT）、Microsoft.Data.Sqlite（MIT）、CommunityToolkit.Mvvm（MIT），以及附带自身许可证的 7-Zip（如有）。Bandizip 和 XXMI 作为独立程序调用，不随管理器分发。终末地启动组件致谢的上游项目见其 [NOTICE](../src/IntegratedModManager.EndfieldLaunch/NOTICE.md)。
+发布包包含 Windows App SDK（二进制文件按微软自己的许可条款提供，GitHub 上的源码为 MIT）及 WebView2（BSD-3-Clause）、CommunityToolkit.Mvvm 和 CommunityToolkit.WinUI（MIT）、Microsoft.Data.Sqlite（MIT）及 SQLitePCLRaw（Apache-2.0）和 SQLite（公有领域），以及附带自身许可证的 7-Zip（如有）。Bandizip 和 XXMI 作为独立程序调用，不随管理器分发。终末地启动组件致谢的上游项目见其 [NOTICE](../src/IntegratedModManager.EndfieldLaunch/NOTICE.md)。
 
 ssice-a 的 [EFF](https://github.com/ssice-a/EFF) 和可选插件也不在发布包里，都是用户点了才下载，EFF 直接来自作者的发布页。插件作为独立程序运行，管理器会显示它用到的软件的作者、地址和许可证。

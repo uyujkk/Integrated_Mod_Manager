@@ -1,8 +1,8 @@
 # 软件结构 / Software Structure
 
-本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 5.1.1（`main`，2026-12-29）。
+本文说明 Integrated Mod Manager 由哪些部分组成、各部分如何协作、数据存放在哪里，以及代码如何构建、测试和发布。适用于 5.2.0（`main`，2026-12-31）。
 
-This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 5.1.1 (`main`, 2026-12-29).
+This document describes how Integrated Mod Manager is put together: its parts, how they work together, where data lives, and how the code is built, tested and released. It reflects 5.2.0 (`main`, 2026-12-31).
 
 相关文档 / Related: [测试与构建 / Testing](./TESTING.md) · [组合包格式 / Combination bundles](./Combination-Bundles.md) · [界面外观 / UI design](./UI-Fluent-Design-Plan.md) · [用户手册 / User guide](../guides/zh-CN/用户手册.md) · [许可证 / Licensing](../LICENSING.md)
 
@@ -315,7 +315,7 @@ flowchart LR
 | 外壳 / Shell | `Shell`, `NetworkSettings`（设置页的代理和测试连接 / the proxy setting and connection test）, `TitleBarSearch`, `CommandPalette`（创建 `Controls/CommandPalette`，打开选中的角色或 Mod / creates the palette and opens what it picked）, `Localization`, `Configuration`（窗口位置；设置文件由 `ConfigurationService` 读写 / the window's place; the files are ConfigurationService's）, `Dialogs`, `AppearanceEvents`, `Tray`（设置页的托盘开关，图标是 `TrayService` / the Settings switch; the icon is TrayService）, `SingleInstance`, `UiActionGuard`, `UiDiagnostics`, `WhatsNew`, `FirstRun`, `Features`（搜索里的功能目录“带我去”、仪表板的上手清单、每页一次的提示、标题栏帮助 / the search's feature directory, the dashboard's First steps card, one-time page hints, title bar help） |
 | 页面宿主 / Page hosts | `DashboardHost`, `WorkspaceHost`, `OnlineHost`, `UpdatesHost`, `ShortcutsHost`, `SettingsHost` |
 | 仓库 / Repositories | `Repositories`, `RepositoryPerformance` |
-| 更新与下载 / Updates and downloads | `Updates`（检查间隔选择和 Mod 更新按钮；应用更新是 `AppUpdateService` / the interval pickers and the Mod check button; app updates are AppUpdateService）, `DownloadTasks`（导航里的任务列表 / the task list in the navigation） |
+| 更新与下载 / Updates and downloads | `Updates`（检查间隔选择和 Mod 更新按钮；应用更新是 `AppUpdateService` / the interval pickers and the Mod check button; app updates are AppUpdateService）, `DownloadTasks`（导航里的任务列表 / the task list in the navigation）, `Storage`（设置里的存储空间，由 `StorageService` 统计和清理 / the Storage section of the settings; `StorageService` measures and cleans up） |
 | 收藏与辅助功能 / Favorites and accessibility | `ProductivityFeatures`（系统辅助功能、收藏 / system accessibility settings, favorites）。快捷键页和浮窗的代码在 `ShortcutPanelService`，`ShortcutsHost` 只打开页面并连接服务 / the Shortcuts code is `ShortcutPanelService`; `ShortcutsHost` opens the page and attaches the service |
 
 ### 5.4 浮窗 / Overlay
@@ -454,15 +454,15 @@ flowchart TB
 | 目录 / Folder | 内容 / Contents |
 | --- | --- |
 | `Archives` | `ArchiveExtractor`（ZIP、7-Zip、Bandizip、Windows tar）、RAR5 与 7-Zip 清单校验、错误分类、导入布局（`ArchiveImportLayout`：最多去掉 4 层单文件夹包装，更新时按原有 INI 路径保持深度）。Extraction, listing checks, error kinds, import layout (up to 4 levels of single-folder wrapping removed; updates keep the depth of the existing INI paths). |
-| `Eff` | 终末地的 EFF（5.1）：安装检查与安装（`EffInstallation`、`EffInstaller`、`EffReleases`）、`mod.ini` 清单（`EffModManifest`）、`state.ini` 的读写（`EffStateEngine`）、让运行中的 EFF 重新读取并从日志确认（`EffReload`）、不重建模型地设置参数（`EffValueKeys`）、开关（`EffSwitch`）、链接（`EffLinks`）、快速检查与作者工具的完整检查（`EffModCheck`、`EffTools`）、转换后微调（`EffModTuning`）、性能数据（`EffPerformance`）、判断 Mod 属于哪种加载方式（`ModLoaderDetection`）。都是按 EFF 的公开格式自己写的，不含 EFF 的代码。Endfield's EFF (5.1): inspecting and installing it, the `mod.ini` manifest, reading and writing `state.ini`, having a running EFF read again with the answer taken from its log, setting values without a new model, switches, links, the quick check and the full one with the author's tools, small changes after a conversion, performance figures, and telling which loader a Mod is for. Written from EFF's public formats; it contains none of EFF's code. |
-| `Plugins` | 插件（5.1）：`plugin.json` 的内容（`PluginInfo`）、列表、安装和存放位置（`PluginStore`）、调用插件程序并逐行读取回答（`PluginProgram`）、结果的命名（`PluginResults`）。Plugins (5.1): what `plugin.json` says, the list, installing and where things lie, calling a plugin's program and reading its answers line by line, and naming the results. |
+| `Eff` | 终末地的 EFF（5.1）：安装检查与安装（`EffInstallation`、`EffInstaller`、`EffReleases`）、`mod.ini` 清单（`EffModManifest`）、`state.ini` 的读写（`EffStateEngine`）、让运行中的 EFF 重新读取并从日志确认（`EffReload`）、不重建模型地设置参数（`EffValueKeys`）、开关（`EffSwitch`）、链接（`EffLinks`）、快速检查与作者工具的完整检查（`EffModCheck`、`EffTools`）、转换后微调（`EffModTuning`）、重新转换时接过原来的编号、开关、参数和图片（`EffModCarryOver`，5.2）、性能数据（`EffPerformance`）、判断 Mod 属于哪种加载方式（`ModLoaderDetection`）。都是按 EFF 的公开格式自己写的，不含 EFF 的代码。Endfield's EFF (5.1): inspecting and installing it, the `mod.ini` manifest, reading and writing `state.ini`, having a running EFF read again with the answer taken from its log, setting values without a new model, switches, links, the quick check and the full one with the author's tools, small changes after a conversion, taking over the id, switches, values and pictures of a Mod that is converted again (`EffModCarryOver`, 5.2), performance figures, and telling which loader a Mod is for. Written from EFF's public formats; it contains none of EFF's code. |
+| `Plugins` | 插件（5.1）：`plugin.json` 的内容（`PluginInfo`）、列表、安装和存放位置（`PluginStore`）、调用插件程序并逐行读取回答（`PluginProgram`）、结果的命名和来源记录（`PluginResults`；5.2 起每个结果带 `.imm-plugin.json`，写明插件、版本和选项，据此标出“可更新”）。Plugins (5.1): what `plugin.json` says, the list, installing and where things lie, calling a plugin's program and reading its answers line by line, and naming the results and noting where they come from (since 5.2 each has a `.imm-plugin.json` with the plugin, its version and the options, by which those that can be renewed are told). |
 | `Ai` | AI 工具接口（5.1）：标准输入输出上的 MCP 服务（`AiToolServer`）和通往运行中管理器的命名管道（`AiToolPipe`，只有同一用户能打开，不开放网络端口）。The AI tools interface (5.1): an MCP server over standard input and output, and the named pipe to the running manager, which only the same user can open; no network port. |
 | `Configuration` | `config.ini` 读写、原子写入与损坏恢复（`ConfigurationFileStore`）、主题偏好、“新功能”何时显示（`WhatsNewPolicy`）、首次安装的页面提示（`PageHints`）。config.ini, atomic writes and recovery, theme preference, when What's New shows, the page hints of a first install. |
 | `Deployment` | 部署布局与按角色单选/多选、目录联接、安装事务与回滚、复制记录（`CopyDeploymentLedger`）、文件与 INI 冲突检测、组合部署、旧库整理导入、保留副本里改过的设置（`CopiedModSettings`）、角色文件夹规划（`CharacterFolderPlanner`：新文件夹用仓库里更常见的那种语言命名，一样多时跟随界面语言；放着 Mod 的文件夹不当成角色文件夹）。Layout and selection, junctions, transactions, copy records, conflicts, combination deployment, library import, keeping the settings changed in a copy, and planning character folders (a new one is named in the language most folders use, the interface language on a tie; a folder that holds a Mod is not taken for a character's). |
 | `Presets` | 组合预设与恢复预览、组合包、持久参数引擎、变体导入、`d3dx_user.ini` 快照、热重载（`LoaderHotReload`）、保存前刷新加载器状态（`LoaderStateCapture`）、方案分享、默认槽位、菜单状态变量、预设图片、加载器自动保存间隔。Presets, bundles, persistent state, snapshots, hot reload, flush-before-capture, sharing, Default slots, preset pictures. |
-| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`；平时用 `SwitchableHttpHandler`：压缩、10 秒连接超时、连接最多复用 2 分钟、改代理后换新的连接池，翻译请求遇到 429 时只换自己的连接池）、图片和翻译的内存缓存（`OnlineImageMemoryCache`、`OnlineTranslationCache`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、浏览与排序策略、请求冷却、内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）、批量检查更新（`GameBananaUpdateChecker`）、在线展示图的挑选和按同一张图分组（`OnlinePreviewSelectionPolicy`）、不下载就判断在线 Mod 属于 EFF 还是 EFMI（`GameBananaModFiles`）、把网站不能筛选的结果逐页汇总（`OnlineGathering`，EFF 专区），以及角色识别的规则（`CharacterImageMatcher` 比较参考图，`CharacterNameReader` 把读到的文字对应到角色名和别名）。Every online request and its parsing, the HTTP client factory with sample mode and its handler (compression, connect timeout, bounded connection lifetime, a new pool after a proxy change), in-memory image and translation caches, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, browse and sort policies, cooldown, which addresses the embedded GameBanana page may open, batched update checks (`GameBananaUpdateChecker`), choosing and grouping online screenshots (`OnlinePreviewSelectionPolicy`), telling EFF from EFMI Mods without downloading them (`GameBananaModFiles`), gathering what the site cannot filter page by page (`OnlineGathering`, the EFF zone), and the character recognition rules (`CharacterImageMatcher` for reference pictures, `CharacterNameReader` for matching read text to names and aliases). |
+| `Online` | 所有在线请求与解析（GameBanana 列表、分类和下载数，角色目录，翻译，图片）、`OnlineHttpClientFactory`（含测试样例模式 `IMM_ONLINE_FIXTURES`；平时用 `SwitchableHttpHandler`：压缩、10 秒连接超时、连接最多复用 2 分钟、改代理后换新的连接池，翻译请求遇到 429 时只换自己的连接池）、图片和翻译的内存缓存（`OnlineImageMemoryCache`、`OnlineTranslationCache`）、代理设置（`NetworkProxy.cs`：`SwitchableWebProxy` 在每次请求时读取当前设置，`NetworkReachability` 用于测试连接）、下载调度与日志（`OnlineDownloadScheduler`、`DownloadTaskJournal`）、分段下载和断点续传（`ArchiveTransfer`、`UnfinishedDownload`，5.2，见[下载服务](./Online-Download-Service.md)）、浏览与排序策略、请求冷却、内嵌 GameBanana 网页能打开的地址（`GameBananaWeb`）、批量检查更新（`GameBananaUpdateChecker`）、在线展示图的挑选和按同一张图分组（`OnlinePreviewSelectionPolicy`）、不下载就判断在线 Mod 属于 EFF 还是 EFMI（`GameBananaModFiles`）、把网站不能筛选的结果逐页汇总（`OnlineGathering`，EFF 专区），以及角色识别的规则（`CharacterImageMatcher` 比较参考图，`CharacterNameReader` 把读到的文字对应到角色名和别名）。Every online request and its parsing, the HTTP client factory with sample mode and its handler (compression, connect timeout, bounded connection lifetime, a new pool after a proxy change), in-memory image and translation caches, the proxy setting (a proxy that reads the current choice on every request) and the connection test, download scheduling and journal, downloads in parts that go on where they ended (`ArchiveTransfer`, `UnfinishedDownload`, 5.2, see the [download service](./Online-Download-Service.md)), browse and sort policies, cooldown, which addresses the embedded GameBanana page may open, batched update checks (`GameBananaUpdateChecker`), choosing and grouping online screenshots (`OnlinePreviewSelectionPolicy`), telling EFF from EFMI Mods without downloading them (`GameBananaModFiles`), gathering what the site cannot filter page by page (`OnlineGathering`, the EFF zone), and the character recognition rules (`CharacterImageMatcher` for reference pictures, `CharacterNameReader` for matching read text to names and aliases). |
 | `Shortcuts` | INI 按键扫描与缓存、按键计划、描述格式化、游戏窗口识别、权限策略、分辨鼠标是用户移动的还是游戏移动的（`PointerKeeper`）。Key binding scanning and cache, key plans, descriptions, game window detection, privilege policy, telling the user's pointer moves from the game's. |
-| `Updates` | 版本与发布策略（`ApplicationReleasePolicy`）、读取最新版本、下载与 SHA-256 校验（`ApplicationUpdateClient`）、Mod 更新替换与恢复、更新页列表的状态、筛选、搜索与排序。Release policy, latest release, download and checksum, Mod update replacement, Updates list policies. |
+| `Updates` | 版本与发布策略（`ApplicationReleasePolicy`）、读取最新版本、下载与 SHA-256 校验（`ApplicationUpdateClient`）、Mod 更新替换与恢复、旧版 Mod 备份的清理（`ModUpdateBackups`，5.2）、更新页列表的状态、筛选、搜索与排序。Release policy, latest release, download and checksum, Mod update replacement, cleaning up older Mod versions (`ModUpdateBackups`, 5.2), Updates list policies. |
 | `Repository` | 仓库扫描、仪表盘计数与路径状态、角色文件夹头像、Mod 预览图（`ModPreviewImagePolicy`：排除 INI 引用的贴图、候选顺序、不覆盖已有文件的保存路径）、命令面板搜索、工作区策略、通过 XXMI 启动、批量集合、性能记录、刷新时沿用没变的条目以免列表抖动（`RepositoryRefresh`）、Mod 大小（`ModFolderSize`）。Scanning, dashboard counts and path status, avatars, Mod previews (`ModPreviewImagePolicy`: leaving out textures referenced by INI files, candidate order, save paths that never overwrite), command palette search, workspace policies, XXMI launch, batch collections, keeping unchanged entries on a refresh so that lists stay still, Mod sizes. |
 | `Endfield` | 桥接迁移与资格判断、干员目录解析、内置干员表（嵌入资源）、启动参数里的图形模式（`EndfieldGraphics`：Vulkan 或 DX11）、只读的 Mod 兼容检查（`EndfieldModCompatibility`：EFMI 版本、XXMI DLL、旧匹配写法、RabbitFX、Intel 合并骨架）。Bridge integration, operator catalog, embedded operator list, the graphics mode in the start arguments (Vulkan or DX11), the read-only Mod compatibility check. |
 | `Layout` | 窗口、弹窗和页面布局策略：仪表盘、在线、设置（`SettingsLayoutPolicy`）、快捷键、更新、浮窗（`OverlayLayoutPolicy`）。Window, dialog and page layout policies, including the overlay's placement. |
@@ -544,6 +544,8 @@ flowchart LR
 | `WinUI3/diagnostics` | 快捷键发送记录、界面操作记录、崩溃诊断。Shortcut send log, UI action trail, crash diagnostics. | 主程序 / Application |
 | 加载器的 `d3dx_user.ini` / the loader's `d3dx_user.ini` | 加载器保存的 `global persist` 值；只在用户操作时读写，写入前备份。Loader-saved persistent values; read or written only on user actions, backed up first. | `ModPersistentPresetEngine`、`LoaderHotReload` |
 | 游戏文件夹（EFF）/ the game folder (EFF) | 用户点击安装后放入的 EFF 文件；`plugin\mods` 是 EFF 仓库的目标文件夹，每个 Mod 的 `state.ini` 保存它的参数；`plugin\eff.ini` 只在打开链接方式时改一项，改前备份。游戏自己的文件不改。EFF's files, put there on the user's click; `plugin\mods` is the target of an EFF repository, where each Mod's `state.ini` holds its values; in `plugin\eff.ini` one setting is changed when links are switched on, after a backup. The game's own files are left alone. | `EffInstaller`、`EffStateEngine`、`EffLinks` |
+| 仓库旁的 `.imm-mod-update-backups` / beside a repository | 更新、替换或重新转换 Mod 时换下的旧版；5.2 起超过备份上限时删除最旧的，7 天内的除外。Older versions of Mods that were updated, replaced or converted again; since 5.2 the oldest go beyond the backup limit, except those of the last 7 days. | `ModUpdateReplacement`、`ModUpdateBackups` |
+| 下载目标文件夹里的 `.imm-*.download`、`.imm-*.download.json` / in the folder of a download | 没下完的文件和缺少部分的记录（5.2）；重试时继续，取消、清除任务或满 7 天后删除。An unfinished file and the record of what is missing (5.2); used by the next try, removed when the task is cancelled or cleared, or after 7 days. | `ArchiveTransfer`、`UnfinishedDownload` |
 | 目标 Mods 文件夹 / target Mods folder | 部署的 Mod（复制或目录联接）。Deployed Mods (copies or junctions). | `Core.Deployment` |
 | Mod 文件夹 / Mod folders | `.imm_avatar.*` 头像、写入默认值时的 `.imm-persist-*.bak`、从 GameBanana 下载的预览图（`preview*.*`，先写临时文件再改名，不覆盖已有文件或 INI 引用的贴图）。Avatars, default-write backups, and previews from GameBanana (`preview*.*`, written to a temporary file and renamed, never over an existing file or a texture referenced by an INI file). | `CharacterFolderAvatars`、`ModPersistentPresetEngine`、`OnlineDownloadService` |
 
@@ -577,8 +579,8 @@ sequenceDiagram
 
 ### 8.2 在线下载与安装 / Online download and install
 
-图：在线页确认文件和目标文件夹后交给调度器排队；下载完成后解压、安装到角色或分类文件夹并记录来源。Mod 自己没有预览图时，再保存最多 8 张 GameBanana 展示图。任务日志让中断的下载可以重试。
-Diagram: once the file and destination are confirmed, the Online page queues the task; after the download the archive is extracted, installed into the character or category folder, and its origin recorded. A Mod without its own preview gets up to 8 GameBanana screenshots. The task journal lets an interrupted download be retried.
+图：在线页确认文件和目标文件夹后交给调度器排队；8 MB 以上的文件分段下载，停住或断开的连接在原处换新，没下完的部分留给下次重试（5.2）；下载完成后解压、安装到角色或分类文件夹并记录来源。选择“下载并转换为 EFF”时，再交给转换插件（8.9）。Mod 自己没有预览图时，再保存最多 8 张 GameBanana 展示图。任务日志让中断的下载可以重试。
+Diagram: once the file and destination are confirmed, the Online page queues the task; a file of 8 MB or more comes in parts, a connection that stalls or breaks is replaced at the same place, and what is there is kept for the next try (5.2); after the download the archive is extracted, installed into the character or category folder, and its origin recorded. A Mod without its own preview gets up to 8 GameBanana screenshots. The task journal lets an interrupted download be retried. With Download and Convert to EFF the Mod then goes to the converter plugin (8.9).
 
 ```mermaid
 sequenceDiagram
@@ -587,8 +589,12 @@ sequenceDiagram
   participant G as GameBanana
   participant X as Extractor
   participant R as Mod folder
+  participant V as PluginService
   P->>Q: queue file and folder
-  Q->>G: download
+  Q->>G: download, large files in parts
+  opt a connection stalls or breaks
+    Q->>G: a new one from the same place
+  end
   G-->>Q: archive
   Q->>X: extract
   X->>R: install Mod folder
@@ -596,6 +602,9 @@ sequenceDiagram
   opt the Mod has no preview
     Q->>G: screenshots (up to 8)
     Q->>R: preview images
+  end
+  opt Download and Convert to EFF
+    Q->>V: convert the Mod, see 8.9
   end
 ```
 
@@ -752,8 +761,8 @@ sequenceDiagram
 
 ### 8.9 用插件转换 Mod / Converting a Mod with a plugin
 
-图：转换按顺序进行，一次一个。插件先回答能不能工作、需要下载什么，用户同意后才准备和转换；结果完整了才放进 EFF 仓库，原 Mod 不改，新 Mod 不启用。一个文件夹里有几个独立的 Mod 时，插件返回几个结果（5.1.1）。
-Diagram: conversions run one after another. The plugin first says whether it can work and what it has to download, and prepares and converts only after the user agreed. A result enters the EFF repository once it is whole; the original stays as it is and the new Mod is not enabled. For a folder with several separate Mods the plugin returns several results (5.1.1).
+图：转换按顺序进行，一次一个。插件先回答能不能工作、需要下载什么，用户同意后才准备和转换；结果完整了才放进 EFF 仓库，原 Mod 不改，新 Mod 不启用。一个文件夹里有几个独立的 Mod 时，插件返回几个结果（5.1.1）。5.2 起，要用游戏显卡的转换会等游戏退出，途中启动游戏则停下、之后重新转换；重新转换旧版插件的结果时，新 Mod 先接过原来的编号、开关、保存的参数和图片，再备份旧版并替换，已启用的 Mod 等游戏退出后才替换。
+Diagram: conversions run one after another. The plugin first says whether it can work and what it has to download, and prepares and converts only after the user agreed. A result enters the EFF repository once it is whole; the original stays as it is and the new Mod is not enabled. For a folder with several separate Mods the plugin returns several results (5.1.1). Since 5.2 a conversion that needs the game's graphics card waits until the game is closed, and one that is running when the game starts stops and begins again later; a result of an earlier plugin version that is converted again is replaced after the new one took over its id, switches, saved values and pictures and the old one was backed up, and a Mod in use is replaced only once the game is closed.
 
 ```mermaid
 sequenceDiagram
@@ -769,11 +778,18 @@ sequenceDiagram
     S->>C: ask the user
     S->>P: prepare
   end
+  opt the game runs and its graphics card is needed
+    S->>S: wait until the game is closed
+  end
   S->>P: run
   P->>T: convert
   T-->>P: EFF Mod and report
   P-->>S: progress, log, result
-  S->>L: move in, not enabled
+  alt a new Mod
+    S->>L: move in, not enabled
+  else an earlier result is renewed
+    S->>L: take over switches and values, back up, replace
+  end
   S-->>C: done, partly or failed
 ```
 
@@ -819,7 +835,7 @@ sequenceDiagram
 
 | 工作流 / Workflow | 何时 / When | 做什么 / What |
 | --- | --- | --- |
-| `build-and-test.yml` | 推送到 `main` 和 PR（只改文档时跳过），其他分支可手动运行 / pushes to `main` and PRs (not for docs-only changes); other branches by hand | 代码风格、`test-all`、各语言文案统计、开发者工具打包，上传验证包；界面测试在 PR 上只跑冒烟测试，在 `main` 和手动运行时按类分到三台机器全部运行。Style, test-all, UI text report, developer tools, verified package; UI smoke tests on a PR, all UI tests split by class over three runners on `main` and by hand. |
+| `build-and-test.yml` | 推送到 `main` 和 PR（只改文档时跳过），其他分支可手动运行 / pushes to `main` and PRs (not for docs-only changes); other branches by hand | 代码风格、`test-all`、各语言文案统计、开发者工具打包，上传验证包；界面测试在 PR 上只跑冒烟测试，在 `main` 和手动运行时按类分到五台机器全部运行。Style, test-all, UI text report, developer tools, verified package; UI smoke tests on a PR, all UI tests split by class over five runners on `main` and by hand. |
 | `release.yml` | 推送 `vX.Y.Z` 标签；修改发布脚本或版本号的 PR / a version tag; PRs touching release scripts or the version | 见下图；标签运行全部界面测试；PR 只演练，不建 Release，界面测试只跑两项。See below; a tag runs every UI test; a PR only rehearses, with two UI tests. |
 | `discord-release.yml` | Release 发布时 / a release is published | 把中英文发布说明发到 Discord。Posts the bilingual notes to Discord. |
 | `online-sources.yml` | 每天 / daily | `tests/Online.Tests` 用 Core 客户端检查真实网站是否变了。Checks the live sites with the Core clients. |
