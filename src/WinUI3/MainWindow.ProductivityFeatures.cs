@@ -172,26 +172,4 @@ public sealed partial class MainWindow
             ReportUiActionFailure("OnRefreshBackupsClicked", ex);
         }
     }
-
-    private void AnimateElementEntrance(UIElement element)
-    {
-        if (ShouldReduceAnimations)
-        {
-            return;
-        }
-
-        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(element);
-        visual.Opacity = 0;
-        visual.Offset = new System.Numerics.Vector3(0, 8, 0);
-        var compositor = visual.Compositor;
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration = TimeSpan.FromMilliseconds(150);
-        fade.InsertKeyFrame(1, 1);
-        var slide = compositor.CreateVector3KeyFrameAnimation();
-        slide.Duration = TimeSpan.FromMilliseconds(180);
-        slide.InsertKeyFrame(1, System.Numerics.Vector3.Zero);
-        visual.StartAnimation("Opacity", fade);
-        visual.StartAnimation("Offset", slide);
-    }
-
 }

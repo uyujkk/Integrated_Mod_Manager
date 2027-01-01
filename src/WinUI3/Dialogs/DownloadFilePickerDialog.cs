@@ -11,7 +11,9 @@ namespace ModFolderCopier.WinUI;
 internal static class DownloadFilePickerDialog
 {
     /// <param name="canConvert">Offers to convert the file to EFF after the download as well.</param>
-    public static async Task<(OnlineDownloadCandidate? File, bool Convert)> ChooseAsync(AppServices services, OnlineModCard mod, IReadOnlyList<OnlineDownloadCandidate> candidates, bool canConvert)
+    /// <param name="convertsByItself">A file for EFMI is converted in any case, which its button says.</param>
+    public static async Task<(OnlineDownloadCandidate? File, bool Convert)> ChooseAsync(AppServices services, OnlineModCard mod, IReadOnlyList<OnlineDownloadCandidate> candidates,
+        bool canConvert, bool convertsByItself)
     {
         string T(string key, params object?[] values) => services.Language.T(key, values);
         DialogViewport viewport = services.Dialogs.Viewport;
@@ -126,6 +128,8 @@ internal static class DownloadFilePickerDialog
         };
         void Update()
         {
+            dialog.PrimaryButtonText = T(convertsByItself && fileList.SelectedItem is ListViewItem { Tag: OnlineDownloadCandidate chosen }
+                && services.OnlineDownloads.Loaders.KindOfFile(chosen.FileId) is ModLoaderKind.Efmi ? "Eff.DownloadAndConvert" : "OnlineDetails.DownloadSelected");
             dialog.IsPrimaryButtonEnabled = fileList.SelectedItem is ListViewItem { IsEnabled: true };
             dialog.IsSecondaryButtonEnabled = dialog.IsPrimaryButtonEnabled && fileList.SelectedItem is ListViewItem { Tag: OnlineDownloadCandidate file }
                 && services.OnlineDownloads.Loaders.KindOfFile(file.FileId) is null or ModLoaderKind.Unknown or ModLoaderKind.Efmi;

@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         // The Convert page is there only for a game with both kinds of Mods, and with its plugin.
         if (_shell.CurrentSection == PrimarySection.Convert && !_services.Plugins.CanConvertIn(_services.Repositories.Selected))
             _shell.CurrentSection = EffService.IsEndfield(_services.Repositories.Selected) ? PrimarySection.Plugins : PrimarySection.Repository;
-        ShowPage(GetPage(_shell.CurrentSection));
+        bool entered = ShowPage(GetPage(_shell.CurrentSection));
         RefreshPrimaryNavigationVisuals();
         RefreshPageHint();
         if (_shell.CurrentSection == PrimarySection.Shortcuts) MarkShortcutsVisited();
@@ -64,11 +64,12 @@ public sealed partial class MainWindow
         }
 
         UpdateShellLayout();
-        AnimateSectionEntrance(GetActiveSectionElement());
-        RootGrid.Focus(FocusState.Programmatic);
-
         // The rest runs right after that frame; a newer switch replaces a refresh that has not run yet.
         _pendingRepositoryRefresh |= refreshRepository;
+        // The page that is shown already comes in again only with another content.
+        if (entered || _pendingRepositoryRefresh) AnimateSectionEntrance(GetActiveSectionElement());
+        RootGrid.Focus(FocusState.Programmatic);
+
         int version = ++_shellStateVersion;
         RootGrid.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
@@ -93,6 +94,7 @@ public sealed partial class MainWindow
                 RefreshRepositoryActionButtons();
                 break;
             case PrimarySection.Repository:
+                _workspaceView?.RefreshRepositoryHeader();
                 RefreshConfigurationProfiles();
                 if (_pendingRepositoryRefresh)
                 {
@@ -119,13 +121,53 @@ public sealed partial class MainWindow
     // again on every switch: each Online card reloaded and looked up its install state, which held the first frame for
     // 100-200 ms with real data and stalled the navigation's selection animation. Hidden (collapsed) pages take no
     // layout, input or Narrator time; the pages that did work on Loaded/Unloaded follow their visibility instead.
-    private void ShowPage(UserControl page)
+    // The page that is left fades out under the new one, which has its place and the input at once. False when the page
+    // was shown already.
+    private bool ShowPage(UserControl page)
     {
+        HideLeavingPage();
         if (!PageContentHost.Children.Contains(page)) PageContentHost.Children.Add(page);
+        else if (page.Visibility == Visibility.Visible) return false;
         foreach (UIElement child in PageContentHost.Children.ToArray())
         {
-            child.Visibility = ReferenceEquals(child, page) ? Visibility.Visible : Visibility.Collapsed;
+            if (ReferenceEquals(child, page)) child.Visibility = Visibility.Visible;
+            else if (child.Visibility == Visibility.Visible) LeavePage(child);
         }
+        return true;
+    }
+
+    private UIElement? _leavingPage;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _leavingPageTimer;
+
+    private void LeavePage(UIElement page)
+    {
+        if (ShouldReduceAnimations)
+        {
+            page.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _leavingPage = page;
+        page.IsHitTestVisible = false;
+        Motion.Leave(page);
+        if (_leavingPageTimer is null)
+        {
+            _leavingPageTimer = DispatcherQueue.CreateTimer();
+            _leavingPageTimer.IsRepeating = false;
+            _leavingPageTimer.Interval = TimeSpan.FromMilliseconds(Motion.LeaveMs);
+            _leavingPageTimer.Tick += (_, _) => HideLeavingPage();
+        }
+        _leavingPageTimer.Start();
+    }
+
+    // Also before the next switch: only one page at a time is on its way out.
+    private void HideLeavingPage()
+    {
+        _leavingPageTimer?.Stop();
+        if (_leavingPage is not { } page) return;
+        _leavingPage = null;
+        page.Visibility = Visibility.Collapsed;
+        page.IsHitTestVisible = true;
+        Motion.Restore(page);
     }
 
     // Each page container stays alive in its wrapper, so switching keeps scroll positions,
@@ -224,14 +266,10 @@ public sealed partial class MainWindow
 
     private void AnimateSectionEntrance(UIElement element)
     {
-        if (_shell.ReduceMotion || element.Visibility != Visibility.Visible)
-        {
-            return;
-        }
-
-        // Windows 11's page transition: the page comes up and fades in. The fade is quick, so the page is there at once
-        // (a slower, fainter start read as lag in J8); the rise carries the change. Reduce motion turns it off.
-        Motion.Enter(element, reduced: false, rise: 20, fadeMs: 140, moveMs: 300);
+        if (element.Visibility != Visibility.Visible) return;
+        // The page comes up a little while it fades in over the one that is left, so there is no empty moment between
+        // them (an empty, faint start read as lag in J8).
+        Motion.Enter(element, ShouldReduceAnimations, rise: 14, fadeMs: 200, moveMs: 360);
     }
 
     private void RefreshRepositoryActionButtons()
@@ -375,11 +413,14 @@ public sealed partial class MainWindow
         }
     }
 
+    private NavigationIndicator? _navigationIndicator;
+
     // Only the menu button is the user's choice, and it is remembered in the wide layout. The control also opens the pane
     // by itself when the window gets wide; that used to be saved as the choice and is put back instead.
     private void OnShellNavigationLoaded(object sender, RoutedEventArgs e)
     {
         ShellNavigationView.Loaded -= OnShellNavigationLoaded;
+        _navigationIndicator = new NavigationIndicator(ShellNavigationView, () => ShouldReduceAnimations);
         if (FindNamed<Button>(ShellNavigationView, "TogglePaneButton") is { } toggle) toggle.Click += OnShellNavigationToggleClicked;
         ApplyNavigationChoice();
     }
@@ -404,7 +445,7 @@ public sealed partial class MainWindow
         if (ShellNavigationView.IsPaneOpen == _shell.NavigationCollapsed) ShellNavigationView.IsPaneOpen = !_shell.NavigationCollapsed;
     });
 
-    private static T? FindNamed<T>(DependencyObject parent, string name) where T : FrameworkElement
+    internal static T? FindNamed<T>(DependencyObject parent, string name) where T : FrameworkElement
     {
         for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
         {

@@ -553,6 +553,55 @@ public sealed class PluginTests
         Assert.True(app.IsRunning);
     }
 
+    // In the EFF repository there is one button, and a batch takes Mods for EFMI as well: both are converted without a question.
+    [Fact]
+    public void InTheEffRepositoryADownloadConvertsByItself()
+    {
+        using AppSession app = WithBothLoaders(out string library, shell =>
+        {
+            foreach (JsonNode? repository in shell["Repositories"]!.AsArray()) repository!["OnlineCategoryId"] = "90001";
+            (shell["SelectedRepositoryId"], shell["CurrentPrimarySection"]) = ("ui-eff", "online");
+        });
+        EffRepositoryTests.AddLoaderSamples(app);
+        foreach ((int id, string mod) in new[] { (990101, "Sample Mod 02"), (990102, "Sample Mod 03") })
+            AddDownload(app, $"https://files.example.invalid/sample-{id}.zip", (mod + "/mod.ini", "[TextureOverrideBody]\nhash = 12345678\n"), (mod + "/Body.ib", Noise(1500)));
+        InstallFiles(app);
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(app.TestData, "PluginData", Id)).FullName, "tool"), "x");
+        Start(app);
+        app.Resize(1400, 900);
+        string originals = Path.Combine(app.TestData, "ModRepository");
+        string[] Folders(string root) => [.. Directory.EnumerateDirectories(root).Where(path => Path.GetFileName(path).StartsWith("Sample Hero", StringComparison.Ordinal))
+            .SelectMany(Directory.GetDirectories).Select(path => Path.GetRelativePath(root, path)).Where(path => !path.Contains(".imm-", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+        string Button() => app.Find("DownloadOnlineDetailButton").Name;
+
+        WaitUntil(() => app.MainWindow.FindAllDescendants(cf => cf.ByAutomationId("OnlineLoaderTag")).Any(tag => tag.Name == "EFF"), "the loaders are known");
+        OnlineTests.OpenDetails(app, "Sample Mod 01");
+        WaitUntil(() => Button() == app.Text("Common.DownloadLatestArchive"), "one for EFF is only downloaded");
+        OnlineTests.OpenDetails(app, "Sample Mod 02");
+        WaitUntil(() => Button() == app.Text("Eff.DownloadAndConvert"), "the button says what it does");
+        Assert.False(app.Shows("ConvertOnlineDetailButton"));
+        app.Capture("online-eff-one-button");
+        AppSession.Invoke(app.Find("DownloadOnlineDetailButton"));
+        // Only the new character's folder is asked for.
+        AppSession.Invoke(app.Find("PrimaryButton", TimeSpan.FromSeconds(10)));
+        WaitUntil(() => Folders(library).Length == 1 && File.Exists(Path.Combine(library, Folders(library)[0], "mod.ini")), "the Mod in the EFF repository", 40);
+        Assert.Equal(Folders(originals), Folders(library));
+
+        OnlineTests.OpenDetails(app, "Sample Mod 03");
+        AppSession.Invoke(app.Find("SaveOnlineDetailButton"));
+        AppSession.Invoke(app.Find("OnlineSavedItemsButton"));
+        AppSession.Invoke(app.FindByName(app.Text("AuthorWorkspace.SavedMods"), TimeSpan.FromSeconds(10)));
+        AppSession.Invoke(app.FindByName(app.Text("AuthorWorkspace.SelectDownload") + "Sample Mod 03", TimeSpan.FromSeconds(10)));
+        app.InvokeByName(app.Text("AuthorWorkspace.DownloadSelected"));
+        app.FindByName(app.Text("Eff.ConvertedByItself"), TimeSpan.FromSeconds(20));
+        app.Capture("online-eff-batch");
+        WaitUntil(() => app.Find("PrimaryButton").IsEnabled, "it can be downloaded");
+        AppSession.Invoke(app.Find("PrimaryButton"));
+        WaitUntil(() => Folders(library).Length == 2 && Folders(library).All(mod => File.Exists(Path.Combine(library, mod, "mod.ini"))), "the second Mod in the EFF repository", 40);
+        Assert.Equal(Folders(originals), Folders(library));
+        Assert.True(app.IsRunning);
+    }
+
     [Fact]
     public void AConversionWaitsForTheGameUnlessItLeavesTheCardAlone()
     {

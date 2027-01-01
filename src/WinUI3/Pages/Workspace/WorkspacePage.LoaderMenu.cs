@@ -61,6 +61,7 @@ public sealed partial class WorkspacePage
             Add("SetUp", "\uE713", _services.Eff.Newer is { } newer ? T("LoaderMenu.Update", newer) : T("LoaderMenu.SetUp"), async () =>
             {
                 await _services.Eff.SetUpAsync(repository);
+                RefreshLoaderNotice();
                 await RefreshListsAsync();
             });
         }

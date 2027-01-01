@@ -2804,7 +2804,7 @@
   "Eff.DownloadTo": "Download to \"{0}\"",
   "Eff.DownloadAndConvert": "Download and Convert to EFF",
   "Eff.DownloadAndConvertHint": "Downloads into the EFMI repository, then converts. The result goes into the EFF repository and is not enabled. A file you have already is not downloaded again.",
-  "Eff.DownloadCanConvert": "It can also be converted for EFF right after the download.",
+  "Eff.ConvertedByItself": "Mods for EFMI are converted to EFF after the download.",
   "Eff.ConvertAfterDownload": "Convert to EFF after the download",
   "Eff.BatchIsEff": "An EFF Mod; download it on its own and it goes to the EFF repository",
   "Eff.BatchIsEfmi": "An EFMI Mod; download it on its own and it goes to the EFMI repository",

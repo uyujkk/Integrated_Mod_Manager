@@ -11,6 +11,29 @@ internal sealed partial class OnlineDownloadService
     public bool CanConvert(OnlineModCard mod)
         => mod.ItemId > 0 && Loaders.KindOf(mod.ItemId) is null or ModLoaderKind.Unknown or ModLoaderKind.Efmi && _services.Plugins.CanConvertIn(_services.Repositories.Selected);
 
+    /// <summary>In the EFF repository a Mod for EFMI is of use only once it is converted: its download does that by itself.</summary>
+    public bool ConvertsByItself => _services.Repositories.Selected is { IsEff: true } repository && _services.Plugins.CanConvertIn(repository);
+
+    /// <summary>Whether converting is a choice of its own beside the download.</summary>
+    public bool OffersConversion(OnlineModCard mod) => !ConvertsByItself && CanConvert(mod);
+
+    /// <summary>
+    /// One of several approved downloads in the EFF repository that is for EFMI: into the character's folder in the EFMI
+    /// repository, and converted from there.
+    /// </summary>
+    public async Task DownloadToConvertAsync(OnlineModCard mod, OnlineDownloadCandidate file, OnlineDownloadContext source, string character, bool endfieldMetadata, IReadOnlyCollection<string> characterAliases)
+    {
+        if (FindDownloaded(mod, file, source) is { } there)
+        {
+            await ConvertAsync(there, source, PluginRepeat.Skip);
+            return;
+        }
+        string folder = character.Length == 0 ? source.RepositoryPath : Path.Combine(source.RepositoryPath, character);
+        Directory.CreateDirectory(folder);
+        await DownloadAndExtractOnlineModAsync(mod, file, refreshDownloadInfo: false, capturedContext: source, capturedEndfieldMetadata: endfieldMetadata,
+            capturedCharacterAliases: characterAliases, confirmedDestination: folder, batchConfirmed: true, convert: true);
+    }
+
     /// <summary>
     /// The EFMI repository the download goes to. Asks for what the conversion needs before anything is downloaded; null when
     /// it is not there.

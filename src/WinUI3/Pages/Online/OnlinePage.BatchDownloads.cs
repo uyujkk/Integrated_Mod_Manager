@@ -1,4 +1,5 @@
 using IntegratedModManager.Core.Deployment;
+using IntegratedModManager.Core.Eff;
 using IntegratedModManager.Core.Online;
 using Microsoft.UI.Xaml.Controls;
 
@@ -38,8 +39,9 @@ public sealed partial class OnlinePage
                         throw new InvalidDataException(T("BatchDownloads.TheSiteEntryIDIsMissing"));
                     var mod = await _services.OnlineDownloads.RefreshOnlineModDownloadInfoAsync(item.Mod, endfield, cancellation.Token, requireDownloadInfo: true);
                     // A batch has one destination; what is for the other loader is downloaded on its own, where it can be asked.
-                    bool fits = !endfield || IntegratedModManager.Core.Eff.ModLoaderDetection.Fits(
-                        _services.OnlineDownloads.Loaders.KindOf(mod.ItemId) ?? IntegratedModManager.Core.Eff.ModLoaderKind.Unknown, repository.IsEff);
+                    // In the EFF repository what is for EFMI is converted for it.
+                    bool fits = !endfield || _services.OnlineDownloads.ConvertsByItself
+                        || ModLoaderDetection.Fits(_services.OnlineDownloads.Loaders.KindOf(mod.ItemId) ?? ModLoaderKind.Unknown, repository.IsEff);
                     rows.Add(new(mod, _services.OnlineDownloads.GetCharacterFolderAliases(mod).ToArray(),
                         fits ? null : T(repository.IsEff ? "Eff.BatchIsEfmi" : "Eff.BatchIsEff")));
                 }
@@ -96,7 +98,7 @@ public sealed partial class OnlinePage
         }
         if (await BatchDownloadDialogs.ReviewAsync(_services, context.RepositoryName, context.RepositoryPath, reviewRows,
                 (key, file) => _services.OnlineDownloads.GetOnlineDuplicateKind(((PreparedSavedDownload)key).Mod, file, context), GetAppThemeBrush("AppNavSelectedBorderBrush"),
-                _host.Root.ActualWidth, _host.Root.ActualHeight, !repository.IsEff && _services.Plugins.CanConvertIn(repository)) is not { } review
+                _host.Root.ActualWidth, _host.Root.ActualHeight, !repository.IsEff && _services.Plugins.CanConvertIn(repository), _services.OnlineDownloads.ConvertsByItself) is not { } review
             || _services.IsClosing || contextKey != GetOnlineDetailContextKey()) return;
         var chosen = review.Rows.Select(plan => (Data: (PreparedSavedDownload)plan.Key, plan.File, Choice: plan.Folder)).ToArray();
         if (chosen.Any(plan => plan.Choice is string folder && !_services.OnlineDownloads.IsUsableRememberedFolder(folder, context)))
@@ -104,6 +106,12 @@ public sealed partial class OnlinePage
         if (!review.AllowDuplicates && chosen.Any(plan => _services.OnlineDownloads.GetOnlineDuplicateKind(plan.Data.Mod, plan.File, context) != OnlineDuplicateKind.None)) return;
         // What the conversions need is asked for once, before the downloads.
         if (review.Convert && await _services.OnlineDownloads.PrepareConversionAsync(context) is null) return;
+        var forEfmi = new HashSet<PreparedSavedDownload>();
+        if (_services.OnlineDownloads.ConvertsByItself)
+            foreach (var plan in chosen)
+                if (await _services.OnlineDownloads.LoaderOfAsync(plan.Data.Mod, plan.File, CancellationToken.None) == ModLoaderKind.Efmi) forEfmi.Add(plan.Data);
+        OnlineDownloadContext? source = forEfmi.Count > 0 ? await _services.OnlineDownloads.PrepareConversionAsync(context) : null;
+        if (_services.IsClosing || contextKey != GetOnlineDetailContextKey() || forEfmi.Count > 0 && source is null) return;
         // Only approved rows create folders; Mods of the same character share one creation.
         var created = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
@@ -123,6 +131,14 @@ public sealed partial class OnlinePage
         foreach (var plan in approved)
         {
             if (_services.IsClosing || contextKey != GetOnlineDetailContextKey()) break;
+            if (source is not null && forEfmi.Contains(plan.Data))
+            {
+                string character = Path.GetRelativePath(context.RepositoryPath, plan.Folder);
+                if (character == ".") character = string.Empty;
+                else if (character.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(character)) character = Path.GetFileName(plan.Folder);
+                tasks.Add(_services.OnlineDownloads.DownloadToConvertAsync(plan.Data.Mod, plan.File, source, character, endfield, plan.Data.Aliases));
+                continue;
+            }
             tasks.Add(_services.OnlineDownloads.DownloadAndExtractOnlineModAsync(plan.Data.Mod, plan.File, refreshDownloadInfo: false,
                 capturedContext: context, capturedEndfieldMetadata: endfield, capturedCharacterAliases: plan.Data.Aliases,
                 confirmedDestination: plan.Folder, batchConfirmed: true, convert: review.Convert));
